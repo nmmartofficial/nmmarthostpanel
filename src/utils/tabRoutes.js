@@ -17,6 +17,7 @@ const TAB_ROUTE_OVERRIDES = {
   Pincodes: 'pincode-master',
   Addresses: 'address-master',
   WalletMaster: 'wallet-master',
+  MRPStripPrinter: 'mrp-strip-printer',
   Dashboard: 'dashboard',
   POS: 'sale-entry'
 };
@@ -28,7 +29,7 @@ const LEGACY_TAB_ROUTE_ALIASES = {
 
 export const APP_TAB_IDS = [
   'Dashboard',
-  'Products', 'Units', 'Categories', 'Subcategories', 'Brands', 'HSNMaster',
+  'Products', 'Units', 'Categories', 'Subcategories', 'Brands', 'HSNMaster', 'MRPStripPrinter',
   'Departments', 'Accounts', 'UserMaster', 'Banners', 'Credits',
   'DeliveryBoys', 'DeliveryCustomers', 'Coupons', 'Offers', 'Pincodes',
   'Addresses', 'WalletMaster', 'Suppliers',

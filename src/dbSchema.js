@@ -44,6 +44,7 @@ export const DB_SCHEMA = {
   OFFERS: { table: 'offers_master', pk: 'id', label: 'Offers Master', tenantColumn: 'tenant_id' },
   HOME_CONFIG: { table: 'home_config', pk: 'id', label: 'Home Page Config', tenantColumn: 'tenant_id' },
   APP_CONFIG: { table: 'app_config', pk: 'id', label: 'Global Settings', tenantColumn: 'tenant_id' },
+  MRP_STRIP_DESIGNS: { table: 'mrp_strip_design_settings', pk: 'id', label: 'MRP Strip Design Settings', tenantColumn: 'tenant_id' },
 
   LOYALTY_POINTS: { table: 'customer_loyalty', pk: 'id', label: 'Loyalty Points', tenantColumn: 'tenant_id' },
   LOYALTY_TRANSACTIONS: { table: 'loyalty_transactions', pk: 'id', label: 'Loyalty Transactions', tenantColumn: 'tenant_id' },
@@ -442,7 +443,7 @@ export const USER_ROLES = {
     id: 'inventory_head',
     label: 'Inventory Head',
     description: 'Manage Products, Categories, and Suppliers',
-    allowedTabs: ['Dashboard', 'Products', 'Categories', 'Subcategories', 'Brands', 'Suppliers', 'PurchaseEntry', 'StockLogs', 'StockReport']
+    allowedTabs: ['Dashboard', 'Products', 'MRPStripPrinter', 'Categories', 'Subcategories', 'Brands', 'Suppliers', 'PurchaseEntry', 'StockLogs', 'StockReport']
   },
   ACCOUNTANT: {
     id: 'accountant',

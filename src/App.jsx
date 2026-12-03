@@ -195,6 +195,7 @@ const SYNC_DEPENDENCIES = {
 };
 
 const ProductsView = lazy(() => import('./features/inventory/ProductsView'));
+const MRPStripPrinterView = lazy(() => import('./features/inventory/MRPStripPrinterView'));
 const OrdersView = lazy(() => import('./features/orders/OrdersView'));
 const NotificationsView = lazy(() => import('./features/admin/NotificationsView'));
 const SupportTicketsView = lazy(() => import('./features/admin/SupportTicketsView'));
@@ -1971,6 +1972,20 @@ export default function App({ company, isTenantMode, companySlug }) {
                   }}
                 />
               )}
+
+              {isAllowed('MRPStripPrinter') && (
+                <button
+                  onClick={() => setActiveTab('MRPStripPrinter')}
+                  className={cn(
+                    "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-black transition-all whitespace-nowrap uppercase tracking-tighter",
+                    activeTab === 'MRPStripPrinter' ? "text-blue-700 bg-blue-50" : "text-slate-700 hover:bg-slate-100"
+                  )}
+                  aria-current={activeTab === 'MRPStripPrinter' ? 'page' : undefined}
+                >
+                  <Printer size={14} className="text-slate-500" />
+                  <span>MRP STRIP</span>
+                </button>
+              )}
             </nav>
           </div>
 
@@ -2064,7 +2079,10 @@ export default function App({ company, isTenantMode, companySlug }) {
                   { key: 'Report', label: 'Report', icon: <Flag size={24} />, items: reportItemsNav },
                   { key: 'Store', label: 'Store', icon: <ChevronRight size={24} />, items: storeItems },
                   { key: 'Transaction', label: 'Transaction', icon: <RefreshCw size={24} />, direct: 'Transaction' },
-                  { key: 'Tools', label: 'Tools', icon: <Wrench size={24} />, items: toolsItems.filter(item => !item.hidden) }
+                  { key: 'Tools', label: 'Tools', icon: <Wrench size={24} />, items: toolsItems.filter(item => !item.hidden) },
+                  ...(isAllowed('MRPStripPrinter')
+                    ? [{ key: 'MRPStripPrinter', label: 'MRP STRIP', icon: <Printer size={24} />, direct: 'MRPStripPrinter' }]
+                    : [])
                 ].map(group => (
                   <div key={group.key}>
                     <button
@@ -8405,12 +8423,16 @@ function renderTabContent(activeTab, props) {
   if (activeTab === 'CompanyManagement' && (props.isTenantMode || props.currentUser?.role !== 'super_admin')) {
     return <div role="alert" className="m-4 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">Company Management is restricted to platform administrators.</div>;
   }
+  if (activeTab === 'MRPStripPrinter' && !props.isAllowed?.('MRPStripPrinter')) {
+    return <div role="alert" className="m-4 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">You do not have permission to open the MRP Strip Printer.</div>;
+  }
 
   switch (activeTab) {
     // Essential admin-management views only
     case 'CompanyManagement': return <CompanyManagement />;
     case 'Dashboard': return <DashboardView orderItems={props.orderItems || []} {...props} />;
     case 'Products': return <ProductsView {...props} />;
+    case 'MRPStripPrinter': return <MRPStripPrinterView {...props} />;
     case 'Orders': return <OrdersView {...props} />;
     case 'Notifications': return <NotificationsView {...props} />;
     case 'SupportTickets': return <SupportTicketsView {...props} />;
