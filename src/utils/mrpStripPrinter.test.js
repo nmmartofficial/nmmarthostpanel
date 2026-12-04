@@ -111,6 +111,18 @@ test('product normalization uses existing item and sale-price fields without inv
   });
 });
 
+test('sale price prefers the canonical backend field and falls back to known legacy aliases', () => {
+  assert.equal(normalizePrintProduct({
+    sale_rate: 125,
+    onlinerate: 150,
+    online_rate: 145
+  }).salePrice, 125);
+  assert.equal(normalizePrintProduct({ sale_rate: '', onlinerate: 120 }).salePrice, 120);
+  assert.equal(normalizePrintProduct({ Rate: 110 }).salePrice, 110);
+  assert.equal(normalizePrintProduct({ sale_rate: null, restrate: 100 }).salePrice, 100);
+  assert.equal(normalizePrintProduct({ sale_rate: null, onlinerate: '' }).salePrice, '');
+});
+
 test('pagination rejects invalid quantities rather than silently printing fewer tags', () => {
   assert.throws(() => createPrintPages([{ quantity: 0 }]), /positive whole number/);
 });

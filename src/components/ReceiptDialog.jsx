@@ -1,6 +1,6 @@
 import React, { memo } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Copy, Printer, RefreshCw, XCircle, Info } from 'lucide-react';
+import { CheckCircle2, Copy, Printer, RefreshCw, XCircle, Info, MessageCircle } from 'lucide-react';
 import ThermalReceipt from './ThermalReceipt';
 import { toast } from 'sonner';
 import { usePOS } from '../context';
@@ -106,6 +106,37 @@ const ReceiptDialog = memo(() => {
                   ₹{Number(lastOrderData.total_amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </h3>
               </div>
+
+              <section className="mb-6 rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4" aria-label="Digital invoice sharing">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Digital Invoice</p>
+                    <p className="mt-1 text-sm font-bold text-slate-800">Customer link and WhatsApp sharing</p>
+                  </div>
+                  <span className="rounded-full bg-amber-100 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-amber-800">
+                    Backend connection pending
+                  </span>
+                </div>
+                <p className="mt-3 text-xs font-medium text-slate-600">
+                  Bill details, invoice URL, and registered customer number will come from your existing backend. This screen does not create separate bill or customer records.
+                </p>
+                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    disabled
+                    className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#128c4a] px-4 py-3 text-center text-xs font-black uppercase tracking-wide text-white opacity-50"
+                  >
+                    <MessageCircle size={16} /> WhatsApp Share Bill
+                  </button>
+                  <button
+                    type="button"
+                    disabled
+                    className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-xs font-black uppercase tracking-wide text-slate-700 opacity-50"
+                  >
+                    <Copy size={15} /> Copy invoice link
+                  </button>
+                </div>
+              </section>
             </>
           )}
 

@@ -185,8 +185,13 @@ export const nudgeDesignPosition = (position, direction) => {
   return Number(Math.max(-30, Math.min(30, nextPosition)).toFixed(1));
 };
 
-export const getProductSalePrice = (product = {}) =>
-  product.onlinerate || product.sale_rate || product.online_rate || '';
+export const getProductSalePrice = (product = {}) => {
+  for (const field of ['sale_rate', 'onlinerate', 'online_rate', 'Rate', 'restrate']) {
+    const value = product[field];
+    if (value !== null && value !== undefined && String(value).trim() !== '') return value;
+  }
+  return '';
+};
 
 export const normalizePrintProduct = (product = {}) => ({
   productId: product.id,

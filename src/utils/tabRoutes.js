@@ -18,6 +18,8 @@ const TAB_ROUTE_OVERRIDES = {
   Addresses: 'address-master',
   WalletMaster: 'wallet-master',
   MRPStripPrinter: 'mrp-strip-printer',
+  GSTCalculator: 'gst-calculator',
+  DigitalBills: 'digital-bills',
   Dashboard: 'dashboard',
   POS: 'sale-entry'
 };
@@ -29,7 +31,7 @@ const LEGACY_TAB_ROUTE_ALIASES = {
 
 export const APP_TAB_IDS = [
   'Dashboard',
-  'Products', 'Units', 'Categories', 'Subcategories', 'Brands', 'HSNMaster', 'MRPStripPrinter',
+  'Products', 'Units', 'Categories', 'Subcategories', 'Brands', 'HSNMaster', 'MRPStripPrinter', 'GSTCalculator', 'DigitalBills',
   'Departments', 'Accounts', 'UserMaster', 'Banners', 'Credits',
   'DeliveryBoys', 'DeliveryCustomers', 'Coupons', 'Offers', 'Pincodes',
   'Addresses', 'WalletMaster', 'Suppliers',

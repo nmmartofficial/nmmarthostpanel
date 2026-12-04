@@ -7,6 +7,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams, useNavi
 import App from './App.jsx'
 
 import LandingPage from './pages/LandingPage.jsx'
+import PublicInvoicePage from './pages/PublicInvoicePage.jsx'
 
 import LoginView from './pages/LoginView.jsx'
 
@@ -379,6 +380,8 @@ reactRoot.render(
               {/* Public Landing Page */}
 
               <Route path="/" element={<LandingPage />} />
+              <Route path="/bill/:token" element={<PublicInvoicePage />} />
+              <Route path="/invoice/:token" element={<PublicInvoicePage />} />
 
 
 

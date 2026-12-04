@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Camera,
+  Calculator,
   Check,
   ClipboardList,
   Minus,
@@ -68,7 +69,7 @@ const fetchScopedProduct = async (currentUser, filterColumn, filterValue) => {
   return { product: data[0], ambiguous: false };
 };
 
-export default function MRPStripPrinterView({ currentUser, products = [], isAllowed }) {
+export default function MRPStripPrinterView({ currentUser, products = [], isAllowed, setActiveTab }) {
   const [queue, setQueue] = useState([]);
   const [barcode, setBarcode] = useState('');
   const [showCameraScanner, setShowCameraScanner] = useState(false);
@@ -382,6 +383,15 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-3">
+              {isAllowed?.('GSTCalculator') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab?.('GSTCalculator')}
+                  className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-white px-4 py-2.5 text-xs font-black text-emerald-700 hover:bg-emerald-50"
+                >
+                  <Calculator size={15} /> GST CALCULATOR
+                </button>
+              )}
               <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600">
                 A4 landscape · 2 columns × 6 rows · 12 tags per page
                 <span className="ml-2">
@@ -540,66 +550,63 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
                 <p className="mt-3 text-sm font-bold text-slate-500">Scan a barcode to add the first product.</p>
               </div>
             ) : (
-              <div className="mrp-queue-table-wrapper">
-                <table className="mrp-queue-table w-full min-w-[700px] text-left">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wide text-slate-500">
-                      <th className="px-3 py-3">Product</th>
-                      <th className="px-3 py-3">Barcode · screen only</th>
-                      <th className="px-3 py-3">MRP</th>
-                      <th className="px-3 py-3">Sale price</th>
-                      <th className="px-3 py-3">Tags</th>
-                      <th className="px-3 py-3">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {queue.map((item) => {
-                      const fields = validatePrintProduct(item);
-                      return (
-                        <tr key={item.queueId} className="border-b border-slate-100 last:border-0">
-                          <td className="px-3 py-3">
-                            <div className="mrp-product-name font-bold text-slate-900">{item.name || 'Name missing'}</div>
-                            {(!fields.mrp || !fields.salePrice) && (
-                              <div className="mrp-missing-price mt-1 text-[11px] font-bold text-amber-700">Price missing — edit before preview</div>
-                            )}
-                          </td>
-                          <td className="px-3 py-3 text-xs text-slate-600">{item.barcode || 'No barcode'}</td>
-                          <td className="px-3 py-3 text-sm font-bold text-slate-700">{fields.mrp ? `₹${formatPrintPrice(item.mrp)}` : 'Missing'}</td>
-                          <td className="px-3 py-3 text-sm font-bold text-slate-700">{fields.salePrice ? `₹${formatPrintPrice(item.salePrice)}` : 'Missing'}</td>
-                          <td className="px-3 py-3">
-                            <div className="mrp-quantity-control inline-flex items-center rounded-lg border border-slate-200">
-                              <button type="button" aria-label={`Decrease tags for ${item.name}`} onClick={() => adjustQuantity(item, -1)} className="p-2 text-slate-600 hover:bg-slate-100">
-                                <Minus size={14} />
-                              </button>
-                              <input
-                                aria-label={`Tag quantity for ${item.name}`}
-                                type="number"
-                                min="1"
-                                step="1"
-                                value={item.quantity}
-                                onChange={(event) => updateQuantity(item.queueId, event.target.value)}
-                                className="w-14 border-x border-slate-200 py-2 text-center text-sm font-black text-slate-900 outline-none"
-                              />
-                              <button type="button" aria-label={`Increase tags for ${item.name}`} onClick={() => adjustQuantity(item, 1)} className="p-2 text-slate-600 hover:bg-slate-100">
-                                <Plus size={14} />
-                              </button>
-                            </div>
-                          </td>
-                          <td className="px-3 py-3">
-                            <div className="flex items-center gap-2">
-                              <button type="button" onClick={() => openEditor(item)} className="rounded-md border border-blue-200 px-3 py-1.5 text-xs font-black text-blue-700 hover:bg-blue-50">
-                                Edit
-                              </button>
-                              <button type="button" aria-label={`Remove ${item.name}`} onClick={() => setQueue((previous) => previous.filter((entry) => entry.queueId !== item.queueId))} className="rounded-md p-2 text-red-600 hover:bg-red-50">
-                                <Trash2 size={15} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+              <div className="mrp-queue-grid">
+                {queue.map((item) => {
+                  const fields = validatePrintProduct(item);
+                  return (
+                    <article key={item.queueId} className="mrp-queue-card">
+                      <div className="mrp-queue-card-heading">
+                        <div className="mrp-queue-product-details">
+                          <div className="mrp-queue-product-name" title={item.name || 'Name missing'}>{item.name || 'Name missing'}</div>
+                          <div className="mrp-queue-barcode">{item.barcode || 'No barcode'}</div>
+                        </div>
+                        <div className="mrp-queue-actions">
+                          <button type="button" onClick={() => openEditor(item)} className="mrp-queue-edit-button">
+                            Edit
+                          </button>
+                          <button type="button" aria-label={`Remove ${item.name}`} onClick={() => setQueue((previous) => previous.filter((entry) => entry.queueId !== item.queueId))} className="mrp-queue-remove-button">
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="mrp-queue-prices">
+                        <div className="mrp-queue-price">
+                          <span>MRP</span>
+                          <strong>{fields.mrp ? `₹${formatPrintPrice(item.mrp)}` : 'Missing'}</strong>
+                        </div>
+                        <div className="mrp-queue-price mrp-queue-sale-price">
+                          <span>Sale price</span>
+                          <strong>{fields.salePrice ? `₹${formatPrintPrice(item.salePrice)}` : 'Missing'}</strong>
+                        </div>
+                      </div>
+
+                      {(!fields.mrp || !fields.salePrice) && (
+                        <div className="mrp-queue-missing-price">Price missing — edit before preview</div>
+                      )}
+
+                      <div className="mrp-queue-card-footer">
+                        <span className="mrp-queue-tags-label">Tags</span>
+                        <div className="mrp-quantity-control">
+                          <button type="button" aria-label={`Decrease tags for ${item.name}`} onClick={() => adjustQuantity(item, -1)}>
+                            <Minus size={14} />
+                          </button>
+                          <input
+                            aria-label={`Tag quantity for ${item.name}`}
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={item.quantity}
+                            onChange={(event) => updateQuantity(item.queueId, event.target.value)}
+                          />
+                          <button type="button" aria-label={`Increase tags for ${item.name}`} onClick={() => adjustQuantity(item, 1)}>
+                            <Plus size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             )}
 

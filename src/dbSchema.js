@@ -437,18 +437,18 @@ export const USER_ROLES = {
     id: 'sales_manager',
     label: 'Sales Manager',
     description: 'Manage POS, Orders, and Customers',
-    allowedTabs: ['Dashboard', 'POS', 'Orders', 'OnlineOrder', 'BillView', 'DeliveryCustomers', 'PaymentMobile', 'WalletRecharge']
+    allowedTabs: ['Dashboard', 'POS', 'Orders', 'DigitalBills', 'OnlineOrder', 'BillView', 'DeliveryCustomers', 'PaymentMobile', 'WalletRecharge', 'GSTCalculator']
   },
   INVENTORY_HEAD: {
     id: 'inventory_head',
     label: 'Inventory Head',
     description: 'Manage Products, Categories, and Suppliers',
-    allowedTabs: ['Dashboard', 'Products', 'MRPStripPrinter', 'Categories', 'Subcategories', 'Brands', 'Suppliers', 'PurchaseEntry', 'StockLogs', 'StockReport']
+    allowedTabs: ['Dashboard', 'Products', 'MRPStripPrinter', 'GSTCalculator', 'Categories', 'Subcategories', 'Brands', 'Suppliers', 'PurchaseEntry', 'StockLogs', 'StockReport']
   },
   ACCOUNTANT: {
     id: 'accountant',
     label: 'Accountant',
     description: 'Manage Finance, Expenses, and Profit/Loss',
-    allowedTabs: ['Dashboard', 'Expenses', 'ProfitLoss', 'LedgerView', 'Logbook', 'CreditReport', 'PaymentReportDB']
+    allowedTabs: ['Dashboard', 'GSTCalculator', 'Expenses', 'ProfitLoss', 'LedgerView', 'Logbook', 'CreditReport', 'PaymentReportDB']
   }
 };

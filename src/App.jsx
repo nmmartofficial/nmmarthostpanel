@@ -72,8 +72,8 @@ const DEFAULT_NAVIGATION_CONFIG = {
   master: ['Products', 'Units', 'Categories', 'Subcategories', 'Brands', 'HSNMaster', 'Departments', 'Accounts', 'UserMaster', 'Banners', 'Credits', 'DeliveryBoys', 'DeliveryCustomers', 'Coupons', 'Offers', 'Pincodes', 'Addresses', 'WalletMaster', 'Suppliers'],
   inventory: ['Products', 'StockAlerts', 'StockReduction', 'PurchaseEntry', 'StockLogs', 'InventoryReconciliation'],
   reports: ['CustomerAnalytics', 'LoyaltyManagement', 'ProfitLoss', 'Expenses'],
-  views: ['Orders', 'POS', 'SelfCheckout', 'Notifications'],
-  tools: ['AppConfig', 'StoreItemDisplay', 'StoreSubCatDisplay', 'StoreMainCatDisplay', 'TestBluetooth', 'AI', 'CompanyManagement']
+  views: ['Orders', 'POS', 'SelfCheckout', 'DigitalBills', 'Notifications'],
+  tools: ['AppConfig', 'StoreItemDisplay', 'StoreSubCatDisplay', 'StoreMainCatDisplay', 'TestBluetooth', 'AI', 'CompanyManagement', 'GSTCalculator']
 };
 
 const DEFAULT_APP_CONFIG = {};
@@ -196,7 +196,9 @@ const SYNC_DEPENDENCIES = {
 
 const ProductsView = lazy(() => import('./features/inventory/ProductsView'));
 const MRPStripPrinterView = lazy(() => import('./features/inventory/MRPStripPrinterView'));
+const GstPurchaseCalculatorView = lazy(() => import('./features/inventory/GstPurchaseCalculatorView'));
 const OrdersView = lazy(() => import('./features/orders/OrdersView'));
+const DigitalBillsView = lazy(() => import('./pages/DigitalBillsView'));
 const NotificationsView = lazy(() => import('./features/admin/NotificationsView'));
 const SupportTicketsView = lazy(() => import('./features/admin/SupportTicketsView'));
 const AppConfigView = lazy(() => import('./features/admin/AppConfigView'));
@@ -1678,6 +1680,7 @@ export default function App({ company, isTenantMode, companySlug }) {
       reports: Array.isArray(parsed?.reports) ? parsed.reports : DEFAULT_NAVIGATION_CONFIG.reports,
       views: Array.from(new Set([
         ...(Array.isArray(parsed?.views) ? parsed.views : DEFAULT_NAVIGATION_CONFIG.views),
+        'DigitalBills',
         'Notifications'
       ])),
       tools: Array.from(new Set([
@@ -1729,6 +1732,7 @@ export default function App({ company, isTenantMode, companySlug }) {
     { id: 'Orders', label: 'Orders', icon: <QrCode size={14} />, shortcut: 'F9' },
     { id: 'POS', label: 'Point of Sale', icon: <ShoppingCart size={14} /> },
     { id: 'SelfCheckout', label: 'Self Checkout', icon: <Monitor size={14} /> },
+    { id: 'DigitalBills', label: 'Digital Bills', icon: <Receipt size={14} /> },
   ];
 
   const toolsDefaultItems = [
@@ -1738,6 +1742,7 @@ export default function App({ company, isTenantMode, companySlug }) {
     { id: 'StoreSubCatDisplay', label: 'Store Sub-Cat Display', icon: <Layers size={14} /> },
     { id: 'StoreMainCatDisplay', label: 'Store Main-Cat Display', icon: <Grid size={14} /> },
     { id: 'TestBluetooth', label: 'Test Bluetooth', icon: <Bluetooth size={14} /> },
+    { id: 'GSTCalculator', label: 'GST Calculator', icon: <Calculator size={14} /> },
     { id: 'AI', label: 'AI Assistant', icon: <Bot size={14} /> },
     ...(!isTenantMode && currentUser?.role === 'super_admin'
       ? [{ id: 'CompanyManagement', label: 'Company Management', icon: <Building2 size={14} /> }]
@@ -8416,7 +8421,7 @@ const SaleCancelledBillView = (props) => <UnderDevelopmentView title="Sale Cance
 
 // --- Tab Content Renderer ---
 function renderTabContent(activeTab, props) {
-  const toolTabs = ['AppConfig', 'StoreItemDisplay', 'StoreSubCatDisplay', 'StoreMainCatDisplay', 'TestBluetooth', 'AI', 'CompanyManagement'];
+  const toolTabs = ['AppConfig', 'StoreItemDisplay', 'StoreSubCatDisplay', 'StoreMainCatDisplay', 'TestBluetooth', 'AI', 'CompanyManagement', 'GSTCalculator'];
   if (toolTabs.includes(activeTab) && !props.isAllowed?.(activeTab)) {
     return <div role="alert" className="m-4 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">You do not have permission to open this tool.</div>;
   }
@@ -8426,6 +8431,9 @@ function renderTabContent(activeTab, props) {
   if (activeTab === 'MRPStripPrinter' && !props.isAllowed?.('MRPStripPrinter')) {
     return <div role="alert" className="m-4 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">You do not have permission to open the MRP Strip Printer.</div>;
   }
+  if (activeTab === 'DigitalBills' && !props.isAllowed?.('DigitalBills')) {
+    return <div role="alert" className="m-4 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">You do not have permission to manage digital bills.</div>;
+  }
 
   switch (activeTab) {
     // Essential admin-management views only
@@ -8433,7 +8441,9 @@ function renderTabContent(activeTab, props) {
     case 'Dashboard': return <DashboardView orderItems={props.orderItems || []} {...props} />;
     case 'Products': return <ProductsView {...props} />;
     case 'MRPStripPrinter': return <MRPStripPrinterView {...props} />;
+    case 'GSTCalculator': return <GstPurchaseCalculatorView setActiveTab={props.setActiveTab} />;
     case 'Orders': return <OrdersView {...props} />;
+    case 'DigitalBills': return <DigitalBillsView />;
     case 'Notifications': return <NotificationsView {...props} />;
     case 'SupportTickets': return <SupportTicketsView {...props} />;
     case 'AppConfig': return <AppConfigView {...props} />;

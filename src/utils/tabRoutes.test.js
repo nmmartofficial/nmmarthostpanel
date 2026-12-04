@@ -35,10 +35,10 @@ test('recognizes previous master routes for old links', () => {
 });
 
 test('builds distinct routes for standard dashboard tabs', () => {
-  const tabs = ['Dashboard', 'Orders', 'POS', 'Purchase', 'StockAlerts'];
+  const tabs = ['Dashboard', 'Orders', 'POS', 'Purchase', 'StockAlerts', 'DigitalBills'];
   const segments = tabs.map(getTabRouteSegment);
 
-  assert.deepEqual(segments, ['dashboard', 'orders', 'sale-entry', 'purchase', 'stock-alerts']);
+  assert.deepEqual(segments, ['dashboard', 'orders', 'sale-entry', 'purchase', 'stock-alerts', 'digital-bills']);
   assert.equal(new Set(segments).size, tabs.length);
   assert.deepEqual(
     segments.map((segment) => getTabFromRouteSegment(segment, tabs)),
@@ -64,7 +64,8 @@ test('recognizes every Tools page as an application route', () => {
     'StoreMainCatDisplay',
     'TestBluetooth',
     'AI',
-    'CompanyManagement'
+    'CompanyManagement',
+    'GSTCalculator'
   ];
   const segments = toolsTabs.map(getTabRouteSegment);
 
