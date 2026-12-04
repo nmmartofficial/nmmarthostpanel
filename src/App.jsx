@@ -73,7 +73,7 @@ const DEFAULT_NAVIGATION_CONFIG = {
   inventory: ['Products', 'StockAlerts', 'StockReduction', 'PurchaseEntry', 'StockLogs', 'InventoryReconciliation'],
   reports: ['CustomerAnalytics', 'LoyaltyManagement', 'ProfitLoss', 'Expenses'],
   views: ['Orders', 'POS', 'SelfCheckout', 'DigitalBills', 'Notifications'],
-  tools: ['AppConfig', 'StoreItemDisplay', 'StoreSubCatDisplay', 'StoreMainCatDisplay', 'TestBluetooth', 'AI', 'CompanyManagement', 'GSTCalculator']
+  tools: ['AppConfig', 'DigitalBills', 'StoreItemDisplay', 'StoreSubCatDisplay', 'StoreMainCatDisplay', 'TestBluetooth', 'AI', 'CompanyManagement', 'GSTCalculator']
 };
 
 const DEFAULT_APP_CONFIG = {};
@@ -1685,6 +1685,7 @@ export default function App({ company, isTenantMode, companySlug }) {
       ])),
       tools: Array.from(new Set([
         ...(Array.isArray(parsed?.tools) ? parsed.tools : DEFAULT_NAVIGATION_CONFIG.tools),
+        'DigitalBills',
         'Notifications'
       ]))
     };
@@ -1738,6 +1739,7 @@ export default function App({ company, isTenantMode, companySlug }) {
   const toolsDefaultItems = [
     { id: 'AppConfig', label: 'Configuration', icon: <Settings size={14} /> },
     { id: 'Notifications', label: 'Push Notifications', icon: <Bell size={14} /> },
+    { id: 'DigitalBills', label: 'WhatsApp', icon: <MessageCircle size={14} /> },
     { id: 'StoreItemDisplay', label: 'Store Item Display', icon: <Package size={14} /> },
     { id: 'StoreSubCatDisplay', label: 'Store Sub-Cat Display', icon: <Layers size={14} /> },
     { id: 'StoreMainCatDisplay', label: 'Store Main-Cat Display', icon: <Grid size={14} /> },
