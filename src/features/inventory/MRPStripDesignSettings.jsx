@@ -50,12 +50,26 @@ function Field({ label, children }) {
 
 function NumberField({ label, value, min, max, step = 1, onChange, suffix = '' }) {
   const [inputValue, setInputValue] = useState(String(value));
-  useEffect(() => setInputValue(String(value)), [value]);
+  const inputRef = useRef(null);
+  useEffect(() => {
+    if (document.activeElement !== inputRef.current) setInputValue(String(value));
+  }, [value]);
+
+  const commitInputValue = () => {
+    const number = Number(inputValue);
+    if (inputValue === '' || !Number.isFinite(number) || number < min || number > max) {
+      setInputValue(String(value));
+      return;
+    }
+    if (number !== value) onChange(number);
+    setInputValue(String(number));
+  };
 
   return (
     <Field label={label}>
       <span className="mrp-design-number-input">
         <input
+          ref={inputRef}
           type="number"
           value={inputValue}
           min={min}
@@ -68,12 +82,13 @@ function NumberField({ label, value, min, max, step = 1, onChange, suffix = '' }
             const number = Number(nextValue);
             if (Number.isFinite(number) && number >= min && number <= max) onChange(number);
           }}
-          onBlur={() => {
-            const number = Number(inputValue);
-            if (inputValue === '' || !Number.isFinite(number) || number < min || number > max) {
-              setInputValue(String(value));
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              commitInputValue();
             }
           }}
+          onBlur={commitInputValue}
         />
         {suffix && <span>{suffix}</span>}
       </span>
@@ -172,7 +187,11 @@ export default function MRPStripDesignSettings({
         customGrid: baseSettings.customGrid
       })
     : baseSettings;
-  const dividerPositionLimits = getDividerPositionLimits(settings.tag.widthMm, settings.tag.heightMm);
+  const dividerTagDimensions = getPrintTagDimensions(printLayout, settings.tag, baseSettings.customGrid);
+  const dividerPositionLimits = getDividerPositionLimits(
+    dividerTagDimensions.widthMm,
+    dividerTagDimensions.heightMm
+  );
 
   useEffect(() => {
     const cellCount = baseSettings.customGrid.rows * baseSettings.customGrid.columns;
