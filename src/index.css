@@ -472,7 +472,7 @@ input[type="number"] {
 
 .nm-built-in-divider {
   position: absolute;
-  z-index: 8;
+  z-index: 11;
   left: 50%;
   width: var(--nm-built-in-divider-length, 100%);
   height: var(--nm-divider-width, .45mm);
@@ -484,19 +484,19 @@ input[type="number"] {
 }
 
 .nm-built-in-divider--header {
-  bottom: 0;
+  top: calc(var(--tag-padding, 1mm) + 8mm);
   width: var(--header-divider-length, 100%);
   transform: translate(
-      calc(-50% + var(--header-divider-x, 0mm)),
+      calc(-50% + var(--nm-divider-origin-x, 0mm) + var(--header-divider-x, 0mm)),
       calc(-50% + var(--header-divider-y, 0mm))
     ) rotate(var(--header-divider-rotation, 0deg));
 }
 
 .nm-built-in-divider--footer {
-  top: 0;
+  top: calc(100% - var(--tag-padding, 1mm) - 5.5mm);
   width: var(--footer-divider-length, 100%);
   transform: translate(
-      calc(-50% + var(--footer-divider-x, 0mm)),
+      calc(-50% + var(--nm-divider-origin-x, 0mm) + var(--footer-divider-x, 0mm)),
       calc(-50% + var(--footer-divider-y, 0mm))
     ) rotate(var(--footer-divider-rotation, 0deg));
 }
@@ -642,6 +642,7 @@ input[type="number"] {
 }
 
 .mrp-tag--nm-mart {
+  position: relative;
   display: grid;
   grid-template-columns: 9mm minmax(0, 1fr);
   column-gap: 1mm;
