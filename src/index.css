@@ -346,6 +346,40 @@ input[type="number"] {
   font-weight: 800;
 }
 
+.mrp-custom-line-resize,
+.mrp-custom-line-rotate {
+  position: absolute;
+  z-index: 12;
+  display: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #2563eb;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 24%);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.mrp-custom-line-resize {
+  right: -7px;
+  top: 50%;
+  transform: translateY(-50%);
+  cursor: ew-resize;
+}
+
+.mrp-custom-line-rotate {
+  left: 50%;
+  top: -12px;
+  transform: translateX(-50%);
+  cursor: grab;
+}
+
+.mrp-design-live-preview .mrp-custom-line-resize,
+.mrp-design-live-preview .mrp-custom-line-rotate {
+  display: block;
+}
+
 .mrp-custom-line {
   position: absolute;
   z-index: 9;

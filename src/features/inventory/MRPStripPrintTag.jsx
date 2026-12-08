@@ -232,7 +232,24 @@ export default function MRPStripPrintTag({
               '--custom-line-y': `${line.yMm}mm`,
               '--custom-line-rotation': `${line.rotationDeg}deg`
             }}
-          />
+          >
+            <button
+              type="button"
+              className="mrp-custom-line-resize"
+              data-design-drag="true"
+              data-custom-line-id={line.id}
+              data-custom-line-action="resize"
+              aria-label={`Resize divider line ${line.id}`}
+            />
+            <button
+              type="button"
+              className="mrp-custom-line-rotate"
+              data-design-drag="true"
+              data-custom-line-id={line.id}
+              data-custom-line-action="rotate"
+              aria-label={`Rotate divider line ${line.id}`}
+            />
+          </div>
         ))}
         {design.visibility.barcode && (
           <div className="nm-tag-barcode" {...dragAttributes('nmMart', 'barcodeXmm', 'barcodeYmm')}>
@@ -298,7 +315,24 @@ export default function MRPStripPrintTag({
             '--custom-line-y': `${line.yMm}mm`,
             '--custom-line-rotation': `${line.rotationDeg}deg`
           }}
-        />
+        >
+          <button
+            type="button"
+            className="mrp-custom-line-resize"
+            data-design-drag="true"
+            data-custom-line-id={line.id}
+            data-custom-line-action="resize"
+            aria-label={`Resize divider line ${line.id}`}
+          />
+          <button
+            type="button"
+            className="mrp-custom-line-rotate"
+            data-design-drag="true"
+            data-custom-line-id={line.id}
+            data-custom-line-action="rotate"
+            aria-label={`Rotate divider line ${line.id}`}
+          />
+        </div>
       ))}
       <div className="mrp-tag-content">
         <div className="mrp-tag-left">

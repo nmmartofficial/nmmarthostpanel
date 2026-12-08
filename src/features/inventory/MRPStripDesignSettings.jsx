@@ -269,13 +269,27 @@ export default function MRPStripDesignSettings({
       if (!line) return;
       event.preventDefault();
       target.setPointerCapture(event.pointerId);
+      const action = target.dataset.customLineAction || 'move';
       designDragRef.current = {
         pointerId: event.pointerId,
         customLineId: line.id,
+        customLineAction: action,
         startX: event.clientX,
         startY: event.clientY,
         initialX: line.xMm,
-        initialY: line.yMm
+        initialY: line.yMm,
+        initialLength: line.lengthMm,
+        initialRotation: line.rotationDeg,
+        lineCenterX: target.classList.contains('mrp-custom-line')
+          ? target.getBoundingClientRect().left + target.getBoundingClientRect().width / 2
+          : target.closest('.mrp-custom-line')?.getBoundingClientRect().left
+            + (target.closest('.mrp-custom-line')?.getBoundingClientRect().width || 0) / 2
+            || event.clientX,
+        lineCenterY: target.classList.contains('mrp-custom-line')
+          ? target.getBoundingClientRect().top + target.getBoundingClientRect().height / 2
+          : target.closest('.mrp-custom-line')?.getBoundingClientRect().top
+            + (target.closest('.mrp-custom-line')?.getBoundingClientRect().height || 0) / 2
+            || event.clientY
       };
       setSelectedLineId(line.id);
       setElementToAdd('dividerLine');
@@ -307,6 +321,29 @@ export default function MRPStripDesignSettings({
       previewScale
     );
     if (drag.customLineId) {
+      if (drag.customLineAction === 'resize') {
+        const millimetersPerPixel = 25.4 / (96 * previewScale);
+        const angle = (drag.initialRotation || 0) * Math.PI / 180;
+        const deltaX = event.clientX - drag.startX;
+        const deltaY = event.clientY - drag.startY;
+        const projectedDelta = (deltaX * Math.cos(angle) + deltaY * Math.sin(angle)) * millimetersPerPixel;
+        const nextLength = Math.max(5, Math.min(100, Number((drag.initialLength + projectedDelta).toFixed(1))));
+        patchCustomLines((lines) => lines.map((line) => (
+          line.id === drag.customLineId ? { ...line, lengthMm: nextLength } : line
+        )));
+        return;
+      }
+      if (drag.customLineAction === 'rotate') {
+        const rotation = Math.atan2(
+          event.clientY - drag.lineCenterY,
+          event.clientX - drag.lineCenterX
+        ) * 180 / Math.PI;
+        const nextRotation = Number(Math.max(-180, Math.min(180, rotation)).toFixed(1));
+        patchCustomLines((lines) => lines.map((line) => (
+          line.id === drag.customLineId ? { ...line, rotationDeg: nextRotation } : line
+        )));
+        return;
+      }
       patchCustomLines((lines) => lines.map((line) => (
         line.id === drag.customLineId
           ? { ...line, xMm: nextPosition.x, yMm: nextPosition.y }
