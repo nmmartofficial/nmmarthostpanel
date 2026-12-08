@@ -262,8 +262,28 @@ export default function MRPStripDesignSettings({
 
   const handlePreviewPointerDown = (event) => {
     if (placementElement) return;
-    const target = event.target.closest?.('[data-design-drag="true"]');
+    const target = event.target.closest?.('[data-design-drag="true"], [data-built-in-divider]');
     if (!target) return;
+    if (target.dataset.builtInDivider) {
+      const side = target.dataset.builtInDivider;
+      event.preventDefault();
+      target.setPointerCapture(event.pointerId);
+      setElementToAdd('dividerLine');
+      setSelectedLineId('');
+      designDragRef.current = {
+        pointerId: event.pointerId,
+        builtInDivider: side,
+        startX: event.clientX,
+        startY: event.clientY,
+        initialX: side === 'header'
+          ? settings.nmMart.headerDividerXmm
+          : settings.nmMart.footerDividerXmm,
+        initialY: side === 'header'
+          ? settings.nmMart.headerDividerYmm
+          : settings.nmMart.footerDividerYmm
+      };
+      return;
+    }
     if (target.dataset.customLineId) {
       const line = settings.customLines.find((item) => item.id === target.dataset.customLineId);
       if (!line) return;
@@ -325,6 +345,18 @@ export default function MRPStripDesignSettings({
       event.clientY - drag.startY,
       previewScale
     );
+    if (drag.builtInDivider) {
+      const side = drag.builtInDivider;
+      setSettings((previous) => normalizeDesignSettings({
+        ...previous,
+        nmMart: {
+          ...previous.nmMart,
+          [side === 'header' ? 'headerDividerXmm' : 'footerDividerXmm']: nextPosition.x,
+          [side === 'header' ? 'headerDividerYmm' : 'footerDividerYmm']: nextPosition.y
+        }
+      }));
+      return;
+    }
     if (drag.customLineId) {
       if (drag.customLineAction === 'resize') {
         const millimetersPerPixel = 25.4 / (96 * previewScale);
@@ -956,6 +988,34 @@ export default function MRPStripDesignSettings({
                             Delete bottom divider row
                           </button>
                         )}
+                        <details className="mrp-built-in-divider-edit">
+                          <summary>Edit top divider</summary>
+                          <div className="mrp-built-in-divider-fields">
+                            <NumberField label="Top length" value={settings.nmMart.headerDividerLengthMm} min={5} max={100} suffix="%" onChange={(value) => update('nmMart', 'headerDividerLengthMm', value)} />
+                            <NumberField label="Top thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
+                            <NumberField label="Top angle" value={settings.nmMart.headerDividerRotationDeg} min={-180} max={180} suffix="°" onChange={(value) => update('nmMart', 'headerDividerRotationDeg', value)} />
+                            <NumberField label="Top position X" value={settings.nmMart.headerDividerXmm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'headerDividerXmm', value)} />
+                            <NumberField label="Top position Y" value={settings.nmMart.headerDividerYmm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'headerDividerYmm', value)} />
+                            <div className="mrp-line-rotation-actions">
+                              <button type="button" onClick={() => update('nmMart', 'headerDividerRotationDeg', Math.max(-180, settings.nmMart.headerDividerRotationDeg - 15))}><RotateCcw size={14} /> Rotate left</button>
+                              <button type="button" onClick={() => update('nmMart', 'headerDividerRotationDeg', Math.min(180, settings.nmMart.headerDividerRotationDeg + 15))}>Rotate right</button>
+                            </div>
+                          </div>
+                        </details>
+                        <details className="mrp-built-in-divider-edit">
+                          <summary>Edit bottom divider</summary>
+                          <div className="mrp-built-in-divider-fields">
+                            <NumberField label="Bottom length" value={settings.nmMart.footerDividerLengthMm} min={5} max={100} suffix="%" onChange={(value) => update('nmMart', 'footerDividerLengthMm', value)} />
+                            <NumberField label="Bottom thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
+                            <NumberField label="Bottom angle" value={settings.nmMart.footerDividerRotationDeg} min={-180} max={180} suffix="°" onChange={(value) => update('nmMart', 'footerDividerRotationDeg', value)} />
+                            <NumberField label="Bottom position X" value={settings.nmMart.footerDividerXmm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'footerDividerXmm', value)} />
+                            <NumberField label="Bottom position Y" value={settings.nmMart.footerDividerYmm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'footerDividerYmm', value)} />
+                            <div className="mrp-line-rotation-actions">
+                              <button type="button" onClick={() => update('nmMart', 'footerDividerRotationDeg', Math.max(-180, settings.nmMart.footerDividerRotationDeg - 15))}><RotateCcw size={14} /> Rotate left</button>
+                              <button type="button" onClick={() => update('nmMart', 'footerDividerRotationDeg', Math.min(180, settings.nmMart.footerDividerRotationDeg + 15))}>Rotate right</button>
+                            </div>
+                          </div>
+                        </details>
                       </div>
                     </>
                   )}

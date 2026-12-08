@@ -154,6 +154,14 @@ export default function MRPStripPrintTag({
     '--nm-color': design.nmMart.textColor,
     '--nm-divider-color': design.nmMart.dividerColor,
     '--nm-divider-width': `${design.nmMart.dividerWidthMm}mm`,
+    '--header-divider-length': `${design.nmMart.headerDividerLengthMm}%`,
+    '--header-divider-x': `${design.nmMart.headerDividerXmm}mm`,
+    '--header-divider-y': `${design.nmMart.headerDividerYmm}mm`,
+    '--header-divider-rotation': `${design.nmMart.headerDividerRotationDeg}deg`,
+    '--footer-divider-length': `${design.nmMart.footerDividerLengthMm}%`,
+    '--footer-divider-x': `${design.nmMart.footerDividerXmm}mm`,
+    '--footer-divider-y': `${design.nmMart.footerDividerYmm}mm`,
+    '--footer-divider-rotation': `${design.nmMart.footerDividerRotationDeg}deg`,
     '--brand-color': design.nmMart.brandColor,
     '--brand-font-size': `${design.nmMart.brandFontSize}pt`,
     '--brand-font-weight': design.nmMart.brandFontWeight,
@@ -260,6 +268,12 @@ export default function MRPStripPrintTag({
         )}
         <div className="nm-tag-main">
           <header className={`nm-tag-header${design.nmMart.headerDividerVisible ? '' : ' nm-tag-header--no-divider'}`}>
+            {design.nmMart.headerDividerVisible && (
+              <span
+                className="nm-built-in-divider nm-built-in-divider--header"
+                data-built-in-divider="header"
+              />
+            )}
             {design.visibility.brand && (
               <strong {...dragAttributes('nmMart', 'brandXmm', 'brandYmm')}>{design.nmMart.brandText}</strong>
             )}
@@ -285,6 +299,12 @@ export default function MRPStripPrintTag({
             </div>
           </section>
           <footer className={`nm-tag-prices${design.nmMart.footerDividerVisible ? '' : ' nm-tag-prices--no-divider'}`}>
+            {design.nmMart.footerDividerVisible && (
+              <span
+                className="nm-built-in-divider nm-built-in-divider--footer"
+                data-built-in-divider="footer"
+              />
+            )}
             {design.visibility.mrp && (
               <span className="nm-tag-mrp" {...dragAttributes('mrp')}>{design.mrp.labelText} ₹{formatPrintPrice(product.mrp)}</span>
             )}

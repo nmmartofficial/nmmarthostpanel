@@ -336,6 +336,27 @@ input[type="number"] {
   color: #334155;
 }
 
+.mrp-built-in-divider-edit {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.mrp-built-in-divider-edit summary {
+  cursor: pointer;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #334155;
+}
+
+.mrp-built-in-divider-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px 10px 10px;
+}
+
 .mrp-line-rotation-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -364,6 +385,37 @@ input[type="number"] {
   padding: 8px 10px;
   font-size: 12px;
   font-weight: 800;
+}
+
+.nm-built-in-divider {
+  position: absolute;
+  z-index: 8;
+  left: 50%;
+  width: var(--nm-built-in-divider-length, 100%);
+  height: var(--nm-divider-width, .45mm);
+  background: var(--nm-divider-color, #111);
+  transform-origin: center;
+  cursor: grab;
+  touch-action: none;
+  pointer-events: auto;
+}
+
+.nm-built-in-divider--header {
+  bottom: 0;
+  width: var(--header-divider-length, 100%);
+  transform: translate(
+      calc(-50% + var(--header-divider-x, 0mm)),
+      calc(-50% + var(--header-divider-y, 0mm))
+    ) rotate(var(--header-divider-rotation, 0deg));
+}
+
+.nm-built-in-divider--footer {
+  top: 0;
+  width: var(--footer-divider-length, 100%);
+  transform: translate(
+      calc(-50% + var(--footer-divider-x, 0mm)),
+      calc(-50% + var(--footer-divider-y, 0mm))
+    ) rotate(var(--footer-divider-rotation, 0deg));
 }
 
 .mrp-custom-line-resize,
@@ -553,13 +605,13 @@ input[type="number"] {
 
 .nm-tag-header {
   display: flex;
+  position: relative;
   box-sizing: border-box;
   flex: 0 0 8mm;
   align-items: center;
   justify-content: space-between;
   gap: 1mm;
   min-height: 0;
-  border-bottom: var(--nm-divider-width, .25mm) solid var(--nm-divider-color, #111);
   padding-bottom: .5mm;
   font-size: 9pt;
   line-height: 1;
@@ -713,11 +765,11 @@ input[type="number"] {
 
 .nm-tag-prices {
   display: flex;
+  position: relative;
   flex: 0 0 5.5mm;
   align-items: center;
   justify-content: space-between;
   gap: 1mm;
-  border-top: var(--nm-divider-width, .25mm) solid var(--nm-divider-color, #111);
   padding-top: .5mm;
   font-size: 5.5pt;
   font-weight: 800;
