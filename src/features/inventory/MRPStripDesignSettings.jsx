@@ -270,6 +270,18 @@ export default function MRPStripDesignSettings({
       event.preventDefault();
       target.setPointerCapture(event.pointerId);
       const action = target.dataset.customLineAction || 'move';
+      const lineElement = target.closest('.mrp-custom-line');
+      const lineRect = lineElement?.getBoundingClientRect();
+      const lineCenterX = lineRect
+        ? lineRect.left + lineRect.width / 2
+        : event.clientX;
+      const lineCenterY = lineRect
+        ? lineRect.top + lineRect.height / 2
+        : event.clientY;
+      const initialPointerAngle = Math.atan2(
+        event.clientY - lineCenterY,
+        event.clientX - lineCenterX
+      ) * 180 / Math.PI;
       designDragRef.current = {
         pointerId: event.pointerId,
         customLineId: line.id,
@@ -280,16 +292,9 @@ export default function MRPStripDesignSettings({
         initialY: line.yMm,
         initialLength: line.lengthMm,
         initialRotation: line.rotationDeg,
-        lineCenterX: target.classList.contains('mrp-custom-line')
-          ? target.getBoundingClientRect().left + target.getBoundingClientRect().width / 2
-          : target.closest('.mrp-custom-line')?.getBoundingClientRect().left
-            + (target.closest('.mrp-custom-line')?.getBoundingClientRect().width || 0) / 2
-            || event.clientX,
-        lineCenterY: target.classList.contains('mrp-custom-line')
-          ? target.getBoundingClientRect().top + target.getBoundingClientRect().height / 2
-          : target.closest('.mrp-custom-line')?.getBoundingClientRect().top
-            + (target.closest('.mrp-custom-line')?.getBoundingClientRect().height || 0) / 2
-            || event.clientY
+        initialPointerAngle,
+        lineCenterX,
+        lineCenterY
       };
       setSelectedLineId(line.id);
       setElementToAdd('dividerLine');
@@ -334,11 +339,14 @@ export default function MRPStripDesignSettings({
         return;
       }
       if (drag.customLineAction === 'rotate') {
-        const rotation = Math.atan2(
+        const currentPointerAngle = Math.atan2(
           event.clientY - drag.lineCenterY,
           event.clientX - drag.lineCenterX
         ) * 180 / Math.PI;
-        const nextRotation = Number(Math.max(-180, Math.min(180, rotation)).toFixed(1));
+        let angleDelta = currentPointerAngle - drag.initialPointerAngle;
+        if (angleDelta > 180) angleDelta -= 360;
+        if (angleDelta < -180) angleDelta += 360;
+        const nextRotation = Number(Math.max(-180, Math.min(180, drag.initialRotation + angleDelta)).toFixed(1));
         patchCustomLines((lines) => lines.map((line) => (
           line.id === drag.customLineId ? { ...line, rotationDeg: nextRotation } : line
         )));

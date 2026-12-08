@@ -69,6 +69,23 @@ const createDesignId = () => (
     : `custom-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 );
 
+const getMrpQueueStorageKey = (currentUser) => {
+  const { tenantId, companyCode } = getTenantScope(currentUser);
+  return `nm_mrp_print_queue:${String(tenantId || 'unknown')}:${String(companyCode || 'unknown')}`;
+};
+
+const readPersistedMrpQueue = (currentUser) => {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(getMrpQueueStorageKey(currentUser));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    console.warn('[MRP Strip Printer] Could not restore print queue:', error);
+    return [];
+  }
+};
+
 const isProductActive = (product) => {
   if (product?.is_active === false || String(product?.is_active).toLowerCase() === 'false') return false;
   const status = product?.item_status ?? product?.itemstatus;
@@ -104,7 +121,7 @@ const fetchScopedProduct = async (currentUser, filterColumn, filterValue) => {
 };
 
 export default function MRPStripPrinterView({ currentUser, products = [], isAllowed }) {
-  const [queue, setQueue] = useState([]);
+  const [queue, setQueue] = useState(() => readPersistedMrpQueue(currentUser));
   const [barcode, setBarcode] = useState('');
   const [showCameraScanner, setShowCameraScanner] = useState(false);
   const [cameraError, setCameraError] = useState('');
@@ -143,6 +160,25 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
   const lastSubmissionRef = useRef({ value: '', time: 0 });
   const nextQueueIdRef = useRef(1);
   const designLoadRequestRef = useRef(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const storageKey = getMrpQueueStorageKey(currentUser);
+    try {
+      if (queue.length > 0) {
+        window.localStorage.setItem(storageKey, JSON.stringify(queue));
+      } else {
+        window.localStorage.removeItem(storageKey);
+      }
+      const restoredMaxId = queue.reduce((maximum, item) => {
+        const numericId = Number(item?.queueId);
+        return Number.isFinite(numericId) ? Math.max(maximum, numericId) : maximum;
+      }, 0);
+      nextQueueIdRef.current = Math.max(nextQueueIdRef.current, restoredMaxId + 1);
+    } catch (error) {
+      console.warn('[MRP Strip Printer] Could not persist print queue:', error);
+    }
+  }, [queue, currentUser?.tenant_id, currentUser?.company_code]);
 
   const canManageDesign = DESIGN_MANAGER_ROLES.has(String(currentUser?.role || '').toLowerCase())
     && Boolean(isAllowed?.('Products'));
