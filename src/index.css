@@ -393,7 +393,7 @@ input[type="number"] {
 }
 
 .mrp-divider-editor-fields h4,
-.mrp-divider-editor-fields .mrp-line-rotation-actions {
+.mrp-divider-editor-fields .mrp-divider-movement-actions {
   grid-column: 1 / -1;
 }
 
@@ -406,6 +406,17 @@ input[type="number"] {
 
 .mrp-divider-editor-fields > .mrp-design-checkbox {
   grid-column: 1 / -1;
+}
+
+.mrp-divider-movement-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .55rem;
+}
+
+.mrp-divider-movement-actions .mrp-position-pad {
+  grid-column: auto;
 }
 
 .mrp-built-in-divider-edit {

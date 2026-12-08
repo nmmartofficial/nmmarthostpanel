@@ -736,6 +736,27 @@ export default function MRPStripDesignSettings({
       y: 'footerDividerYmm',
       visible: 'footerDividerVisible'
     };
+  const selectedDividerX = selectedCustomLine
+    ? selectedCustomLine.xMm
+    : settings.nmMart[selectedBuiltInDivider.x];
+  const selectedDividerY = selectedCustomLine
+    ? selectedCustomLine.yMm
+    : settings.nmMart[selectedBuiltInDivider.y];
+  const selectedDividerLabel = selectedCustomLine ? 'Custom divider' : selectedBuiltInDivider.label;
+  const nudgeSelectedDivider = (axis, direction) => {
+    if (selectedCustomLine) {
+      const field = axis === 'x' ? 'xMm' : 'yMm';
+      patchCustomLines((lines) => lines.map((line) => (
+        line.id === selectedCustomLine.id
+          ? { ...line, [field]: nudgeDesignPosition(line[field], direction) }
+          : line
+      )));
+      return;
+    }
+
+    const field = axis === 'x' ? selectedBuiltInDivider.x : selectedBuiltInDivider.y;
+    update('nmMart', field, nudgeDesignPosition(settings.nmMart[field], direction));
+  };
   const dividerEditor = activeElementToAdd === 'dividerLine' && settings.templateId === 'nmMart'
     ? (
       <section className="mrp-design-section mrp-divider-settings-right" aria-label="Divider line editing">
@@ -788,17 +809,30 @@ export default function MRPStripDesignSettings({
                 <NumberField label="Position Y" value={selectedCustomLine.yMm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
                   line.id === selectedCustomLine.id ? { ...line, yMm: value } : line
                 )))} />
-                <div className="mrp-line-rotation-actions">
-                  <button type="button" onClick={() => patchCustomLines((lines) => lines.map((line) => (
-                    line.id === selectedCustomLine.id ? { ...line, rotationDeg: Math.max(-180, line.rotationDeg - 15) } : line
-                  )))}><RotateCcw size={14} /> Rotate left</button>
-                  <button type="button" onClick={() => patchCustomLines((lines) => lines.map((line) => (
-                    line.id === selectedCustomLine.id ? { ...line, rotationDeg: Math.min(180, line.rotationDeg + 15) } : line
-                  )))}>Rotate right</button>
-                  <button type="button" className="mrp-design-danger-button" onClick={() => {
-                    patchCustomLines((lines) => lines.filter((line) => line.id !== selectedCustomLine.id));
-                    setSelectedLineId('');
-                  }}>Delete line</button>
+                <div className="mrp-divider-movement-actions">
+                  <div className="mrp-line-rotation-actions">
+                    <button type="button" onClick={() => patchCustomLines((lines) => lines.map((line) => (
+                      line.id === selectedCustomLine.id ? { ...line, rotationDeg: Math.max(-180, line.rotationDeg - 15) } : line
+                    )))}><RotateCcw size={14} /> Rotate left</button>
+                    <button type="button" onClick={() => patchCustomLines((lines) => lines.map((line) => (
+                      line.id === selectedCustomLine.id ? { ...line, rotationDeg: Math.min(180, line.rotationDeg + 15) } : line
+                    )))}>Rotate right</button>
+                    <button type="button" className="mrp-design-danger-button" onClick={() => {
+                      patchCustomLines((lines) => lines.filter((line) => line.id !== selectedCustomLine.id));
+                      setSelectedLineId('');
+                    }}>Delete line</button>
+                  </div>
+                  <div className="mrp-position-pad" role="group" aria-label={`Move ${selectedDividerLabel}`}>
+                    <span />
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} up`} title="Move up 0.1 mm" disabled={selectedDividerY <= -30} onClick={() => nudgeSelectedDivider('y', -1)}><ArrowUp size={15} /></button>
+                    <span />
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} left`} title="Move left 0.1 mm" disabled={selectedDividerX <= -30} onClick={() => nudgeSelectedDivider('x', -1)}><ArrowLeft size={15} /></button>
+                    <span className="mrp-position-pad-center">{DESIGN_POSITION_NUDGE_MM}</span>
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} right`} title="Move right 0.1 mm" disabled={selectedDividerX >= 30} onClick={() => nudgeSelectedDivider('x', 1)}><ArrowRight size={15} /></button>
+                    <span />
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} down`} title="Move down 0.1 mm" disabled={selectedDividerY >= 30} onClick={() => nudgeSelectedDivider('y', 1)}><ArrowDown size={15} /></button>
+                    <span />
+                  </div>
                 </div>
               </>
             ) : (
@@ -818,12 +852,25 @@ export default function MRPStripDesignSettings({
                 <NumberField label="Angle" value={settings.nmMart[selectedBuiltInDivider.rotation]} min={-180} max={180} suffix="°" onChange={(value) => update('nmMart', selectedBuiltInDivider.rotation, value)} />
                 <NumberField label="Position X" value={settings.nmMart[selectedBuiltInDivider.x]} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', selectedBuiltInDivider.x, value)} />
                 <NumberField label="Position Y" value={settings.nmMart[selectedBuiltInDivider.y]} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', selectedBuiltInDivider.y, value)} />
-                <div className="mrp-line-rotation-actions">
-                  <button type="button" onClick={() => update('nmMart', selectedBuiltInDivider.rotation, Math.max(-180, settings.nmMart[selectedBuiltInDivider.rotation] - 15))}><RotateCcw size={14} /> Rotate left</button>
-                  <button type="button" onClick={() => update('nmMart', selectedBuiltInDivider.rotation, Math.min(180, settings.nmMart[selectedBuiltInDivider.rotation] + 15))}>Rotate right</button>
-                  {settings.nmMart[selectedBuiltInDivider.visible] && (
-                    <button type="button" className="mrp-design-danger-button" onClick={() => update('nmMart', selectedBuiltInDivider.visible, false)}>Delete divider</button>
-                  )}
+                <div className="mrp-divider-movement-actions">
+                  <div className="mrp-line-rotation-actions">
+                    <button type="button" onClick={() => update('nmMart', selectedBuiltInDivider.rotation, Math.max(-180, settings.nmMart[selectedBuiltInDivider.rotation] - 15))}><RotateCcw size={14} /> Rotate left</button>
+                    <button type="button" onClick={() => update('nmMart', selectedBuiltInDivider.rotation, Math.min(180, settings.nmMart[selectedBuiltInDivider.rotation] + 15))}>Rotate right</button>
+                    {settings.nmMart[selectedBuiltInDivider.visible] && (
+                      <button type="button" className="mrp-design-danger-button" onClick={() => update('nmMart', selectedBuiltInDivider.visible, false)}>Delete divider</button>
+                    )}
+                  </div>
+                  <div className="mrp-position-pad" role="group" aria-label={`Move ${selectedDividerLabel}`}>
+                    <span />
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} up`} title="Move up 0.1 mm" disabled={selectedDividerY <= -30} onClick={() => nudgeSelectedDivider('y', -1)}><ArrowUp size={15} /></button>
+                    <span />
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} left`} title="Move left 0.1 mm" disabled={selectedDividerX <= -30} onClick={() => nudgeSelectedDivider('x', -1)}><ArrowLeft size={15} /></button>
+                    <span className="mrp-position-pad-center">{DESIGN_POSITION_NUDGE_MM}</span>
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} right`} title="Move right 0.1 mm" disabled={selectedDividerX >= 30} onClick={() => nudgeSelectedDivider('x', 1)}><ArrowRight size={15} /></button>
+                    <span />
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} down`} title="Move down 0.1 mm" disabled={selectedDividerY >= 30} onClick={() => nudgeSelectedDivider('y', 1)}><ArrowDown size={15} /></button>
+                    <span />
+                  </div>
                 </div>
               </>
             )}
