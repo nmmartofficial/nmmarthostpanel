@@ -877,7 +877,7 @@ input[type="number"] {
 
 .mrp-design-builder-toolbar {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: minmax(150px, .7fr) auto minmax(0, 1fr);
   align-items: end;
   gap: .75rem;
   margin: .65rem 0;

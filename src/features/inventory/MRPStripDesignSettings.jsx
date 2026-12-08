@@ -21,7 +21,8 @@ import {
   moveDesignPositionByPixels,
   normalizeDesignSettings,
   nudgeDesignPosition,
-  PRINT_PAGE_MARGIN_MM
+  PRINT_PAGE_MARGIN_MM,
+  PRINT_LAYOUTS
 } from '../../utils/mrpStripPrinter';
 
 const POSITIONABLE_ELEMENTS = {
@@ -625,6 +626,11 @@ export default function MRPStripDesignSettings({
     || settings.customLines[0]
     || null;
   const previewOrientation = previewPageInfo.orientation;
+  const layoutOptions = Object.values(PRINT_LAYOUTS).map((layout) => (
+    layout.id === 'custom'
+      ? { value: layout.id, label: getPrintLayoutInfo('custom', grid).label }
+      : { value: layout.id, label: layout.label }
+  ));
   const nudgeSelectedElement = (axis, direction) => {
     if (!selectedPosition || !selectedPositionSettings) return;
     const field = axis === 'x' ? selectedPosition.xField : selectedPosition.yField;
@@ -668,6 +674,14 @@ export default function MRPStripDesignSettings({
                   </Field>
                 </div>
                 <div className="mrp-design-builder-toolbar">
+                  <div className="mrp-design-layout-picker">
+                    <SelectField
+                      label="Print layout"
+                      value={printLayout}
+                      options={layoutOptions}
+                      onChange={onPrintLayoutChange}
+                    />
+                  </div>
                   <div className="mrp-design-orientation-picker">
                     <span>Page orientation</span>
                     <div className="mrp-preview-orientation-controls" role="group" aria-label="Page orientation">
