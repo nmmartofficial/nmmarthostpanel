@@ -952,7 +952,7 @@ export default function MRPStripDesignSettings({
                 <DesignSection title="Divider line settings">
                   {settings.templateId === 'nmMart' && (
                     <>
-                      <div className="mrp-existing-divider-actions">
+                      <div className="mrp-existing-divider-actions mrp-existing-divider-actions--left">
                         <span>Existing divider rows</span>
                         <label className="mrp-design-checkbox">
                           <input
@@ -1380,7 +1380,7 @@ export default function MRPStripDesignSettings({
             </fieldset>
           </div>
 
-          <aside className="mrp-design-preview">
+          <aside className={`mrp-design-preview${activeElementToAdd === 'dividerLine' && settings.templateId === 'nmMart' ? ' mrp-design-preview--divider-editing' : ''}`}>
             <div className="mrp-design-preview-header">
               <h3>Live print-size preview</h3>
               <div className="mrp-preview-orientation-controls" role="group" aria-label="Preview mode">
@@ -1421,6 +1421,60 @@ export default function MRPStripDesignSettings({
             )}
             {placementMessage && (
               <p className="mrp-element-placement-hint" role="status">{placementMessage}</p>
+            )}
+            {activeElementToAdd === 'dividerLine' && settings.templateId === 'nmMart' && (
+              <section className="mrp-divider-right-editor" aria-label="Divider row editing">
+                <h4>Divider edit</h4>
+                <div className="mrp-divider-right-editor-grid">
+                  <label className="mrp-design-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={settings.nmMart.headerDividerVisible}
+                      onChange={(event) => update('nmMart', 'headerDividerVisible', event.target.checked)}
+                    />
+                    Show top divider
+                  </label>
+                  <details open>
+                    <summary>Edit top divider</summary>
+                    <NumberField label="Top length" value={settings.nmMart.headerDividerLengthMm} min={5} max={100} suffix="%" onChange={(value) => update('nmMart', 'headerDividerLengthMm', value)} />
+                    <NumberField label="Thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
+                    <NumberField label="Top angle" value={settings.nmMart.headerDividerRotationDeg} min={-180} max={180} suffix="°" onChange={(value) => update('nmMart', 'headerDividerRotationDeg', value)} />
+                    <NumberField label="Position X" value={settings.nmMart.headerDividerXmm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'headerDividerXmm', value)} />
+                    <NumberField label="Position Y" value={settings.nmMart.headerDividerYmm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'headerDividerYmm', value)} />
+                    <div className="mrp-line-rotation-actions">
+                      <button type="button" onClick={() => update('nmMart', 'headerDividerRotationDeg', Math.max(-180, settings.nmMart.headerDividerRotationDeg - 15))}><RotateCcw size={14} /> Left</button>
+                      <button type="button" onClick={() => update('nmMart', 'headerDividerRotationDeg', Math.min(180, settings.nmMart.headerDividerRotationDeg + 15))}>Right</button>
+                    </div>
+                  </details>
+                  {settings.nmMart.headerDividerVisible && (
+                    <button type="button" className="mrp-design-danger-button" onClick={() => update('nmMart', 'headerDividerVisible', false)}>Delete top divider</button>
+                  )}
+
+                  <label className="mrp-design-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={settings.nmMart.footerDividerVisible}
+                      onChange={(event) => update('nmMart', 'footerDividerVisible', event.target.checked)}
+                    />
+                    Show bottom divider
+                  </label>
+                  <details open>
+                    <summary>Edit bottom divider</summary>
+                    <NumberField label="Bottom length" value={settings.nmMart.footerDividerLengthMm} min={5} max={100} suffix="%" onChange={(value) => update('nmMart', 'footerDividerLengthMm', value)} />
+                    <NumberField label="Thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
+                    <NumberField label="Bottom angle" value={settings.nmMart.footerDividerRotationDeg} min={-180} max={180} suffix="°" onChange={(value) => update('nmMart', 'footerDividerRotationDeg', value)} />
+                    <NumberField label="Position X" value={settings.nmMart.footerDividerXmm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'footerDividerXmm', value)} />
+                    <NumberField label="Position Y" value={settings.nmMart.footerDividerYmm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'footerDividerYmm', value)} />
+                    <div className="mrp-line-rotation-actions">
+                      <button type="button" onClick={() => update('nmMart', 'footerDividerRotationDeg', Math.max(-180, settings.nmMart.footerDividerRotationDeg - 15))}><RotateCcw size={14} /> Left</button>
+                      <button type="button" onClick={() => update('nmMart', 'footerDividerRotationDeg', Math.min(180, settings.nmMart.footerDividerRotationDeg + 15))}>Right</button>
+                    </div>
+                  </details>
+                  {settings.nmMart.footerDividerVisible && (
+                    <button type="button" className="mrp-design-danger-button" onClick={() => update('nmMart', 'footerDividerVisible', false)}>Delete bottom divider</button>
+                  )}
+                </div>
+              </section>
             )}
             <div
               className={`mrp-design-live-preview mrp-design-live-preview--page${placementElement ? ' mrp-design-live-preview--placing' : ''}`}

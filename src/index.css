@@ -336,6 +336,54 @@ input[type="number"] {
   color: #334155;
 }
 
+.mrp-existing-divider-actions--left {
+  display: none;
+}
+
+.mrp-divider-right-editor {
+  position: absolute;
+  z-index: 30;
+  right: 10px;
+  top: 112px;
+  width: 230px;
+  max-height: calc(100% - 124px);
+  overflow-y: auto;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgb(15 23 42 / 12%);
+  padding: 10px;
+}
+
+.mrp-divider-right-editor h4 {
+  margin: 0 0 8px;
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.mrp-divider-right-editor-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.mrp-divider-right-editor-grid details {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 7px;
+}
+
+.mrp-divider-right-editor-grid summary {
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.mrp-design-preview--divider-editing .mrp-design-live-preview {
+  margin-right: 248px;
+}
+
 .mrp-built-in-divider-edit {
   border: 1px solid #e2e8f0;
   border-radius: 8px;
@@ -1332,7 +1380,7 @@ input[type="number"] {
 }
 
 .mrp-design-preview {
-  position: sticky;
+  position: relative;
   top: 0;
   grid-area: preview;
   min-width: 0;
@@ -2070,6 +2118,18 @@ input[type="number"] {
   .mrp-queue-footer > button {
     width: 100%;
     min-height: 2.75rem;
+  }
+}
+
+@media (max-width: 900px) {
+  .mrp-divider-right-editor {
+    position: static;
+    width: auto;
+    max-height: none;
+    margin-bottom: 10px;
+  }
+  .mrp-design-preview--divider-editing .mrp-design-live-preview {
+    margin-right: 0;
   }
 }
 
