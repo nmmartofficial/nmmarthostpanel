@@ -124,6 +124,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
   const [designDraft, setDesignDraft] = useState(createDefaultDesignSettings);
   const [savedDesign, setSavedDesign] = useState(createDefaultDesignSettings);
   const [designCollection, setDesignCollection] = useState(createDefaultDesignCollection);
+  const [savedDesignCollection, setSavedDesignCollection] = useState(createDefaultDesignCollection);
   const [activeDesignId, setActiveDesignId] = useState(DEFAULT_DESIGN_ID);
   const [designName, setDesignName] = useState('Original 12-tag design');
   const [isCreatingDesign, setIsCreatingDesign] = useState(false);
@@ -148,9 +149,11 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
     || designCollection.designs[0];
   const isDesignDirty = isCreatingDesign
     || JSON.stringify(designDraft) !== JSON.stringify(savedDesign)
-    || Boolean(activeDesign && designName.trim() !== activeDesign.name);
+    || Boolean(activeDesign && designName.trim() !== activeDesign.name)
+    || JSON.stringify(designCollection) !== JSON.stringify(savedDesignCollection);
   const resetDesignDraft = () => {
-    const original = designCollection.designs.find((design) => design.id === DEFAULT_DESIGN_ID);
+    const original = savedDesignCollection.designs.find((design) => design.id === DEFAULT_DESIGN_ID);
+    setDesignCollection(savedDesignCollection);
     setActiveDesignId(DEFAULT_DESIGN_ID);
     setDesignName(original?.name || 'Original 12-tag design');
     setDesignDraft(original?.settings || createDefaultDesignSettings());
@@ -166,9 +169,9 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
   };
   const selectDesign = (designId) => {
     if (isDesignDirty && !window.confirm('Discard the current unsaved design changes?')) return;
-    const nextDesign = designCollection.designs.find((design) => design.id === designId);
+    const nextDesign = savedDesignCollection.designs.find((design) => design.id === designId);
     if (!nextDesign) return;
-    setDesignCollection((previous) => ({ ...previous, activeDesignId: nextDesign.id }));
+    setDesignCollection(savedDesignCollection);
     setActiveDesignId(nextDesign.id);
     setDesignName(nextDesign.name);
     setDesignDraft(nextDesign.settings);
@@ -180,6 +183,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
   const createNewDesign = (useBlank = true) => {
     if (isDesignDirty && !window.confirm('Discard the current unsaved design changes?')) return;
     const source = useBlank ? createBlankDesignSettings() : (activeDesign?.settings || createDefaultDesignSettings());
+    setDesignCollection(savedDesignCollection);
     setActiveDesignId('new-design-draft');
     setDesignName('New Design');
     setDesignDraft(source);
@@ -197,6 +201,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
     setDesignSaveStatus('');
     setHasStoredDesign(false);
     setDesignCollection(createDefaultDesignCollection());
+    setSavedDesignCollection(createDefaultDesignCollection());
     setActiveDesignId(DEFAULT_DESIGN_ID);
     setDesignName('Original 12-tag design');
     setIsCreatingDesign(false);
@@ -218,6 +223,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
         || nextCollection.designs[0];
       if (requestId !== designLoadRequestRef.current) return;
       setDesignCollection(nextCollection);
+      setSavedDesignCollection(nextCollection);
       setActiveDesignId(nextDesign.id);
       setDesignName(nextDesign.name);
       setSavedDesign(nextDesign.settings);
@@ -265,6 +271,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
       const confirmedActive = confirmedCollection.designs.find((entry) => entry.id === confirmedCollection.activeDesignId)
         || confirmedCollection.designs[0];
       setDesignCollection(confirmedCollection);
+      setSavedDesignCollection(confirmedCollection);
       setActiveDesignId(confirmedActive.id);
       setDesignName(confirmedActive.name);
       setSavedDesign(confirmedActive.settings);
@@ -293,7 +300,12 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
     const settings = normalizeDesignSettings(designDraft);
     const designs = [...designCollection.designs];
     let targetId = activeDesignId;
-    if (isCreatingDesign || activeDesign?.builtIn) {
+    const savedActiveDesign = savedDesignCollection.designs.find((design) => design.id === activeDesignId);
+    const settingsChanged = JSON.stringify(settings) !== JSON.stringify(savedDesign);
+    const nameChanged = Boolean(savedActiveDesign && name !== savedActiveDesign.name);
+    const createsDesign = isCreatingDesign
+      || Boolean(savedActiveDesign?.builtIn && (settingsChanged || nameChanged));
+    if (createsDesign) {
       targetId = createDesignId();
       designs.push({ id: targetId, name, builtIn: false, settings });
     } else {
@@ -311,66 +323,76 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
     });
   };
 
-  const renameDesign = async () => {
+  const renameDesign = () => {
     if (!activeDesign || activeDesign.builtIn) return;
-    const nextName = window.prompt('New design name', activeDesign.name)?.trim();
-    if (!nextName || nextName.length > 60 || nextName === activeDesign.name) return;
+    const nextName = window.prompt('New design name', designName)?.trim();
+    if (!nextName || nextName.length > 60 || nextName === designName) return;
     const designs = designCollection.designs.map((design) => (
       design.id === activeDesign.id ? { ...design, name: nextName } : design
     ));
-    await persistDesignCollection({ ...designCollection, designs }, 'Design renamed.');
+    setDesignCollection({ ...designCollection, designs });
+    setDesignName(nextName);
+    setDesignSaveError('');
+    setDesignSaveStatus('');
   };
 
-  const duplicateDesign = async () => {
+  const duplicateDesign = () => {
     if (!activeDesign) return;
     const nextName = window.prompt('Name for the duplicate design', `${activeDesign.name} copy`)?.trim();
     if (!nextName || nextName.length > 60) return;
-    const id = createDesignId();
-    await persistDesignCollection({
-      ...designCollection,
-      activeDesignId: id,
-      designs: [...designCollection.designs, {
-        id,
-        name: nextName,
-        builtIn: false,
-        settings: normalizeDesignSettings(designDraft)
-      }]
-    }, 'Design duplicated.');
+    setActiveDesignId('new-design-draft');
+    setDesignName(nextName);
+    setDesignDraft(normalizeDesignSettings(designDraft));
+    setSavedDesign(createDefaultDesignSettings());
+    setIsCreatingDesign(true);
+    setDesignSaveError('');
+    setDesignSaveStatus('');
   };
 
   const deleteDesign = async () => {
-    if (!activeDesign || activeDesign.builtIn || !window.confirm(`Delete "${activeDesign.name}"?`)) return;
-    const designs = designCollection.designs.filter((design) => design.id !== activeDesign.id);
-    const fallbackId = activeDesign.id === designCollection.defaultDesignId
+    const selectedDesign = savedDesignCollection.designs.find((design) => design.id === activeDesignId);
+    if (!selectedDesign || selectedDesign.builtIn) return;
+    const warning = isDesignDirty ? 'Discard unsaved changes and ' : '';
+    if (!window.confirm(`${warning}delete "${selectedDesign.name}"? This only removes this saved design.`)) return;
+    const designs = savedDesignCollection.designs.filter((design) => design.id !== selectedDesign.id);
+    const fallbackId = selectedDesign.id === savedDesignCollection.defaultDesignId
       ? DEFAULT_DESIGN_ID
-      : designCollection.defaultDesignId;
+      : savedDesignCollection.defaultDesignId;
     await persistDesignCollection({
-      ...designCollection,
+      ...savedDesignCollection,
       activeDesignId: fallbackId,
       defaultDesignId: fallbackId,
       designs
     }, 'Design deleted.');
   };
 
-  const setDesignAsDefault = async () => {
+  const setDesignAsDefault = () => {
     if (isCreatingDesign || !activeDesign || activeDesign.id === designCollection.defaultDesignId) return;
-    await persistDesignCollection({
+    setDesignCollection({
       ...designCollection,
       activeDesignId: activeDesign.id,
-      defaultDesignId: activeDesign.id,
-      designs: designCollection.designs.map((design) => (
-        design.id === activeDesign.id ? { ...design, settings: normalizeDesignSettings(designDraft) } : design
-      ))
-    }, 'Default design updated.');
+      defaultDesignId: activeDesign.id
+    });
+    setDesignSaveError('');
+    setDesignSaveStatus('');
   };
 
-  const restoreOriginalDesign = async () => {
+  const restoreOriginalDesign = () => {
     if (isDesignDirty && !window.confirm('Discard the current unsaved design changes and restore the original design?')) return;
-    await persistDesignCollection({
-      ...designCollection,
+    const original = savedDesignCollection.designs.find((design) => design.id === DEFAULT_DESIGN_ID);
+    if (!original) return;
+    setDesignCollection({
+      ...savedDesignCollection,
       activeDesignId: DEFAULT_DESIGN_ID,
       defaultDesignId: DEFAULT_DESIGN_ID
-    }, 'Original design restored.');
+    });
+    setActiveDesignId(DEFAULT_DESIGN_ID);
+    setDesignName(original.name);
+    setSavedDesign(original.settings);
+    setDesignDraft(original.settings);
+    setIsCreatingDesign(false);
+    setDesignSaveError('');
+    setDesignSaveStatus('');
   };
 
   const addProductToQueue = useCallback((product) => {
