@@ -158,6 +158,7 @@ export default function MRPStripDesignSettings({
   const [placementElement, setPlacementElement] = useState('');
   const [placementMessage, setPlacementMessage] = useState('');
   const [selectedLineId, setSelectedLineId] = useState('');
+  const [selectedDividerSide, setSelectedDividerSide] = useState('header');
   const [isTableSettingsOpen, setIsTableSettingsOpen] = useState(false);
   const selectedCellIndex = selectedCells[0];
   const selectedCellDesign = selectedCellIndex === undefined
@@ -270,6 +271,7 @@ export default function MRPStripDesignSettings({
       target.setPointerCapture(event.pointerId);
       setElementToAdd('dividerLine');
       setSelectedLineId('');
+      setSelectedDividerSide(side);
       designDragRef.current = {
         pointerId: event.pointerId,
         builtInDivider: side,
@@ -700,7 +702,6 @@ export default function MRPStripDesignSettings({
     ? settings[selectedPosition.section]
     : null;
   const selectedCustomLine = settings.customLines.find((line) => line.id === selectedLineId)
-    || settings.customLines[0]
     || null;
   const previewOrientation = previewPageInfo.orientation;
   const layoutOptions = Object.values(PRINT_LAYOUTS).map((layout) => (
@@ -717,6 +718,120 @@ export default function MRPStripDesignSettings({
       nudgeDesignPosition(selectedPositionSettings[field], direction)
     );
   };
+  const selectedDividerValue = selectedCustomLine ? `custom:${selectedCustomLine.id}` : selectedDividerSide;
+  const selectedBuiltInDivider = selectedDividerSide === 'header'
+    ? {
+      label: 'Top divider',
+      length: 'headerDividerLengthMm',
+      rotation: 'headerDividerRotationDeg',
+      x: 'headerDividerXmm',
+      y: 'headerDividerYmm',
+      visible: 'headerDividerVisible'
+    }
+    : {
+      label: 'Bottom divider',
+      length: 'footerDividerLengthMm',
+      rotation: 'footerDividerRotationDeg',
+      x: 'footerDividerXmm',
+      y: 'footerDividerYmm',
+      visible: 'footerDividerVisible'
+    };
+  const dividerEditor = activeElementToAdd === 'dividerLine' && settings.templateId === 'nmMart'
+    ? (
+      <section className="mrp-design-section mrp-divider-settings-right" aria-label="Divider line editing">
+        <h3>Divider line settings</h3>
+        <div className="mrp-divider-editor-layout">
+          <div className="mrp-divider-editor-select">
+            <SelectField
+              label="Select line"
+              value={selectedDividerValue}
+              options={[
+                { value: 'header', label: 'Top divider' },
+                { value: 'footer', label: 'Bottom divider' },
+                ...settings.customLines.map((line, index) => ({
+                  value: `custom:${line.id}`,
+                  label: `Custom line ${index + 1}`
+                }))
+              ]}
+              onChange={(value) => {
+                if (value === 'header' || value === 'footer') {
+                  setSelectedLineId('');
+                  setSelectedDividerSide(value);
+                } else {
+                  setSelectedLineId(value.slice('custom:'.length));
+                }
+              }}
+            />
+            {settings.customLines.length === 0 && (
+              <p className="mrp-element-selection-hint">Use + Place to add a custom line.</p>
+            )}
+          </div>
+          <div className="mrp-divider-editor-fields">
+            {selectedCustomLine ? (
+              <>
+                <h4>Custom divider</h4>
+                <ColorField label="Line color" value={selectedCustomLine.color} onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                  line.id === selectedCustomLine.id ? { ...line, color: value } : line
+                )))} />
+                <NumberField label="Length" value={selectedCustomLine.lengthMm} min={5} max={100} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                  line.id === selectedCustomLine.id ? { ...line, lengthMm: value } : line
+                )))} />
+                <NumberField label="Thickness" value={selectedCustomLine.widthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                  line.id === selectedCustomLine.id ? { ...line, widthMm: value } : line
+                )))} />
+                <NumberField label="Angle" value={selectedCustomLine.rotationDeg} min={-180} max={180} suffix="°" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                  line.id === selectedCustomLine.id ? { ...line, rotationDeg: value } : line
+                )))} />
+                <NumberField label="Position X" value={selectedCustomLine.xMm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                  line.id === selectedCustomLine.id ? { ...line, xMm: value } : line
+                )))} />
+                <NumberField label="Position Y" value={selectedCustomLine.yMm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                  line.id === selectedCustomLine.id ? { ...line, yMm: value } : line
+                )))} />
+                <div className="mrp-line-rotation-actions">
+                  <button type="button" onClick={() => patchCustomLines((lines) => lines.map((line) => (
+                    line.id === selectedCustomLine.id ? { ...line, rotationDeg: Math.max(-180, line.rotationDeg - 15) } : line
+                  )))}><RotateCcw size={14} /> Rotate left</button>
+                  <button type="button" onClick={() => patchCustomLines((lines) => lines.map((line) => (
+                    line.id === selectedCustomLine.id ? { ...line, rotationDeg: Math.min(180, line.rotationDeg + 15) } : line
+                  )))}>Rotate right</button>
+                  <button type="button" className="mrp-design-danger-button" onClick={() => {
+                    patchCustomLines((lines) => lines.filter((line) => line.id !== selectedCustomLine.id));
+                    setSelectedLineId('');
+                  }}>Delete line</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h4>{selectedBuiltInDivider.label}</h4>
+                <label className="mrp-design-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={settings.nmMart[selectedBuiltInDivider.visible]}
+                    onChange={(event) => update('nmMart', selectedBuiltInDivider.visible, event.target.checked)}
+                  />
+                  Show divider
+                </label>
+                <NumberField label="Length" value={settings.nmMart[selectedBuiltInDivider.length]} min={5} max={100} suffix="%" onChange={(value) => update('nmMart', selectedBuiltInDivider.length, value)} />
+                <ColorField label="Line color" value={settings.nmMart.dividerColor} onChange={(value) => update('nmMart', 'dividerColor', value)} />
+                <NumberField label="Thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
+                <NumberField label="Angle" value={settings.nmMart[selectedBuiltInDivider.rotation]} min={-180} max={180} suffix="°" onChange={(value) => update('nmMart', selectedBuiltInDivider.rotation, value)} />
+                <NumberField label="Position X" value={settings.nmMart[selectedBuiltInDivider.x]} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', selectedBuiltInDivider.x, value)} />
+                <NumberField label="Position Y" value={settings.nmMart[selectedBuiltInDivider.y]} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', selectedBuiltInDivider.y, value)} />
+                <div className="mrp-line-rotation-actions">
+                  <button type="button" onClick={() => update('nmMart', selectedBuiltInDivider.rotation, Math.max(-180, settings.nmMart[selectedBuiltInDivider.rotation] - 15))}><RotateCcw size={14} /> Rotate left</button>
+                  <button type="button" onClick={() => update('nmMart', selectedBuiltInDivider.rotation, Math.min(180, settings.nmMart[selectedBuiltInDivider.rotation] + 15))}>Rotate right</button>
+                  {settings.nmMart[selectedBuiltInDivider.visible] && (
+                    <button type="button" className="mrp-design-danger-button" onClick={() => update('nmMart', selectedBuiltInDivider.visible, false)}>Delete divider</button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+    )
+    : null;
 
   return (
     <div className="mrp-design-overlay" role="presentation" onMouseDown={(event) => {
@@ -948,7 +1063,7 @@ export default function MRPStripDesignSettings({
                   </div>
                 </section>
 
-              {activeElementToAdd === 'dividerLine' ? null : activeElementToAdd ? (
+              {activeElementToAdd === 'dividerLine' ? dividerEditor : activeElementToAdd ? (
               <DesignSection title={`${availableElementLabels[activeElementToAdd]} settings`}>
                 <div className="mrp-position-controls">
                   <span className="mrp-position-nudge-label">
@@ -1199,7 +1314,7 @@ export default function MRPStripDesignSettings({
             </fieldset>
           </div>
 
-          <aside className={`mrp-design-preview${activeElementToAdd === 'dividerLine' && settings.templateId === 'nmMart' ? ' mrp-design-preview--divider-editing' : ''}`}>
+          <aside className="mrp-design-preview">
             <div className="mrp-design-preview-header">
               <h3>Live print-size preview</h3>
               <div className="mrp-preview-orientation-controls" role="group" aria-label="Preview mode">
