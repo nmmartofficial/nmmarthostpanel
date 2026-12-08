@@ -218,6 +218,22 @@ export default function MRPStripPrintTag({
         className={`mrp-tag mrp-tag--nm-mart${design.visibility.barcode ? '' : ' mrp-tag--no-barcode'}`}
         style={style}
       >
+        {(design.customLines || []).map((line) => (
+          <div
+            key={line.id}
+            className="mrp-custom-line"
+            data-design-drag="true"
+            data-custom-line-id={line.id}
+            style={{
+              '--custom-line-color': line.color,
+              '--custom-line-width': `${line.widthMm}mm`,
+              '--custom-line-length': `${line.lengthMm}mm`,
+              '--custom-line-x': `${line.xMm}mm`,
+              '--custom-line-y': `${line.yMm}mm`,
+              '--custom-line-rotation': `${line.rotationDeg}deg`
+            }}
+          />
+        ))}
         {design.visibility.barcode && (
           <div className="nm-tag-barcode" {...dragAttributes('nmMart', 'barcodeXmm', 'barcodeYmm')}>
             {product.barcode
@@ -268,6 +284,22 @@ export default function MRPStripPrintTag({
 
   return (
     <article className="mrp-tag mrp-tag--classic" style={style}>
+      {(design.customLines || []).map((line) => (
+        <div
+          key={line.id}
+          className="mrp-custom-line"
+          data-design-drag="true"
+          data-custom-line-id={line.id}
+          style={{
+            '--custom-line-color': line.color,
+            '--custom-line-width': `${line.widthMm}mm`,
+            '--custom-line-length': `${line.lengthMm}mm`,
+            '--custom-line-x': `${line.xMm}mm`,
+            '--custom-line-y': `${line.yMm}mm`,
+            '--custom-line-rotation': `${line.rotationDeg}deg`
+          }}
+        />
+      ))}
       <div className="mrp-tag-content">
         <div className="mrp-tag-left">
           {design.visibility.salePrice && <div className="mrp-tag-sale sale-price" {...dragAttributes('salePrice')}>{salePriceText}</div>}

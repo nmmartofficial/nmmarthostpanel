@@ -321,6 +321,34 @@ input[type="number"] {
   text-align: center;
 }
 
+.mrp-design-danger-button {
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fff;
+  color: #b91c1c;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.mrp-custom-line {
+  position: absolute;
+  z-index: 9;
+  left: 50%;
+  top: 50%;
+  width: var(--custom-line-length, 30mm);
+  height: var(--custom-line-width, .45mm);
+  background: var(--custom-line-color, #111);
+  transform: translate(
+      calc(-50% + var(--custom-line-x, 0mm)),
+      calc(-50% + var(--custom-line-y, 0mm))
+    ) rotate(var(--custom-line-rotation, 0deg));
+  transform-origin: center;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+
 .mrp-tag-sale {
   display: flex;
   flex: 1;

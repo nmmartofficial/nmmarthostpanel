@@ -27,6 +27,7 @@ export const DESIGN_ALIGNMENTS = ['left', 'center', 'right'];
 
 export const createDefaultDesignSettings = () => ({
   templateId: 'classic',
+  customLines: [],
   layers: {
     salePrice: 10,
     productName: 10,
@@ -312,6 +313,20 @@ const normalizeDesignSettingsBase = (value) => {
   const nmMart = section('nmMart');
   const layers = section('layers');
   const visibility = section('visibility');
+  const customLines = Array.isArray(value.customLines)
+    ? value.customLines.slice(0, 20).map((line, index) => {
+        if (!isPlainObject(line)) throw new TypeError('Custom divider lines must be objects.');
+        return {
+          id: typeof line.id === 'string' && line.id.trim() ? line.id : `line-${index + 1}`,
+          color: validateColor(line.color ?? '#111111', 'Divider line color'),
+          widthMm: validateNumber(line.widthMm ?? 0.45, 'Divider line thickness', 0.1, 2),
+          lengthMm: validateNumber(line.lengthMm ?? 30, 'Divider line length', 5, 100),
+          xMm: validateNumber(line.xMm ?? 0, 'Divider line X position', -30, 30),
+          yMm: validateNumber(line.yMm ?? 0, 'Divider line Y position', -30, 30),
+          rotationDeg: validateNumber(line.rotationDeg ?? 0, 'Divider line rotation', -180, 180)
+        };
+      })
+    : [];
 
   if (!['classic', 'nmMart'].includes(value.templateId ?? defaults.templateId)) {
     throw new TypeError('The selected price tag template is unsupported.');
@@ -327,6 +342,7 @@ const normalizeDesignSettingsBase = (value) => {
 
   return {
     templateId: value.templateId ?? defaults.templateId,
+    customLines,
     layers: Object.fromEntries(
       Object.keys(defaults.layers).map((field) => [
         field,

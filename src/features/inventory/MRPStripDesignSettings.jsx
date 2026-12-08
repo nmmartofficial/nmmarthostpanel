@@ -156,6 +156,7 @@ export default function MRPStripDesignSettings({
   const [elementToAdd, setElementToAdd] = useState('');
   const [placementElement, setPlacementElement] = useState('');
   const [placementMessage, setPlacementMessage] = useState('');
+  const [selectedLineId, setSelectedLineId] = useState('');
   const [isTableSettingsOpen, setIsTableSettingsOpen] = useState(false);
   const selectedCellIndex = selectedCells[0];
   const selectedCellDesign = selectedCellIndex === undefined
@@ -205,6 +206,32 @@ export default function MRPStripDesignSettings({
     });
   };
 
+  const patchCustomLines = (updater) => {
+    setSettings((previous) => {
+      const nextLines = typeof updater === 'function'
+        ? updater(Array.isArray(previous.customLines) ? previous.customLines : [])
+        : updater;
+      if (selectedCells.length === 0) {
+        return normalizeDesignSettings({ ...previous, customLines: nextLines });
+      }
+      const cellDesigns = { ...previous.customGrid.cellDesigns };
+      selectedCells.forEach((cellIndex) => {
+        const currentCell = cellDesigns[cellIndex]
+          ? { ...previous, ...cellDesigns[cellIndex], customGrid: previous.customGrid }
+          : previous;
+        cellDesigns[cellIndex] = normalizeDesignSettings({
+          ...currentCell,
+          customLines: nextLines
+        });
+      });
+      return normalizeDesignSettings({
+        ...previous,
+        customLines: nextLines,
+        customGrid: { ...previous.customGrid, cellDesigns }
+      });
+    });
+  };
+
   useEffect(() => {
     const container = previewRef.current;
     if (!container) return undefined;
@@ -236,6 +263,23 @@ export default function MRPStripDesignSettings({
     if (placementElement) return;
     const target = event.target.closest?.('[data-design-drag="true"]');
     if (!target) return;
+    if (target.dataset.customLineId) {
+      const line = settings.customLines.find((item) => item.id === target.dataset.customLineId);
+      if (!line) return;
+      event.preventDefault();
+      target.setPointerCapture(event.pointerId);
+      designDragRef.current = {
+        pointerId: event.pointerId,
+        customLineId: line.id,
+        startX: event.clientX,
+        startY: event.clientY,
+        initialX: line.xMm,
+        initialY: line.yMm
+      };
+      setSelectedLineId(line.id);
+      setElementToAdd('dividerLine');
+      return;
+    }
     const { designSection, designXField, designYField } = target.dataset;
     if (!settings[designSection] || !Number.isFinite(settings[designSection][designXField]) || !Number.isFinite(settings[designSection][designYField])) return;
     event.preventDefault();
@@ -261,6 +305,14 @@ export default function MRPStripDesignSettings({
       event.clientY - drag.startY,
       previewScale
     );
+    if (drag.customLineId) {
+      patchCustomLines((lines) => lines.map((line) => (
+        line.id === drag.customLineId
+          ? { ...line, xMm: nextPosition.x, yMm: nextPosition.y }
+          : line
+      )));
+      return;
+    }
     patchSection(drag.section, {
       [drag.xField]: nextPosition.x,
       [drag.yField]: nextPosition.y
@@ -290,14 +342,15 @@ export default function MRPStripDesignSettings({
     saving: 'Saving amount',
     brand: 'NM MART heading',
     label: 'Yellow label',
-    disclaimer: 'Disclaimer'
+    disclaimer: 'Disclaimer',
+    dividerLine: 'Divider line'
   };
   const availableElementLabels = settings.templateId === 'nmMart'
     ? Object.fromEntries(Object.entries(allElementLabels).filter(([field]) => (
         !['label', 'disclaimer'].includes(field)
       )))
     : Object.fromEntries(Object.entries(allElementLabels).filter(([field]) => (
-        ['salePrice', 'productName', 'mrp', 'label', 'disclaimer'].includes(field)
+        ['salePrice', 'productName', 'mrp', 'label', 'disclaimer', 'dividerLine'].includes(field)
       )));
   const availablePositionElements = Object.keys(POSITIONABLE_ELEMENTS)
     .filter((field) => Object.prototype.hasOwnProperty.call(availableElementLabels, field));
@@ -392,6 +445,25 @@ export default function MRPStripDesignSettings({
   };
   const addSelectedElement = () => {
     if (!activeElementToAdd) return;
+    if (activeElementToAdd === 'dividerLine') {
+      const id = `line-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      patchCustomLines((lines) => [
+        ...lines,
+        {
+          id,
+          color: '#111111',
+          widthMm: 0.45,
+          lengthMm: 30,
+          xMm: 0,
+          yMm: 0,
+          rotationDeg: 0
+        }
+      ]);
+      setSelectedLineId(id);
+      setPlacementMessage('Divider line added. Drag it or use the controls to position it.');
+      setPlacementElement('');
+      return;
+    }
     if (!previewProduct) {
       setPlacementElement('');
       update('visibility', activeElementToAdd, true);
@@ -549,6 +621,9 @@ export default function MRPStripDesignSettings({
   const selectedPositionSettings = selectedPosition
     ? settings[selectedPosition.section]
     : null;
+  const selectedCustomLine = settings.customLines.find((line) => line.id === selectedLineId)
+    || settings.customLines[0]
+    || null;
   const previewOrientation = previewPageInfo.orientation;
   const nudgeSelectedElement = (axis, direction) => {
     if (!selectedPosition || !selectedPositionSettings) return;
@@ -782,7 +857,97 @@ export default function MRPStripDesignSettings({
                   </div>
                 </section>
 
-              {activeElementToAdd ? (
+              {activeElementToAdd === 'dividerLine' ? (
+                <DesignSection title="Divider line settings">
+                  {selectedCustomLine ? (
+                    <>
+                      <SelectField
+                        label="Select line"
+                        value={selectedCustomLine.id}
+                        options={settings.customLines.map((line, index) => ({
+                          value: line.id,
+                          label: `Line ${index + 1}`
+                        }))}
+                        onChange={(value) => setSelectedLineId(value)}
+                      />
+                      <ColorField
+                        label="Line color"
+                        value={selectedCustomLine.color}
+                        onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                          line.id === selectedCustomLine.id ? { ...line, color: value } : line
+                        )))}
+                      />
+                      <NumberField
+                        label="Line thickness"
+                        value={selectedCustomLine.widthMm}
+                        min={0.1}
+                        max={2}
+                        step={0.1}
+                        suffix="mm"
+                        onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                          line.id === selectedCustomLine.id ? { ...line, widthMm: value } : line
+                        )))}
+                      />
+                      <NumberField
+                        label="Line length"
+                        value={selectedCustomLine.lengthMm}
+                        min={5}
+                        max={100}
+                        step={1}
+                        suffix="mm"
+                        onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                          line.id === selectedCustomLine.id ? { ...line, lengthMm: value } : line
+                        )))}
+                      />
+                      <NumberField
+                        label="Position X"
+                        value={selectedCustomLine.xMm}
+                        min={-30}
+                        max={30}
+                        step={0.1}
+                        suffix="mm"
+                        onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                          line.id === selectedCustomLine.id ? { ...line, xMm: value } : line
+                        )))}
+                      />
+                      <NumberField
+                        label="Position Y"
+                        value={selectedCustomLine.yMm}
+                        min={-30}
+                        max={30}
+                        step={0.1}
+                        suffix="mm"
+                        onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                          line.id === selectedCustomLine.id ? { ...line, yMm: value } : line
+                        )))}
+                      />
+                      <NumberField
+                        label="Angle"
+                        value={selectedCustomLine.rotationDeg}
+                        min={-180}
+                        max={180}
+                        step={1}
+                        suffix="°"
+                        onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                          line.id === selectedCustomLine.id ? { ...line, rotationDeg: value } : line
+                        )))}
+                      />
+                      <button
+                        type="button"
+                        className="mrp-design-danger-button"
+                        onClick={() => {
+                          patchCustomLines((lines) => lines.filter((line) => line.id !== selectedCustomLine.id));
+                          setSelectedLineId('');
+                        }}
+                      >
+                        Delete this line
+                      </button>
+                    </>
+                  ) : (
+                    <p className="mrp-element-selection-hint">Choose <strong>+ Place</strong> to add the first divider line.</p>
+                  )}
+                </DesignSection>
+              ) : activeElementToAdd ? (
               <DesignSection title={`${availableElementLabels[activeElementToAdd]} settings`}>
                 <div className="mrp-position-controls">
                   <span className="mrp-position-nudge-label">

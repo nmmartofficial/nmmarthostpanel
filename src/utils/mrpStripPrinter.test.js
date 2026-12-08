@@ -254,6 +254,30 @@ test('saved design collections retain the original design and normalize custom d
   }), /supported print layout/);
 });
 
+test('custom divider lines survive normalization with independent angle and size', () => {
+ const normalized = normalizeDesignSettings({
+   ...createDefaultDesignSettings(),
+   customLines: [{
+     id: 'divider-a',
+     color: '#123456',
+     widthMm: 1,
+     lengthMm: 45,
+     xMm: 3,
+     yMm: -2,
+     rotationDeg: 35
+   }]
+ });
+ assert.deepEqual(normalized.customLines, [{
+   id: 'divider-a',
+   color: '#123456',
+   widthMm: 1,
+   lengthMm: 45,
+   xMm: 3,
+   yMm: -2,
+   rotationDeg: 35
+ }]);
+});
+
 test('custom page and individual cell designs survive normalization independently', () => {
   const design = createNmMartDesignSettings();
   const secondCellDesign = {
