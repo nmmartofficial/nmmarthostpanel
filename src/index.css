@@ -321,6 +321,21 @@ input[type="number"] {
   text-align: center;
 }
 
+.mrp-existing-divider-actions {
+  display: grid;
+  gap: 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px;
+  background: #f8fafc;
+}
+
+.mrp-existing-divider-actions > span {
+  font-size: 12px;
+  font-weight: 900;
+  color: #334155;
+}
+
 .mrp-design-danger-button {
   border: 1px solid #fecaca;
   border-radius: 8px;
@@ -496,6 +511,11 @@ input[type="number"] {
   line-height: 1;
 }
 
+.nm-tag-header--no-divider {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
 .nm-tag-header strong {
   position: relative;
   z-index: var(--layer-brand, 10);
@@ -649,6 +669,11 @@ input[type="number"] {
   font-weight: 800;
   line-height: 1;
   white-space: nowrap;
+}
+
+.nm-tag-prices--no-divider {
+  border-top: 0;
+  padding-top: 0;
 }
 
 .mrp-mode-bw .mrp-tag {

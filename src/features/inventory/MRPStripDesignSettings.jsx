@@ -859,6 +859,47 @@ export default function MRPStripDesignSettings({
 
               {activeElementToAdd === 'dividerLine' ? (
                 <DesignSection title="Divider line settings">
+                  {settings.templateId === 'nmMart' && (
+                    <>
+                      <div className="mrp-existing-divider-actions">
+                        <span>Existing divider rows</span>
+                        <label className="mrp-design-checkbox">
+                          <input
+                            type="checkbox"
+                            checked={settings.nmMart.headerDividerVisible}
+                            onChange={(event) => update('nmMart', 'headerDividerVisible', event.target.checked)}
+                          />
+                          Show top divider
+                        </label>
+                        {settings.nmMart.headerDividerVisible && (
+                          <button
+                            type="button"
+                            className="mrp-design-danger-button"
+                            onClick={() => update('nmMart', 'headerDividerVisible', false)}
+                          >
+                            Delete top divider row
+                          </button>
+                        )}
+                        <label className="mrp-design-checkbox">
+                          <input
+                            type="checkbox"
+                            checked={settings.nmMart.footerDividerVisible}
+                            onChange={(event) => update('nmMart', 'footerDividerVisible', event.target.checked)}
+                          />
+                          Show bottom divider
+                        </label>
+                        {settings.nmMart.footerDividerVisible && (
+                          <button
+                            type="button"
+                            className="mrp-design-danger-button"
+                            onClick={() => update('nmMart', 'footerDividerVisible', false)}
+                          >
+                            Delete bottom divider row
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
                   {selectedCustomLine ? (
                     <>
                       <SelectField

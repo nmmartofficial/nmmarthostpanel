@@ -242,7 +242,7 @@ export default function MRPStripPrintTag({
           </div>
         )}
         <div className="nm-tag-main">
-          <header className="nm-tag-header">
+          <header className={`nm-tag-header${design.nmMart.headerDividerVisible ? '' : ' nm-tag-header--no-divider'}`}>
             {design.visibility.brand && (
               <strong {...dragAttributes('nmMart', 'brandXmm', 'brandYmm')}>{design.nmMart.brandText}</strong>
             )}
@@ -267,7 +267,7 @@ export default function MRPStripPrintTag({
               )}
             </div>
           </section>
-          <footer className="nm-tag-prices">
+          <footer className={`nm-tag-prices${design.nmMart.footerDividerVisible ? '' : ' nm-tag-prices--no-divider'}`}>
             {design.visibility.mrp && (
               <span className="nm-tag-mrp" {...dragAttributes('mrp')}>{design.mrp.labelText} ₹{formatPrintPrice(product.mrp)}</span>
             )}

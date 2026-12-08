@@ -254,6 +254,19 @@ test('saved design collections retain the original design and normalize custom d
   }), /supported print layout/);
 });
 
+test('existing NM MART divider rows can be removed independently', () => {
+  const normalized = normalizeDesignSettings({
+    ...createNmMartDesignSettings(),
+    nmMart: {
+      ...createNmMartDesignSettings().nmMart,
+      headerDividerVisible: false,
+      footerDividerVisible: true
+    }
+  });
+  assert.equal(normalized.nmMart.headerDividerVisible, false);
+  assert.equal(normalized.nmMart.footerDividerVisible, true);
+});
+
 test('custom divider lines survive normalization with independent angle and size', () => {
  const normalized = normalizeDesignSettings({
    ...createDefaultDesignSettings(),
