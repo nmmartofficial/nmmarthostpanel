@@ -1032,6 +1032,28 @@ export default function MRPStripDesignSettings({
                           line.id === selectedCustomLine.id ? { ...line, rotationDeg: value } : line
                         )))}
                       />
+                      <div className="mrp-line-rotation-actions" role="group" aria-label="Rotate divider line">
+                        <button
+                          type="button"
+                          onClick={() => patchCustomLines((lines) => lines.map((line) => (
+                            line.id === selectedCustomLine.id
+                              ? { ...line, rotationDeg: Math.max(-180, line.rotationDeg - 15) }
+                              : line
+                          )))}
+                        >
+                          <RotateCcw size={14} /> Rotate left
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => patchCustomLines((lines) => lines.map((line) => (
+                            line.id === selectedCustomLine.id
+                              ? { ...line, rotationDeg: Math.min(180, line.rotationDeg + 15) }
+                              : line
+                          )))}
+                        >
+                          Rotate right
+                        </button>
+                      </div>
                       <button
                         type="button"
                         className="mrp-design-danger-button"

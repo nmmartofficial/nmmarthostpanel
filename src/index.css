@@ -336,6 +336,26 @@ input[type="number"] {
   color: #334155;
 }
 
+.mrp-line-rotation-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.mrp-line-rotation-actions button {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 900;
+}
+
 .mrp-design-danger-button {
   border: 1px solid #fecaca;
   border-radius: 8px;
