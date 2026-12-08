@@ -2,11 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createPrintPages,
+  createDefaultDesignCollection,
   createDefaultDesignSettings,
+  createNmMartDesignSettings,
   DESIGN_POSITION_NUDGE_MM,
+  DEFAULT_DESIGN_ID,
   normalizeDesignSettings,
+  normalizeDesignCollection,
+  moveDesignPositionByPixels,
   nudgeDesignPosition,
   fitSalePriceFontPt,
+  getPrintTagDimensions,
+  getPrintLayoutInfo,
   getPrintPageCount,
   getTotalTagCount,
   normalizePrintProduct,
@@ -24,6 +31,97 @@ test('print pagination allocates twelve positions per page and preserves blanks'
     assert.equal(pages.flat().filter((tag) => tag === null).length, expectedPages * 12 - tagCount);
     assert.equal(getPrintPageCount(queueWithTags(tagCount)), expectedPages);
   }
+});
+
+test('compact layouts paginate at 24 and 30 tags without adding blank tag products', () => {
+  const queue = queueWithTags(31);
+  for (const [layout, tagsPerPage] of [['compact24', 24], ['compact30', 30]]) {
+    const pages = createPrintPages(queue, layout);
+    assert.equal(pages.length, 2);
+    assert.deepEqual(pages.map((page) => page.length), [tagsPerPage, 31 - tagsPerPage]);
+    assert.equal(pages.flat().filter(Boolean).length, 31);
+    assert.equal(pages.flat().filter((tag) => tag === null).length, 0);
+    assert.equal(getPrintPageCount(queue, layout), 2);
+  }
+});
+
+test('custom grids fit their selected A4 page and preserve each complete table page', () => {
+  const examples = [
+    { rows: 1, columns: 2, width: 60, height: 30 },
+    { rows: 2, columns: 2, width: 60, height: 30 },
+    { rows: 2, columns: 3, width: 60, height: 30 },
+    { rows: 3, columns: 4, width: 48, height: 50 },
+    { rows: 4, columns: 6, width: 32, height: 35 },
+    { rows: 5, columns: 6, width: 32, height: 25 }
+  ];
+  examples.forEach(({ rows, columns, width, height }) => {
+    const grid = {
+      ...createDefaultDesignSettings().customGrid,
+      rows,
+      columns,
+      columnWidthMm: width,
+      rowHeightMm: height,
+      horizontalGapMm: 1,
+      verticalGapMm: 1
+    };
+    const layout = getPrintLayoutInfo('custom', grid);
+    assert.equal(layout.tagsPerPage, rows * columns);
+    assert.equal(layout.fits, true);
+    assert.deepEqual(getPrintTagDimensions('custom', {}, grid), {
+      widthMm: width,
+      heightMm: height
+    });
+    const tablePages = createPrintPages(queueWithTags(rows * columns + 1), 'custom', grid);
+    assert.deepEqual(tablePages.map((page) => page.length), [rows * columns, 1]);
+  });
+
+  const queue = queueWithTags(31);
+  const grid = { ...createDefaultDesignSettings().customGrid, rows: 2, columns: 3 };
+  const pages = createPrintPages(queue, 'custom', grid);
+  assert.deepEqual(pages.map((page) => page.length), [6, 6, 6, 6, 6, 1]);
+  assert.equal(getPrintPageCount(queue, 'custom', grid), 6);
+  assert.equal(pages.flat().length, 31);
+});
+
+test('custom grid fit warnings report printable-area overflow for portrait and landscape pages', () => {
+  const portrait = getPrintLayoutInfo('custom', {
+    ...createDefaultDesignSettings().customGrid,
+    rows: 5,
+    columns: 6,
+    columnWidthMm: 40,
+    rowHeightMm: 60,
+    horizontalGapMm: 2,
+    verticalGapMm: 2
+  });
+  assert.equal(portrait.orientation, 'portrait');
+  assert.equal(portrait.fits, false);
+  assert.ok(portrait.overflowWidthMm > 0);
+  assert.ok(portrait.overflowHeightMm > 0);
+
+  const landscape = getPrintLayoutInfo('custom', {
+    ...createDefaultDesignSettings().customGrid,
+    pageSize: 'a4Landscape',
+    rows: 2,
+    columns: 4,
+    columnWidthMm: 60,
+    rowHeightMm: 70
+  });
+  assert.equal(landscape.orientation, 'landscape');
+  assert.equal(landscape.fits, true);
+});
+
+test('A4 layout cells keep exact printable dimensions and cap custom sizes to the selected cell', () => {
+  assert.deepEqual(getPrintTagDimensions('legacy12'), { widthMm: 143.5, heightMm: 33.333333 });
+  assert.deepEqual(getPrintTagDimensions('compact24'), { widthMm: 66, heightMm: 35 });
+  assert.deepEqual(getPrintTagDimensions('compact30'), { widthMm: 66, heightMm: 27.8 });
+  assert.deepEqual(getPrintTagDimensions('compact30', { widthMm: 70, heightMm: 29 }), {
+    widthMm: 66,
+    heightMm: 27.8
+  });
+  assert.deepEqual(getPrintTagDimensions('compact24', { widthMm: 60, heightMm: 28 }), {
+    widthMm: 60,
+    heightMm: 28
+  });
 });
 
 test('tag totals include quantities across multiple products', () => {
@@ -45,6 +143,16 @@ test('position arrows nudge by 0.1mm and stop at tag bounds', () => {
   assert.throws(() => nudgeDesignPosition(0, 0), /direction of -1 or 1/);
 });
 
+test('preview placement converts pointer movement to millimeters and clamps at tag bounds', () => {
+  assert.deepEqual(moveDesignPositionByPixels(0, 0, 10, -10, 1), { x: 2.6, y: -2.6 });
+  assert.deepEqual(moveDesignPositionByPixels(0, 0, 10, -10, 0.5), { x: 5.3, y: -5.3 });
+  assert.deepEqual(moveDesignPositionByPixels(29, -29, 100, -100, 1), { x: 30, y: -30 });
+  assert.throws(
+    () => moveDesignPositionByPixels(0, 0, 10, 10, 0),
+    /positive scale/
+  );
+});
+
 test('default print design is complete and supports validated customization', () => {
   const defaults = createDefaultDesignSettings();
   assert.deepEqual(normalizeDesignSettings(defaults), defaults);
@@ -55,7 +163,7 @@ test('default print design is complete and supports validated customization', ()
     productName: { ...defaults.productName, lineHeight: 1.4 },
     mrp: { ...defaults.mrp, strikethrough: false },
     label: { ...defaults.label, widthPercent: 72, heightMm: 6 },
-    tag: { ...defaults.tag, leftPercent: 60 }
+    tag: { ...defaults.tag, leftPercent: 60, widthMm: 65, heightMm: 28 }
   });
   assert.equal(customized.salePrice.fontSize, 84);
   assert.equal(customized.salePrice.color, '#123456');
@@ -65,6 +173,103 @@ test('default print design is complete and supports validated customization', ()
   assert.equal(customized.label.widthPercent, 72);
   assert.equal(customized.label.heightMm, 6);
   assert.equal(customized.tag.leftPercent, 60);
+  assert.equal(customized.tag.widthMm, 65);
+  assert.equal(customized.tag.heightMm, 28);
+  assert.equal(createNmMartDesignSettings().templateId, 'nmMart');
+  assert.equal(createNmMartDesignSettings().nmMart.backgroundColor, '#FFFFFF');
+  assert.equal(createNmMartDesignSettings().nmMart.brandText, 'NM MART PRICE');
+});
+
+test('NM MART text styles and transform settings normalize independently', () => {
+  const defaults = createNmMartDesignSettings();
+  const customized = normalizeDesignSettings({
+    ...defaults,
+    tag: { ...defaults.tag, backgroundColor: '#123456' },
+    nmMart: {
+      ...defaults.nmMart,
+      backgroundColor: '#123456',
+      brandColor: '#123456',
+      barcodeFontSize: 9,
+      barcodeRotationDeg: 90,
+      barcodeFlipX: true,
+      qrSizeMm: 10,
+      packColor: '#654321',
+      savingLabel: 'You save',
+      savingFontWeight: 700
+    }
+  });
+
+  assert.equal(customized.nmMart.brandColor, '#123456');
+  assert.equal(customized.nmMart.backgroundColor, '#FFFFFF');
+  assert.equal(customized.tag.backgroundColor, '#FFFFFF');
+  assert.equal(customized.nmMart.barcodeFontSize, 9);
+  assert.equal(customized.nmMart.barcodeRotationDeg, 90);
+  assert.equal(customized.nmMart.barcodeFlipX, true);
+  assert.equal(customized.nmMart.qrSizeMm, 10);
+  assert.equal(customized.nmMart.packColor, '#654321');
+  assert.equal(customized.nmMart.savingLabel, 'You save');
+  assert.equal(customized.nmMart.savingFontWeight, 700);
+  assert.deepEqual(normalizeDesignSettings(customized), customized);
+
+  assert.throws(() => normalizeDesignSettings({
+    ...defaults,
+    nmMart: { ...defaults.nmMart, brandRotationDeg: 181 }
+  }), /between -180 and 180/);
+  assert.throws(() => normalizeDesignSettings({
+    ...defaults,
+    nmMart: { ...defaults.nmMart, barcodeFlipX: 'true' }
+  }), /on or off/);
+});
+
+test('saved design collections retain the original design and normalize custom designs independently', () => {
+  const original = createDefaultDesignCollection();
+  const customSettings = {
+    ...createNmMartDesignSettings(),
+    nmMart: { ...createNmMartDesignSettings().nmMart, backgroundColor: '#123456' }
+  };
+  const normalized = normalizeDesignCollection({
+    ...original,
+    activeDesignId: 'custom-a',
+    defaultDesignId: DEFAULT_DESIGN_ID,
+    designs: [
+      ...original.designs,
+      { id: 'custom-a', name: 'Yellow custom', settings: customSettings }
+    ]
+  });
+
+  assert.equal(normalized.designs.find((design) => design.id === DEFAULT_DESIGN_ID).settings.templateId, 'classic');
+  assert.equal(normalized.designs.find((design) => design.id === 'custom-a').settings.nmMart.backgroundColor, '#FFFFFF');
+  assert.equal(normalizeDesignCollection(normalized).designs.length, 3);
+});
+
+test('custom page and individual cell designs survive normalization independently', () => {
+  const design = createNmMartDesignSettings();
+  const secondCellDesign = {
+    ...createDefaultDesignSettings(),
+    salePrice: { ...createDefaultDesignSettings().salePrice, color: '#123456' }
+  };
+  const normalized = normalizeDesignSettings({
+    ...design,
+    customGrid: {
+      ...design.customGrid,
+      pageSize: 'custom',
+      pageWidthMm: 250,
+      pageHeightMm: 320,
+      rows: 2,
+      columns: 2,
+      cellDesigns: { 1: secondCellDesign }
+    }
+  });
+  assert.equal(normalized.customGrid.pageWidthMm, 250);
+  assert.equal(normalized.customGrid.pageHeightMm, 320);
+  assert.equal(normalized.customGrid.cellDesigns[1].salePrice.color, '#123456');
+  assert.equal(normalized.customGrid.cellDesigns[0], undefined);
+  assert.equal(getPrintLayoutInfo('custom', normalized.customGrid).fits, true);
+  assert.deepEqual(getPrintTagDimensions('custom', { widthMm: 20, heightMm: 20 }, normalized.customGrid), {
+    widthMm: normalized.customGrid.columnWidthMm,
+    heightMm: normalized.customGrid.rowHeightMm
+  });
+  assert.deepEqual(normalizeDesignSettings(normalized), normalized);
 });
 
 test('session print designs reject invalid styles instead of applying unsafe values', () => {
@@ -95,9 +300,12 @@ test('product normalization uses existing item and sale-price fields without inv
     productId: 'p-1',
     name: 'Tea',
     barcode: '',
+    packSize: '',
     mrp: '',
     salePrice: 14.5
   });
+
+  assert.equal(normalizePrintProduct({ pack_size: '500 g', unit_name: 'Kg' }).packSize, '500 g');
 
   assert.deepEqual(validatePrintProduct({ name: 'Tea', mrp: '', salePrice: null }), {
     name: true,

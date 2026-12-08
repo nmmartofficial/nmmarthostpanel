@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ArrowLeft,
   Camera,
-  Calculator,
   Check,
   ClipboardList,
   Minus,
@@ -13,9 +12,13 @@ import {
   Settings,
   Tag,
   Trash2,
-  X
+  X,
+  ArrowDown,
+  ArrowRight,
+  ArrowUp
 } from 'lucide-react';
 import { Scanner } from '@yudiel/react-qr-scanner';
+import QRCode from 'qrcode';
 import { toast } from 'sonner';
 import { DB_SCHEMA } from '../../dbSchema';
 import { supabase } from '../../supabase';
@@ -23,10 +26,17 @@ import MRPStripDesignSettings from './MRPStripDesignSettings';
 import MRPStripPrintTag from './MRPStripPrintTag';
 import {
   createPrintPages,
+  createBlankDesignSettings,
+  createDefaultDesignCollection,
   createDefaultDesignSettings,
+  DEFAULT_DESIGN_ID,
+  DEFAULT_PRINT_LAYOUT,
   formatPrintPrice,
   getPrintPageCount,
+  getPrintLayoutInfo,
   getTotalTagCount,
+  normalizeDesignCollection,
+  PRINT_LAYOUTS,
   normalizeDesignSettings,
   normalizePrintProduct,
   validatePrintProduct
@@ -34,6 +44,29 @@ import {
 
 const ACTIVE_FALSE_VALUES = new Set(['false', 'inactive', 'no', 'n']);
 const DESIGN_MANAGER_ROLES = new Set(['super_admin', 'admin', 'manager', 'inventory_head']);
+
+const normalizeStoredCollection = (storedDesign) => {
+  if (storedDesign?.schemaVersion === 2) return normalizeDesignCollection(storedDesign);
+  if (!storedDesign) return createDefaultDesignCollection();
+  const collection = createDefaultDesignCollection();
+  const legacyDesign = normalizeDesignSettings(storedDesign);
+  const legacyId = 'legacy-store-design';
+  collection.designs.push({
+    id: legacyId,
+    name: 'Saved Store Design',
+    builtIn: false,
+    settings: legacyDesign
+  });
+  collection.activeDesignId = legacyId;
+  collection.defaultDesignId = legacyId;
+  return collection;
+};
+
+const createDesignId = () => (
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? `custom-${crypto.randomUUID()}`
+    : `custom-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+);
 
 const isProductActive = (product) => {
   if (product?.is_active === false || String(product?.is_active).toLowerCase() === 'false') return false;
@@ -69,7 +102,7 @@ const fetchScopedProduct = async (currentUser, filterColumn, filterValue) => {
   return { product: data[0], ambiguous: false };
 };
 
-export default function MRPStripPrinterView({ currentUser, products = [], isAllowed, setActiveTab }) {
+export default function MRPStripPrinterView({ currentUser, products = [], isAllowed }) {
   const [queue, setQueue] = useState([]);
   const [barcode, setBarcode] = useState('');
   const [showCameraScanner, setShowCameraScanner] = useState(false);
@@ -81,9 +114,19 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
   const [editForm, setEditForm] = useState({ name: '', mrp: '', salePrice: '' });
   const [editError, setEditError] = useState('');
   const [isPreviewing, setIsPreviewing] = useState(false);
+  const [isRefreshingProducts, setIsRefreshingProducts] = useState(false);
+  const [productRefreshError, setProductRefreshError] = useState('');
+  const [pendingBrowserPrint, setPendingBrowserPrint] = useState(false);
   const [printColorMode, setPrintColorMode] = useState('color');
+  const [printLayout, setPrintLayout] = useState(DEFAULT_PRINT_LAYOUT);
+  const [printOffsetXmm, setPrintOffsetXmm] = useState(0);
+  const [printOffsetYmm, setPrintOffsetYmm] = useState(0);
   const [designDraft, setDesignDraft] = useState(createDefaultDesignSettings);
   const [savedDesign, setSavedDesign] = useState(createDefaultDesignSettings);
+  const [designCollection, setDesignCollection] = useState(createDefaultDesignCollection);
+  const [activeDesignId, setActiveDesignId] = useState(DEFAULT_DESIGN_ID);
+  const [designName, setDesignName] = useState('Original 12-tag design');
+  const [isCreatingDesign, setIsCreatingDesign] = useState(false);
   const [hasStoredDesign, setHasStoredDesign] = useState(false);
   const [designPreviewProductId, setDesignPreviewProductId] = useState('');
   const [isDesignReady, setIsDesignReady] = useState(false);
@@ -101,14 +144,47 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
 
   const canManageDesign = DESIGN_MANAGER_ROLES.has(String(currentUser?.role || '').toLowerCase())
     && Boolean(isAllowed?.('Products'));
-  const isDesignDirty = JSON.stringify(designDraft) !== JSON.stringify(savedDesign);
+  const activeDesign = designCollection.designs.find((design) => design.id === activeDesignId)
+    || designCollection.designs[0];
+  const isDesignDirty = isCreatingDesign
+    || JSON.stringify(designDraft) !== JSON.stringify(savedDesign)
+    || Boolean(activeDesign && designName.trim() !== activeDesign.name);
   const resetDesignDraft = () => {
-    setDesignDraft(createDefaultDesignSettings());
+    const original = designCollection.designs.find((design) => design.id === DEFAULT_DESIGN_ID);
+    setActiveDesignId(DEFAULT_DESIGN_ID);
+    setDesignName(original?.name || 'Original 12-tag design');
+    setDesignDraft(original?.settings || createDefaultDesignSettings());
+    setSavedDesign(original?.settings || createDefaultDesignSettings());
+    setIsCreatingDesign(false);
     setDesignSaveError('');
     setDesignSaveStatus('');
   };
   const updateDesignDraft = (nextDesign) => {
     setDesignDraft(nextDesign);
+    setDesignSaveError('');
+    setDesignSaveStatus('');
+  };
+  const selectDesign = (designId) => {
+    if (isDesignDirty && !window.confirm('Discard the current unsaved design changes?')) return;
+    const nextDesign = designCollection.designs.find((design) => design.id === designId);
+    if (!nextDesign) return;
+    setDesignCollection((previous) => ({ ...previous, activeDesignId: nextDesign.id }));
+    setActiveDesignId(nextDesign.id);
+    setDesignName(nextDesign.name);
+    setDesignDraft(nextDesign.settings);
+    setSavedDesign(nextDesign.settings);
+    setIsCreatingDesign(false);
+    setDesignSaveError('');
+    setDesignSaveStatus('');
+  };
+  const createNewDesign = (useBlank = true) => {
+    if (isDesignDirty && !window.confirm('Discard the current unsaved design changes?')) return;
+    const source = useBlank ? createBlankDesignSettings() : (activeDesign?.settings || createDefaultDesignSettings());
+    setActiveDesignId('new-design-draft');
+    setDesignName('New Design');
+    setDesignDraft(source);
+    setSavedDesign(createDefaultDesignSettings());
+    setIsCreatingDesign(true);
     setDesignSaveError('');
     setDesignSaveStatus('');
   };
@@ -120,6 +196,10 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
     setDesignSaveError('');
     setDesignSaveStatus('');
     setHasStoredDesign(false);
+    setDesignCollection(createDefaultDesignCollection());
+    setActiveDesignId(DEFAULT_DESIGN_ID);
+    setDesignName('Original 12-tag design');
+    setIsCreatingDesign(false);
     setSavedDesign(createDefaultDesignSettings());
     setDesignDraft(createDefaultDesignSettings());
     try {
@@ -132,12 +212,16 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
         .maybeSingle();
       if (error) throw error;
 
-      const nextDesign = data?.design
-        ? normalizeDesignSettings(data.design)
-        : createDefaultDesignSettings();
+      const nextCollection = normalizeStoredCollection(data?.design);
+      const activeId = nextCollection.defaultDesignId || DEFAULT_DESIGN_ID;
+      const nextDesign = nextCollection.designs.find((design) => design.id === activeId)
+        || nextCollection.designs[0];
       if (requestId !== designLoadRequestRef.current) return;
-      setSavedDesign(nextDesign);
-      setDesignDraft(nextDesign);
+      setDesignCollection(nextCollection);
+      setActiveDesignId(nextDesign.id);
+      setDesignName(nextDesign.name);
+      setSavedDesign(nextDesign.settings);
+      setDesignDraft(nextDesign.settings);
       setHasStoredDesign(Boolean(data?.design));
       setIsDesignReady(true);
     } catch (error) {
@@ -156,14 +240,14 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
     };
   }, [loadStoreDesign]);
 
-  const saveStoreDesign = async () => {
-    if (!canManageDesign || !isDesignReady || !isDesignDirty || isSavingDesign) return;
+  const persistDesignCollection = async (nextCollection, successMessage = 'Design saved for this store.') => {
+    if (!canManageDesign || !isDesignReady || isSavingDesign) return false;
     setIsSavingDesign(true);
     setDesignSaveError('');
     setDesignSaveStatus('');
     try {
       const { tenantId, companyCode } = getTenantScope(currentUser);
-      const design = normalizeDesignSettings(designDraft);
+      const design = normalizeDesignCollection(nextCollection);
       const { data, error } = await supabase
         .from(DB_SCHEMA.MRP_STRIP_DESIGNS.table)
         .upsert({
@@ -175,20 +259,118 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
         .select('design')
         .single();
       if (error) throw error;
-      if (!data?.design) throw new Error('The database did not confirm the saved design.');
+      if (!data?.design) throw new Error('The database did not confirm the saved design collection.');
 
-      const confirmedDesign = normalizeDesignSettings(data.design);
-      setSavedDesign(confirmedDesign);
-      setDesignDraft(confirmedDesign);
+      const confirmedCollection = normalizeDesignCollection(data.design);
+      const confirmedActive = confirmedCollection.designs.find((entry) => entry.id === confirmedCollection.activeDesignId)
+        || confirmedCollection.designs[0];
+      setDesignCollection(confirmedCollection);
+      setActiveDesignId(confirmedActive.id);
+      setDesignName(confirmedActive.name);
+      setSavedDesign(confirmedActive.settings);
+      setDesignDraft(confirmedActive.settings);
+      setIsCreatingDesign(false);
       setHasStoredDesign(true);
-      setDesignSaveStatus('Design saved for this store.');
-      toast.success('MRP Strip design saved for this store.');
+      setDesignSaveStatus(successMessage);
+      toast.success(successMessage);
+      return true;
     } catch (error) {
       console.error('[MRP Strip Printer] Store design save failed:', error);
-      setDesignSaveError(`Design was not saved: ${error?.message || 'Check your connection and permissions.'}`);
+      setDesignSaveError(`Design changes were not saved: ${error?.message || 'Check your connection and permissions.'}`);
+      return false;
     } finally {
       setIsSavingDesign(false);
     }
+  };
+
+  const saveStoreDesign = async () => {
+    if (!canManageDesign || !isDesignReady || !isDesignDirty || isSavingDesign) return;
+    const name = designName.trim();
+    if (!name || name.length > 60) {
+      setDesignSaveError('Enter a design name between 1 and 60 characters.');
+      return;
+    }
+    const settings = normalizeDesignSettings(designDraft);
+    const designs = [...designCollection.designs];
+    let targetId = activeDesignId;
+    if (isCreatingDesign || activeDesign?.builtIn) {
+      targetId = createDesignId();
+      designs.push({ id: targetId, name, builtIn: false, settings });
+    } else {
+      const index = designs.findIndex((design) => design.id === targetId);
+      if (index < 0) {
+        setDesignSaveError('The selected saved design is no longer available. Select it again and retry.');
+        return;
+      }
+      designs[index] = { ...designs[index], name, settings };
+    }
+    await persistDesignCollection({
+      ...designCollection,
+      activeDesignId: targetId,
+      designs
+    });
+  };
+
+  const renameDesign = async () => {
+    if (!activeDesign || activeDesign.builtIn) return;
+    const nextName = window.prompt('New design name', activeDesign.name)?.trim();
+    if (!nextName || nextName.length > 60 || nextName === activeDesign.name) return;
+    const designs = designCollection.designs.map((design) => (
+      design.id === activeDesign.id ? { ...design, name: nextName } : design
+    ));
+    await persistDesignCollection({ ...designCollection, designs }, 'Design renamed.');
+  };
+
+  const duplicateDesign = async () => {
+    if (!activeDesign) return;
+    const nextName = window.prompt('Name for the duplicate design', `${activeDesign.name} copy`)?.trim();
+    if (!nextName || nextName.length > 60) return;
+    const id = createDesignId();
+    await persistDesignCollection({
+      ...designCollection,
+      activeDesignId: id,
+      designs: [...designCollection.designs, {
+        id,
+        name: nextName,
+        builtIn: false,
+        settings: normalizeDesignSettings(designDraft)
+      }]
+    }, 'Design duplicated.');
+  };
+
+  const deleteDesign = async () => {
+    if (!activeDesign || activeDesign.builtIn || !window.confirm(`Delete "${activeDesign.name}"?`)) return;
+    const designs = designCollection.designs.filter((design) => design.id !== activeDesign.id);
+    const fallbackId = activeDesign.id === designCollection.defaultDesignId
+      ? DEFAULT_DESIGN_ID
+      : designCollection.defaultDesignId;
+    await persistDesignCollection({
+      ...designCollection,
+      activeDesignId: fallbackId,
+      defaultDesignId: fallbackId,
+      designs
+    }, 'Design deleted.');
+  };
+
+  const setDesignAsDefault = async () => {
+    if (isCreatingDesign || !activeDesign || activeDesign.id === designCollection.defaultDesignId) return;
+    await persistDesignCollection({
+      ...designCollection,
+      activeDesignId: activeDesign.id,
+      defaultDesignId: activeDesign.id,
+      designs: designCollection.designs.map((design) => (
+        design.id === activeDesign.id ? { ...design, settings: normalizeDesignSettings(designDraft) } : design
+      ))
+    }, 'Default design updated.');
+  };
+
+  const restoreOriginalDesign = async () => {
+    if (isDesignDirty && !window.confirm('Discard the current unsaved design changes and restore the original design?')) return;
+    await persistDesignCollection({
+      ...designCollection,
+      activeDesignId: DEFAULT_DESIGN_ID,
+      defaultDesignId: DEFAULT_DESIGN_ID
+    }, 'Original design restored.');
   };
 
   const addProductToQueue = useCallback((product) => {
@@ -203,13 +385,21 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
       const existing = previous.find((item) => String(item.productId) === String(normalized.productId));
       if (existing) {
         return previous.map((item) => item.queueId === existing.queueId
-          ? { ...item, quantity: item.quantity + 1 }
+          ? {
+              ...item,
+              ...normalized,
+              ...Object.fromEntries(Object.keys(item.manualOverrides || {}).map((field) => [field, item[field]])),
+              quantity: item.quantity + 1
+            }
           : item);
       }
       return [...previous, {
         ...normalized,
         queueId: nextQueueIdRef.current++,
-        quantity: 1
+        quantity: 1,
+        manualOverrides: {},
+        positionXmm: 0,
+        positionYmm: 0
       }];
     });
     setLookupState({ type: 'success', message: `${normalized.name || 'Product'} added to the print queue.` });
@@ -322,7 +512,8 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
           ...item,
           name: editForm.name.trim(),
           mrp: Number(editForm.mrp),
-          salePrice: Number(editForm.salePrice)
+          salePrice: Number(editForm.salePrice),
+          manualOverrides: { ...(item.manualOverrides || {}), name: true, mrp: true, salePrice: true }
         }
       : item));
     setEditingItem(null);
@@ -340,7 +531,8 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
   };
 
   const totalTags = getTotalTagCount(queue);
-  const totalPages = getPrintPageCount(queue);
+  const layoutInfo = getPrintLayoutInfo(printLayout, designDraft.customGrid);
+  const totalPages = getPrintPageCount(queue, printLayout, designDraft.customGrid);
   const designPreviewProduct = queue.find(
     (item) => String(item.productId) === String(designPreviewProductId)
   ) || queue[0] || null;
@@ -348,30 +540,130 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
     const fields = validatePrintProduct(item);
     return fields.name && fields.mrp && fields.salePrice;
   });
-  const canPreview = isDesignReady && isQueueComplete;
-  const printPages = useMemo(() => createPrintPages(queue), [queue]);
+  const canPreview = isDesignReady && isQueueComplete && (printLayout !== 'custom' || layoutInfo.fits);
+  const printPages = useMemo(
+    () => createPrintPages(queue, printLayout, designDraft.customGrid),
+    [queue, printLayout, designDraft.customGrid]
+  );
+  const layoutOptions = Object.values(PRINT_LAYOUTS).map((layout) => (
+    layout.id === 'custom'
+      ? { ...layout, label: getPrintLayoutInfo('custom', designDraft.customGrid).label }
+      : layout
+  ));
 
-  const invokePrint = () => {
-    if (!canPreview) return;
-    if (!isPreviewing) {
-      setIsPreviewing(true);
-      return;
-    }
-    window.print();
+  const nudgeProductPosition = (queueId, axis, direction) => {
+    setQueue((previous) => previous.map((item) => item.queueId === queueId
+      ? {
+          ...item,
+          [axis]: Number(Math.max(-5, Math.min(5, (item[axis] || 0) + direction * 0.5)).toFixed(1))
+        }
+      : item));
   };
 
-  const downloadPdf = () => {
-    if (!canPreview) return;
+  const nudgePrintPosition = (axis, direction) => {
+    const setter = axis === 'printOffsetXmm' ? setPrintOffsetXmm : setPrintOffsetYmm;
+    setter((value) => Number(Math.max(-5, Math.min(5, value + direction * 0.5)).toFixed(1)));
+  };
+
+  const refreshQueuedProducts = async () => {
+    if (isRefreshingProducts) return null;
+    setProductRefreshError('');
+    setIsRefreshingProducts(true);
+    try {
+      const customCellNeedsQr = printLayout === 'custom'
+        && Object.entries(designDraft.customGrid.cellDesigns).some(([cellIndex, cellDesign]) => (
+          Number(cellIndex) < designDraft.customGrid.rows * designDraft.customGrid.columns
+          && cellDesign.templateId === 'nmMart'
+          && cellDesign.visibility.qr
+        ));
+      const needsQr = (
+        designDraft.templateId === 'nmMart' && designDraft.visibility.qr
+      ) || customCellNeedsQr;
+      const refreshedQueue = await Promise.all(queue.map(async (item) => {
+        const result = await fetchScopedProduct(currentUser, 'id', item.productId);
+        if (!result.product) {
+          throw new Error(result.inactive
+            ? `${item.name || 'A queued product'} is now inactive.`
+            : `${item.name || 'A queued product'} is no longer available.`);
+        }
+        const latest = normalizePrintProduct(result.product);
+        const qrDataUrl = needsQr
+          && latest.barcode
+          ? await QRCode.toDataURL(latest.barcode, { errorCorrectionLevel: 'M', margin: 0, width: 160 })
+          : '';
+        const manualOverrides = item.manualOverrides || {};
+        return {
+          ...item,
+          ...latest,
+          qrBarcode: latest.barcode,
+          qrDataUrl,
+          name: manualOverrides.name ? item.name : latest.name,
+          mrp: manualOverrides.mrp ? item.mrp : latest.mrp,
+          salePrice: manualOverrides.salePrice ? item.salePrice : latest.salePrice
+        };
+      }));
+      const incomplete = refreshedQueue.find((item) => {
+        const fields = validatePrintProduct(item);
+        return !fields.name || !fields.mrp || !fields.salePrice;
+      });
+      setQueue(refreshedQueue);
+      if (incomplete) {
+        setProductRefreshError(`${incomplete.name || 'A product'} is missing a name, MRP, or sale price after refresh. Edit it before printing.`);
+        return null;
+      }
+      return refreshedQueue;
+    } catch (error) {
+      console.error('[MRP Strip Printer] Product refresh before printing failed:', error);
+      setProductRefreshError(`Product data could not be refreshed: ${error?.message || 'Check your connection and retry.'}`);
+      return null;
+    } finally {
+      setIsRefreshingProducts(false);
+    }
+  };
+
+  const invokePrint = async () => {
+    if (!canPreview || isRefreshingProducts || pendingBrowserPrint) return;
     if (!isPreviewing) {
-      setIsPreviewing(true);
+      const refreshedQueue = await refreshQueuedProducts();
+      if (refreshedQueue) setIsPreviewing(true);
       return;
     }
-    toast.info('In the print dialog, choose “Save as PDF” to download this A4 layout.');
-    window.print();
+    await printUpdatedQueue();
   };
+
+  const printUpdatedQueue = async (asPdf = false) => {
+    if (!canPreview || isRefreshingProducts || pendingBrowserPrint) return;
+    const refreshedQueue = await refreshQueuedProducts();
+    if (!refreshedQueue) return;
+    if (asPdf) toast.info('In the print dialog, choose “Save as PDF” to download this A4 layout.');
+    setPendingBrowserPrint(true);
+  };
+
+  const downloadPdf = () => printUpdatedQueue(true);
+
+  useEffect(() => {
+    if (!pendingBrowserPrint) return;
+    let cancelled = false;
+    const printAfterImagesLoad = async () => {
+      try {
+        const qrImages = Array.from(document.querySelectorAll('.mrp-print-root .nm-tag-qr img'));
+        await Promise.all(qrImages.map((image) => image.decode()));
+        if (!cancelled) window.print();
+      } catch (error) {
+        console.error('[MRP Strip Printer] Print preview images could not be decoded:', error);
+        setProductRefreshError('A QR code could not be prepared for printing. Return to the queue and retry.');
+      } finally {
+        if (!cancelled) setPendingBrowserPrint(false);
+      }
+    };
+    void printAfterImagesLoad();
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingBrowserPrint, queue]);
 
   return (
-    <section className={`mrp-strip-printer${isPreviewing ? ' mrp-strip-printer--preview' : ''}`}>
+    <section className={`mrp-strip-printer${isPreviewing ? ' mrp-strip-printer--preview' : ''}${isDesignPanelOpen ? ' mrp-strip-printer--design-open' : ''}`}>
       {!isPreviewing ? (
         <>
           <div className="mrp-screen-header">
@@ -383,29 +675,56 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-3">
-              {isAllowed?.('GSTCalculator') && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab?.('GSTCalculator')}
-                  className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-white px-4 py-2.5 text-xs font-black text-emerald-700 hover:bg-emerald-50"
+              <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600">
+                Design
+                <select
+                  aria-label="Select price tag design"
+                  value={activeDesignId}
+                  onChange={(event) => selectDesign(event.target.value)}
+                  disabled={!isDesignReady}
+                  className="max-w-[200px] rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800"
                 >
-                  <Calculator size={15} /> GST CALCULATOR
-                </button>
+                  {isCreatingDesign && <option value={activeDesignId}>{designName} · Draft</option>}
+                  {designCollection.designs.map((design) => (
+                    <option key={design.id} value={design.id}>{design.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600">
+                Layout
+                <select
+                  aria-label="Select A4 price tag layout"
+                  value={printLayout}
+                  onChange={(event) => setPrintLayout(event.target.value)}
+                  className="max-w-[220px] rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800"
+                >
+                  {layoutOptions.map((layout) => (
+                    <option key={layout.id} value={layout.id}>{layout.label}</option>
+                  ))}
+                </select>
+              </label>
+              {printLayout === 'custom' && !layoutInfo.fits && (
+                <p className="basis-full text-right text-xs font-bold text-red-700" role="alert">
+                    Custom table is {layoutInfo.tableWidthMm.toFixed(1)} × {layoutInfo.tableHeightMm.toFixed(1)} mm; printable area is {layoutInfo.printableWidthMm} × {layoutInfo.printableHeightMm} mm. Reduce rows, columns, tag size, or gaps.
+                </p>
               )}
-              <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600">
-                A4 landscape · 2 columns × 6 rows · 12 tags per page
-                <span className="ml-2">
-                  Design: {!isDesignReady
-                    ? designLoadError ? 'Unavailable' : 'Loading'
-                    : isDesignDirty ? 'Unsaved changes' : hasStoredDesign ? 'Saved for store' : 'Default design'}
-                </span>
-              </div>
               <button
                 type="button"
                 onClick={() => setIsDesignPanelOpen(true)}
                 className="inline-flex items-center gap-2 rounded-lg border border-violet-200 bg-white px-4 py-2.5 text-xs font-black text-violet-700 hover:bg-violet-50"
               >
                 <Settings size={15} /> DESIGN SETTINGS
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDesignPanelOpen(true);
+                  createNewDesign(true);
+                }}
+                disabled={!isDesignReady || !canManageDesign}
+                className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-xs font-black text-white hover:bg-violet-700 disabled:opacity-50"
+              >
+                <Plus size={15} /> CREATE NEW DESIGN
               </button>
             </div>
           </div>
@@ -559,6 +878,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
                         <div className="mrp-queue-product-details">
                           <div className="mrp-queue-product-name" title={item.name || 'Name missing'}>{item.name || 'Name missing'}</div>
                           <div className="mrp-queue-barcode">{item.barcode || 'No barcode'}</div>
+                          {item.packSize && <div className="text-[11px] text-slate-500">{item.packSize}</div>}
                         </div>
                         <div className="mrp-queue-actions">
                           <button type="button" onClick={() => openEditor(item)} className="mrp-queue-edit-button">
@@ -604,6 +924,15 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
                           </button>
                         </div>
                       </div>
+                      <div className="mrp-tag-position-controls" role="group" aria-label={`Adjust print position for ${item.name}`}>
+                        <span>Position · X {item.positionXmm || 0} mm · Y {item.positionYmm || 0} mm</span>
+                        <div>
+                          <button type="button" aria-label={`Move ${item.name} up`} onClick={() => nudgeProductPosition(item.queueId, 'positionYmm', -1)}><ArrowUp size={13} /></button>
+                          <button type="button" aria-label={`Move ${item.name} down`} onClick={() => nudgeProductPosition(item.queueId, 'positionYmm', 1)}><ArrowDown size={13} /></button>
+                          <button type="button" aria-label={`Move ${item.name} left`} onClick={() => nudgeProductPosition(item.queueId, 'positionXmm', -1)}><ArrowLeft size={13} /></button>
+                          <button type="button" aria-label={`Move ${item.name} right`} onClick={() => nudgeProductPosition(item.queueId, 'positionXmm', 1)}><ArrowRight size={13} /></button>
+                        </div>
+                      </div>
                     </article>
                   );
                 })}
@@ -611,9 +940,11 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
             )}
 
             <div className="mrp-queue-footer">
-              <div className="text-xs text-slate-500">Each A4 sheet has 12 positions. Unused positions remain blank.</div>
-              <button type="button" onClick={invokePrint} disabled={!canPreview} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-3 text-sm font-black text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40">
-                <Printer size={16} /> Preview A4
+              <div className="text-xs text-slate-500">
+                {layoutInfo.tagsPerPage} positions per page. Each custom table stays together on one page.
+              </div>
+              <button type="button" onClick={invokePrint} disabled={!canPreview || isRefreshingProducts || pendingBrowserPrint} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-3 text-sm font-black text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40">
+                <Printer size={16} /> {isRefreshingProducts || pendingBrowserPrint ? 'Preparing print…' : 'Preview Layout'}
               </button>
             </div>
             {!isQueueComplete && queue.length > 0 && (
@@ -621,6 +952,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
                 <AlertCircle size={15} /> Complete the name, MRP and sale price for each queued product to preview.
               </p>
             )}
+            {productRefreshError && <p className="mt-3 text-xs font-bold text-red-700" role="alert">{productRefreshError}</p>}
           </div>
         </>
       ) : (
@@ -648,25 +980,101 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
                 Black &amp; White
               </button>
             </div>
+            <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
+              Layout
+              <select value={printLayout} onChange={(event) => setPrintLayout(event.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-2">
+                {layoutOptions.map((layout) => (
+                  <option key={layout.id} value={layout.id}>{layout.label}</option>
+                ))}
+              </select>
+            </label>
+            <div className="mrp-print-position-controls" role="group" aria-label="Adjust all tag positions">
+              <span>All tags · X {printOffsetXmm} mm · Y {printOffsetYmm} mm</span>
+              <button type="button" aria-label="Move all tags up" onClick={() => nudgePrintPosition('printOffsetYmm', -1)}><ArrowUp size={14} /></button>
+              <button type="button" aria-label="Move all tags down" onClick={() => nudgePrintPosition('printOffsetYmm', 1)}><ArrowDown size={14} /></button>
+              <button type="button" aria-label="Move all tags left" onClick={() => nudgePrintPosition('printOffsetXmm', -1)}><ArrowLeft size={14} /></button>
+              <button type="button" aria-label="Move all tags right" onClick={() => nudgePrintPosition('printOffsetXmm', 1)}><ArrowRight size={14} /></button>
+            </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-black text-white hover:bg-blue-700">
-                <Printer size={16} /> Print A4
+              <button type="button" onClick={() => void printUpdatedQueue()} disabled={!canPreview || isRefreshingProducts || pendingBrowserPrint} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-black text-white hover:bg-blue-700 disabled:opacity-50">
+                <Printer size={16} /> {isRefreshingProducts || pendingBrowserPrint ? 'Preparing…' : printLayout === 'custom' ? 'Print Pages' : 'Print A4'}
               </button>
-              <button type="button" onClick={downloadPdf} className="inline-flex items-center gap-2 rounded-lg bg-slate-800 px-4 py-2.5 text-sm font-black text-white hover:bg-slate-900">
+              <button type="button" onClick={downloadPdf} disabled={!canPreview || isRefreshingProducts || pendingBrowserPrint} className="inline-flex items-center gap-2 rounded-lg bg-slate-800 px-4 py-2.5 text-sm font-black text-white hover:bg-slate-900 disabled:opacity-50">
                 <ClipboardList size={16} /> Download PDF
               </button>
             </div>
           </div>
+          {printLayout === 'custom' && !layoutInfo.fits && (
+            <p className="no-print mx-auto mb-4 max-w-[297mm] text-sm font-bold text-red-700" role="alert">
+              This complete table cannot fit on the selected page ({layoutInfo.pageWidthMm} × {layoutInfo.pageHeightMm} mm). Printable area: {layoutInfo.printableWidthMm} × {layoutInfo.printableHeightMm} mm; table: {layoutInfo.tableWidthMm.toFixed(1)} × {layoutInfo.tableHeightMm.toFixed(1)} mm. Reduce rows, columns, tag size, or gaps. Printing is disabled.
+            </p>
+          )}
           <p className="no-print mx-auto mb-4 max-w-[297mm] text-xs text-slate-600">
-            Previewing {totalPages} A4 page{totalPages === 1 ? '' : 's'} with {totalTags} tag{totalTags === 1 ? '' : 's'}. Choose “Save as PDF” in the browser print dialog to download.
+            Previewing {totalPages} {printLayout === 'custom' ? 'custom page' : 'A4 page'}{totalPages === 1 ? '' : 's'} with {totalTags} tag{totalTags === 1 ? '' : 's'}. Choose “Save as PDF” in the browser print dialog to download.
           </p>
-          <div className={`mrp-print-root ${printColorMode === 'bw' ? 'mrp-mode-bw' : 'mrp-mode-color'}`}>
+          {productRefreshError && <p className="no-print mx-auto mb-3 max-w-[297mm] text-xs font-bold text-red-700" role="alert">{productRefreshError}</p>}
+          {printLayout === 'custom' && (
+            <style>
+              {`@media print { @page mrpCustom { size: ${layoutInfo.pageWidthMm}mm ${layoutInfo.pageHeightMm}mm; margin: 5mm; } }`}
+            </style>
+          )}
+          <div
+            className={`mrp-print-root mrp-print-root--${printLayout} ${printColorMode === 'bw' ? 'mrp-mode-bw' : 'mrp-mode-color'}`}
+            style={printLayout === 'custom' ? {
+              '--mrp-page-width': `${layoutInfo.pageWidthMm}mm`,
+              '--mrp-page-height': `${layoutInfo.pageHeightMm}mm`,
+              '--mrp-printable-width': `${layoutInfo.printableWidthMm}mm`,
+              '--mrp-printable-height': `${layoutInfo.printableHeightMm}mm`
+            } : undefined}
+          >
             {printPages.map((page, pageIndex) => (
-              <div className="mrp-print-page" key={`page-${pageIndex + 1}`}>
-                <div className="mrp-print-grid">
-                  {page.map((item, tagIndex) => (
-                    <MRPStripPrintTag key={`tag-${pageIndex}-${tagIndex}`} product={item} design={designDraft} />
-                  ))}
+              <div
+                className={`mrp-print-page mrp-print-page--${layoutInfo.orientation}${printLayout === 'custom' ? ' mrp-print-page--custom' : ''}`}
+                key={`page-${pageIndex + 1}`}
+                style={printLayout === 'custom' ? {
+                  width: `${layoutInfo.pageWidthMm}mm`,
+                  height: `${layoutInfo.pageHeightMm}mm`,
+                  aspectRatio: 'auto',
+                  '--mrp-page-width': `${layoutInfo.pageWidthMm}mm`,
+                  '--mrp-page-height': `${layoutInfo.pageHeightMm}mm`
+                } : undefined}
+              >
+                <div
+                  className={printLayout === 'custom' ? 'mrp-custom-printable-area' : ''}
+                  style={printLayout === 'custom' ? {
+                    justifyContent: layoutInfo.alignment
+                  } : undefined}
+                >
+                  <div
+                    className={`mrp-print-grid mrp-print-grid--${printLayout}`}
+                    style={printLayout === 'custom' ? {
+                      width: `${layoutInfo.tableWidthMm}mm`,
+                      height: `${layoutInfo.tableHeightMm}mm`,
+                      gridTemplateColumns: `repeat(${layoutInfo.columns}, ${layoutInfo.tagWidthMm}mm)`,
+                      gridTemplateRows: `repeat(${layoutInfo.rows}, ${layoutInfo.tagHeightMm}mm)`,
+                      columnGap: `${layoutInfo.horizontalGapMm}mm`,
+                      rowGap: `${layoutInfo.verticalGapMm}mm`
+                    } : undefined}
+                  >
+                    {page.map((item, tagIndex) => {
+                      const cellDesign = printLayout === 'custom'
+                        ? designDraft.customGrid.cellDesigns[tagIndex]
+                        : null;
+                      const tagDesign = cellDesign
+                        ? { ...designDraft, ...cellDesign, customGrid: designDraft.customGrid }
+                        : designDraft;
+                      return (
+                        <MRPStripPrintTag
+                          key={`tag-${pageIndex}-${tagIndex}`}
+                          product={item}
+                          design={tagDesign}
+                          layoutId={printLayout}
+                          positionXmm={printOffsetXmm + (item?.positionXmm || 0)}
+                          positionYmm={printOffsetYmm + (item?.positionYmm || 0)}
+                        />
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             ))}
@@ -782,16 +1190,30 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
           canManageDesign={canManageDesign}
           hasUnsavedChanges={isDesignDirty}
           isPersisted={hasStoredDesign}
+          designCollection={designCollection}
+          activeDesignId={activeDesignId}
+          designName={designName}
+          setDesignName={setDesignName}
+          isCreatingDesign={isCreatingDesign}
           isSaving={isSavingDesign}
           saveError={designSaveError}
           saveStatus={designSaveStatus}
           canPreview={canPreview}
+          printLayout={printLayout}
+          onPrintLayoutChange={setPrintLayout}
           onRetry={() => void loadStoreDesign()}
           onSave={() => void saveStoreDesign()}
+          onSelectDesign={selectDesign}
+          onCreateNewDesign={createNewDesign}
+          onRenameDesign={() => void renameDesign()}
+          onDuplicateDesign={() => void duplicateDesign()}
+          onDeleteDesign={() => void deleteDesign()}
+          onSetDefault={() => void setDesignAsDefault()}
+          onRestoreOriginal={() => void restoreOriginalDesign()}
           onReset={resetDesignDraft}
           onPreview={() => {
             setIsDesignPanelOpen(false);
-            setIsPreviewing(true);
+            void invokePrint();
           }}
           onClose={() => setIsDesignPanelOpen(false)}
         />

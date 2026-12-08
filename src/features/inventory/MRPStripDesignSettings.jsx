@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Plus,
   Printer,
   RotateCcw,
   Save
@@ -14,11 +15,27 @@ import {
   DESIGN_FONT_FAMILIES,
   DESIGN_FONT_WEIGHTS,
   DESIGN_POSITION_NUDGE_MM,
+  CUSTOM_GRID_MIN_TAG_MM,
+  getPrintLayoutInfo,
+  getPrintTagDimensions,
+  moveDesignPositionByPixels,
   normalizeDesignSettings,
-  nudgeDesignPosition
+  nudgeDesignPosition,
+  PRINT_PAGE_MARGIN_MM
 } from '../../utils/mrpStripPrinter';
 
-const PREVIEW_TAG_HEIGHT_MM = 33.333333;
+const POSITIONABLE_ELEMENTS = {
+  salePrice: { label: 'Sale price', section: 'salePrice', xField: 'xMm', yField: 'yMm', rotationField: 'rotationDeg', flipXField: 'flipX', flipYField: 'flipY' },
+  productName: { label: 'Product name', section: 'productName', xField: 'xMm', yField: 'yMm', rotationField: 'rotationDeg', flipXField: 'flipX', flipYField: 'flipY' },
+  packSize: { label: 'Pack size', section: 'nmMart', xField: 'packXmm', yField: 'packYmm', rotationField: 'packRotationDeg', flipXField: 'packFlipX', flipYField: 'packFlipY' },
+  barcode: { label: 'Barcode', section: 'nmMart', xField: 'barcodeXmm', yField: 'barcodeYmm', rotationField: 'barcodeRotationDeg', flipXField: 'barcodeFlipX', flipYField: 'barcodeFlipY' },
+  qr: { label: 'QR code', section: 'nmMart', xField: 'qrXmm', yField: 'qrYmm', rotationField: 'qrRotationDeg', flipXField: 'qrFlipX', flipYField: 'qrFlipY' },
+  mrp: { label: 'MRP', section: 'mrp', xField: 'xMm', yField: 'yMm', rotationField: 'rotationDeg', flipXField: 'flipX', flipYField: 'flipY' },
+  saving: { label: 'Saving', section: 'nmMart', xField: 'savingXmm', yField: 'savingYmm', rotationField: 'savingRotationDeg', flipXField: 'savingFlipX', flipYField: 'savingFlipY' },
+  brand: { label: 'NM MART heading', section: 'nmMart', xField: 'brandXmm', yField: 'brandYmm', rotationField: 'brandRotationDeg', flipXField: 'brandFlipX', flipYField: 'brandFlipY' },
+  label: { label: 'Yellow label', section: 'label', xField: 'xMm', yField: 'yMm', rotationField: 'rotationDeg', flipXField: 'flipX', flipYField: 'flipY' },
+  disclaimer: { label: 'Disclaimer', section: 'disclaimer', xField: 'xMm', yField: 'yMm', rotationField: 'rotationDeg', flipXField: 'flipX', flipYField: 'flipY' }
+};
 
 function Field({ label, children }) {
   return (
@@ -97,7 +114,7 @@ function DesignSection({ title, children }) {
 }
 
 export default function MRPStripDesignSettings({
-  settings,
+  settings: baseSettings,
   setSettings,
   previewProduct,
   previewProducts,
@@ -106,33 +123,104 @@ export default function MRPStripDesignSettings({
   loadError,
   canManageDesign,
   hasUnsavedChanges,
-  isPersisted,
+  designCollection,
+  activeDesignId,
+  designName,
+  setDesignName,
+  isCreatingDesign,
   isSaving,
   saveError,
   saveStatus,
   canPreview,
+  printLayout,
+  onPrintLayoutChange,
   onRetry,
   onSave,
+  onSelectDesign,
+  onCreateNewDesign,
+  onRenameDesign,
+  onDuplicateDesign,
+  onDeleteDesign,
+  onSetDefault,
+  onRestoreOriginal,
   onReset,
   onPreview,
   onClose
 }) {
   const previewRef = useRef(null);
+  const customGridSectionRef = useRef(null);
+  const designDragRef = useRef(null);
   const [previewScale, setPreviewScale] = useState(1);
+  const [previewMode, setPreviewMode] = useState('sheet');
+  const [selectedCells, setSelectedCells] = useState([]);
+  const [elementToAdd, setElementToAdd] = useState('');
+  const [placementElement, setPlacementElement] = useState('');
+  const [placementMessage, setPlacementMessage] = useState('');
+  const [isTableSettingsOpen, setIsTableSettingsOpen] = useState(false);
+  const selectedCellIndex = selectedCells[0];
+  const selectedCellDesign = selectedCellIndex === undefined
+    ? null
+    : baseSettings.customGrid.cellDesigns[selectedCellIndex];
+  const settings = selectedCellDesign
+    ? normalizeDesignSettings({
+        ...baseSettings,
+        ...selectedCellDesign,
+        customGrid: baseSettings.customGrid
+      })
+    : baseSettings;
+
+  useEffect(() => {
+    const cellCount = baseSettings.customGrid.rows * baseSettings.customGrid.columns;
+    setSelectedCells((previous) => previous.filter((cellIndex) => cellIndex < cellCount));
+  }, [baseSettings.customGrid.rows, baseSettings.customGrid.columns]);
+
+  const patchSection = (section, changes) => {
+    setSettings((previous) => {
+      if (selectedCells.length === 0 || section === 'customGrid' || section === 'templateId') {
+        if (section === 'templateId') {
+          return normalizeDesignSettings({ ...previous, ...changes });
+        }
+        return normalizeDesignSettings({
+          ...previous,
+          [section]: { ...previous[section], ...changes }
+        });
+      }
+
+      const cellDesigns = { ...previous.customGrid.cellDesigns };
+      selectedCells.forEach((cellIndex) => {
+        const currentCell = cellDesigns[cellIndex]
+          ? { ...previous, ...cellDesigns[cellIndex], customGrid: previous.customGrid }
+          : previous;
+        cellDesigns[cellIndex] = normalizeDesignSettings(section === 'templateId'
+          ? { ...currentCell, ...changes }
+          : {
+              ...currentCell,
+              [section]: { ...currentCell[section], ...changes }
+            });
+      });
+      return normalizeDesignSettings({
+        ...previous,
+        customGrid: { ...previous.customGrid, cellDesigns }
+      });
+    });
+  };
 
   useEffect(() => {
     const container = previewRef.current;
     if (!container) return undefined;
 
     const fitPreview = () => {
-      const tag = container.querySelector('.mrp-tag');
-      if (!tag || tag.offsetWidth === 0 || container.clientWidth === 0) return;
-      const nextScale = Math.min(1, container.clientWidth / tag.offsetWidth);
+      const page = container.querySelector('.mrp-design-page-preview');
+      if (!page || page.offsetWidth === 0 || page.offsetHeight === 0 || !container.clientWidth || !container.clientHeight) return;
+      const nextScale = Math.min(
+        1,
+        container.clientWidth / page.offsetWidth,
+        container.clientHeight / page.offsetHeight
+      );
       setPreviewScale((currentScale) => (
         Math.abs(currentScale - nextScale) < 0.001 ? currentScale : nextScale
       ));
     };
-
     fitPreview();
     if (typeof ResizeObserver === 'undefined') {
       window.addEventListener('resize', fitPreview);
@@ -142,40 +230,335 @@ export default function MRPStripDesignSettings({
     const observer = new ResizeObserver(fitPreview);
     observer.observe(container);
     return () => observer.disconnect();
-  }, []);
+  }, [settings.tag.heightMm, settings.tag.widthMm, printLayout, settings.customGrid, previewMode, selectedCellIndex]);
+
+  const handlePreviewPointerDown = (event) => {
+    if (placementElement) return;
+    const target = event.target.closest?.('[data-design-drag="true"]');
+    if (!target) return;
+    const { designSection, designXField, designYField } = target.dataset;
+    if (!settings[designSection] || !Number.isFinite(settings[designSection][designXField]) || !Number.isFinite(settings[designSection][designYField])) return;
+    event.preventDefault();
+    target.setPointerCapture(event.pointerId);
+    designDragRef.current = {
+      pointerId: event.pointerId,
+      section: designSection,
+      xField: designXField,
+      yField: designYField,
+      startX: event.clientX,
+      startY: event.clientY,
+      initialX: settings[designSection][designXField],
+      initialY: settings[designSection][designYField]
+    };
+  };
+  const handlePreviewPointerMove = (event) => {
+    const drag = designDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const nextPosition = moveDesignPositionByPixels(
+      drag.initialX,
+      drag.initialY,
+      event.clientX - drag.startX,
+      event.clientY - drag.startY,
+      previewScale
+    );
+    patchSection(drag.section, {
+      [drag.xField]: nextPosition.x,
+      [drag.yField]: nextPosition.y
+    });
+  };
+  const handlePreviewPointerEnd = (event) => {
+    if (designDragRef.current?.pointerId === event.pointerId) designDragRef.current = null;
+  };
 
   const update = (section, field, value) => {
-    setSettings((previous) => normalizeDesignSettings({
-      ...previous,
-      [section]: { ...previous[section], [field]: value }
-    }));
+    patchSection(section, { [field]: value });
   };
-  const nudgePosition = (section, axis, direction) => {
-    update(section, axis, nudgeDesignPosition(settings[section][axis], direction));
-  };
-  const positionFields = (section, label) => (
-    <>
-      <NumberField label="Position X" value={settings[section].xMm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update(section, 'xMm', value)} />
-      <NumberField label="Position Y" value={settings[section].yMm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update(section, 'yMm', value)} />
-      <div className="mrp-position-controls">
-        <span className="mrp-position-nudge-label">Nudge {label} · {DESIGN_POSITION_NUDGE_MM} mm</span>
-        <div className="mrp-position-pad" role="group" aria-label={`Move ${label}`}>
-          <span />
-          <button type="button" aria-label={`Move ${label} up ${DESIGN_POSITION_NUDGE_MM} mm`} title={`Move up ${DESIGN_POSITION_NUDGE_MM} mm`} disabled={settings[section].yMm <= -30} onClick={() => nudgePosition(section, 'yMm', -1)}><ArrowUp size={15} /></button>
-          <span />
-          <button type="button" aria-label={`Move ${label} left ${DESIGN_POSITION_NUDGE_MM} mm`} title={`Move left ${DESIGN_POSITION_NUDGE_MM} mm`} disabled={settings[section].xMm <= -30} onClick={() => nudgePosition(section, 'xMm', -1)}><ArrowLeft size={15} /></button>
-          <span className="mrp-position-pad-center">{DESIGN_POSITION_NUDGE_MM}</span>
-          <button type="button" aria-label={`Move ${label} right ${DESIGN_POSITION_NUDGE_MM} mm`} title={`Move right ${DESIGN_POSITION_NUDGE_MM} mm`} disabled={settings[section].xMm >= 30} onClick={() => nudgePosition(section, 'xMm', 1)}><ArrowRight size={15} /></button>
-          <span />
-          <button type="button" aria-label={`Move ${label} down ${DESIGN_POSITION_NUDGE_MM} mm`} title={`Move down ${DESIGN_POSITION_NUDGE_MM} mm`} disabled={settings[section].yMm >= 30} onClick={() => nudgePosition(section, 'yMm', 1)}><ArrowDown size={15} /></button>
-          <span />
-        </div>
-      </div>
-    </>
-  );
   const alignmentOptions = DESIGN_ALIGNMENTS.map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) }));
   const weightOptions = DESIGN_FONT_WEIGHTS.map((value) => ({ value, label: String(value) }));
   const fontOptions = DESIGN_FONT_FAMILIES.map((value) => ({ value, label: value }));
+  const templateOptions = [
+    { value: 'classic', label: 'Original 12-tag design' },
+    { value: 'nmMart', label: 'NM MART PRICE' }
+  ];
+  const allElementLabels = {
+    salePrice: 'Sale rate / selling price',
+    productName: 'Product name',
+    packSize: 'Pack size',
+    barcode: 'Vertical barcode number',
+    qr: 'QR code',
+    mrp: 'MRP',
+    saving: 'Saving amount',
+    brand: 'NM MART heading',
+    label: 'Yellow label',
+    disclaimer: 'Disclaimer'
+  };
+  const availableElementLabels = settings.templateId === 'nmMart'
+    ? Object.fromEntries(Object.entries(allElementLabels).filter(([field]) => (
+        !['label', 'disclaimer'].includes(field)
+      )))
+    : Object.fromEntries(Object.entries(allElementLabels).filter(([field]) => (
+        ['salePrice', 'productName', 'mrp', 'label', 'disclaimer'].includes(field)
+      )));
+  const availablePositionElements = Object.keys(POSITIONABLE_ELEMENTS)
+    .filter((field) => Object.prototype.hasOwnProperty.call(availableElementLabels, field));
+  const activeElementToAdd = Object.prototype.hasOwnProperty.call(availableElementLabels, elementToAdd)
+    ? elementToAdd
+    : '';
+  const activePositionElement = availablePositionElements.includes(activeElementToAdd)
+    ? activeElementToAdd
+    : '';
+  const grid = baseSettings.customGrid;
+  const gridLayout = getPrintLayoutInfo('custom', grid);
+  const previewPageInfo = getPrintLayoutInfo(printLayout, grid);
+  const singleTagIndex = selectedCellIndex ?? 0;
+  const selectedPreviewTagDimensions = getPrintTagDimensions(
+    printLayout,
+    settings.tag,
+    baseSettings.customGrid
+  );
+  const previewPageWidthMm = previewMode === 'single'
+    ? selectedPreviewTagDimensions.widthMm
+    : previewPageInfo.pageWidthMm;
+  const previewPageHeightMm = previewMode === 'single'
+    ? selectedPreviewTagDimensions.heightMm
+    : previewPageInfo.pageHeightMm;
+  const previewPageMarginMm = previewMode === 'single'
+    ? 0
+    : (previewPageWidthMm - previewPageInfo.printableWidthMm) / 2;
+  const previewTableWidthMm = previewMode === 'single'
+    ? selectedPreviewTagDimensions.widthMm
+    : printLayout === 'custom'
+      ? gridLayout.tableWidthMm
+      : previewPageInfo.columns * previewPageInfo.tagWidthMm
+        + (previewPageInfo.columns - 1) * (previewPageInfo.horizontalGapMm || 0);
+  const previewTableHeightMm = previewMode === 'single'
+    ? selectedPreviewTagDimensions.heightMm
+    : printLayout === 'custom'
+      ? gridLayout.tableHeightMm
+      : previewPageInfo.rows * previewPageInfo.tagHeightMm
+        + (previewPageInfo.rows - 1) * (previewPageInfo.verticalGapMm || 0);
+  const previewAlignment = previewMode === 'single'
+    ? 'left'
+    : printLayout === 'custom' ? grid.alignment : 'center';
+  const updateGrid = (changes) => {
+    setSettings((previous) => normalizeDesignSettings({
+      ...previous,
+      customGrid: { ...previous.customGrid, ...changes }
+    }));
+    onPrintLayoutChange('custom');
+  };
+  const setPageSize = (pageSize) => {
+    const dimensions = pageSize === 'a4Portrait'
+      ? { pageWidthMm: 210, pageHeightMm: 297 }
+      : pageSize === 'a4Landscape'
+        ? { pageWidthMm: 297, pageHeightMm: 210 }
+        : { pageWidthMm: grid.pageWidthMm, pageHeightMm: grid.pageHeightMm };
+    const printableWidthMm = dimensions.pageWidthMm - PRINT_PAGE_MARGIN_MM * 2;
+    const printableHeightMm = dimensions.pageHeightMm - PRINT_PAGE_MARGIN_MM * 2;
+    updateGrid({
+      pageSize,
+      ...dimensions,
+      columns: Math.min(grid.columns, Math.floor(printableWidthMm / CUSTOM_GRID_MIN_TAG_MM)),
+      rows: Math.min(grid.rows, Math.floor(printableHeightMm / CUSTOM_GRID_MIN_TAG_MM))
+    });
+  };
+  const setCustomPageDimension = (field, value) => {
+    const pageWidthMm = field === 'pageWidthMm' ? value : grid.pageWidthMm;
+    const pageHeightMm = field === 'pageHeightMm' ? value : grid.pageHeightMm;
+    updateGrid({
+      [field]: value,
+      columns: Math.min(grid.columns, Math.floor((pageWidthMm - PRINT_PAGE_MARGIN_MM * 2) / CUSTOM_GRID_MIN_TAG_MM)),
+      rows: Math.min(grid.rows, Math.floor((pageHeightMm - PRINT_PAGE_MARGIN_MM * 2) / CUSTOM_GRID_MIN_TAG_MM))
+    });
+  };
+  const setTableWidth = (tableWidthMm) => {
+    const columnWidthMm = (tableWidthMm - (grid.columns - 1) * grid.horizontalGapMm) / grid.columns;
+    if (columnWidthMm < CUSTOM_GRID_MIN_TAG_MM) return;
+    updateGrid({ columnWidthMm: Number(columnWidthMm.toFixed(2)) });
+  };
+  const setTableHeight = (tableHeightMm) => {
+    const rowHeightMm = (tableHeightMm - (grid.rows - 1) * grid.verticalGapMm) / grid.rows;
+    if (rowHeightMm < CUSTOM_GRID_MIN_TAG_MM) return;
+    updateGrid({ rowHeightMm: Number(rowHeightMm.toFixed(2)) });
+  };
+  const openCustomTable = () => {
+    const shouldOpen = !isTableSettingsOpen;
+    setIsTableSettingsOpen(shouldOpen);
+    if (!shouldOpen) return;
+    onPrintLayoutChange('custom');
+    requestAnimationFrame(() => {
+      customGridSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  };
+  const addSelectedElement = () => {
+    if (!activeElementToAdd) return;
+    if (!previewProduct) {
+      setPlacementElement('');
+      update('visibility', activeElementToAdd, true);
+      setPlacementMessage('Add a product to the print queue to place this element on the preview.');
+      return;
+    }
+    setPlacementMessage('');
+    setPlacementElement((current) => current === activeElementToAdd ? '' : activeElementToAdd);
+  };
+  const selectCell = (cellIndex, event) => {
+    setSelectedCells((previous) => (
+      event.ctrlKey || event.metaKey || event.shiftKey
+        ? previous.includes(cellIndex)
+          ? previous.filter((index) => index !== cellIndex)
+          : [...previous, cellIndex].sort((a, b) => a - b)
+        : [cellIndex]
+    ));
+  };
+  const getCellSettings = (cellIndex) => {
+    const cellDesign = baseSettings.customGrid.cellDesigns[cellIndex];
+    return cellDesign
+      ? normalizeDesignSettings({
+          ...baseSettings,
+          ...cellDesign,
+          customGrid: baseSettings.customGrid
+        })
+      : baseSettings;
+  };
+  const handlePreviewCellClick = (cellIndex, event) => {
+    if (!placementElement) {
+      if (printLayout === 'custom') selectCell(cellIndex, event);
+      return;
+    }
+
+    const position = POSITIONABLE_ELEMENTS[placementElement];
+    if (!position || !previewProduct) return;
+    const element = event.currentTarget.querySelector(
+      `[data-design-section="${position.section}"][data-design-x-field="${position.xField}"][data-design-y-field="${position.yField}"]`
+    );
+    if (!element) {
+      setPlacementMessage(`Could not place ${availableElementLabels[placementElement]} in this tag.`);
+      return;
+    }
+
+    const currentCellSettings = printLayout === 'custom'
+      ? getCellSettings(cellIndex)
+      : baseSettings;
+    const elementBounds = element.getBoundingClientRect();
+    const nextPosition = moveDesignPositionByPixels(
+      currentCellSettings[position.section][position.xField],
+      currentCellSettings[position.section][position.yField],
+      event.clientX - (elementBounds.left + elementBounds.width / 2),
+      event.clientY - (elementBounds.top + elementBounds.height / 2),
+      previewScale
+    );
+    const positionChanges = {
+      [position.xField]: nextPosition.x,
+      [position.yField]: nextPosition.y
+    };
+
+    if (printLayout === 'custom') {
+      const targetCells = selectedCells.length > 1 && selectedCells.includes(cellIndex)
+        ? selectedCells
+        : [cellIndex];
+      setSelectedCells(targetCells);
+      setSettings((previous) => {
+        const cellDesigns = { ...previous.customGrid.cellDesigns };
+        targetCells.forEach((targetCellIndex) => {
+          const currentCell = cellDesigns[targetCellIndex]
+            ? normalizeDesignSettings({
+                ...previous,
+                ...cellDesigns[targetCellIndex],
+                customGrid: previous.customGrid
+              })
+            : previous;
+          cellDesigns[targetCellIndex] = normalizeDesignSettings({
+            ...currentCell,
+            visibility: { ...currentCell.visibility, [placementElement]: true },
+            [position.section]: {
+              ...currentCell[position.section],
+              ...positionChanges
+            }
+          });
+        });
+        return normalizeDesignSettings({
+          ...previous,
+          customGrid: { ...previous.customGrid, cellDesigns }
+        });
+      });
+    } else {
+      setSelectedCells([]);
+      setSettings((previous) => normalizeDesignSettings({
+        ...previous,
+        visibility: { ...previous.visibility, [placementElement]: true },
+        [position.section]: {
+          ...previous[position.section],
+          ...positionChanges
+        }
+      }));
+    }
+    setPlacementElement('');
+    setPlacementMessage('');
+  };
+  const clearSelectedCellDesigns = () => {
+    const cellDesigns = { ...baseSettings.customGrid.cellDesigns };
+    selectedCells.forEach((cellIndex) => delete cellDesigns[cellIndex]);
+    updateGrid({ cellDesigns });
+  };
+  const duplicateSelectedCellDesign = () => {
+    if (selectedCells.length === 0) return;
+    const source = selectedCellDesign || settings;
+    const cellCount = grid.rows * grid.columns;
+    const targetCells = selectedCells.length > 1
+      ? selectedCells.slice(1)
+      : [Math.min(selectedCells[0] + 1, cellCount - 1)];
+    const cellDesigns = { ...baseSettings.customGrid.cellDesigns };
+    targetCells.forEach((cellIndex) => {
+      if (cellIndex !== selectedCells[0]) {
+        cellDesigns[cellIndex] = source;
+      }
+    });
+    updateGrid({ cellDesigns });
+  };
+  const previewPrintableAreaStyle = {
+    left: `${previewPageMarginMm / previewPageWidthMm * 100}%`,
+    top: `${previewPageMarginMm / previewPageHeightMm * 100}%`,
+    width: `${previewPageInfo.printableWidthMm / previewPageWidthMm * 100}%`,
+    height: `${previewPageInfo.printableHeightMm / previewPageHeightMm * 100}%`
+  };
+  const previewTableOffsetX = previewMode === 'single'
+    ? 0
+    : previewAlignment === 'left'
+    ? 0
+    : previewAlignment === 'right'
+      ? previewPageInfo.printableWidthMm - previewTableWidthMm
+      : (previewPageInfo.printableWidthMm - previewTableWidthMm) / 2;
+  const previewTableStyle = {
+    left: `${(previewPageMarginMm + previewTableOffsetX) / previewPageWidthMm * 100}%`,
+    top: `${previewPageMarginMm / previewPageHeightMm * 100}%`,
+    width: `${previewTableWidthMm / previewPageWidthMm * 100}%`,
+    height: `${previewTableHeightMm / previewPageHeightMm * 100}%`,
+    gridTemplateColumns: `repeat(${previewMode === 'single' ? 1 : previewPageInfo.columns}, minmax(0, 1fr))`,
+    gridTemplateRows: `repeat(${previewMode === 'single' ? 1 : previewPageInfo.rows}, minmax(0, 1fr))`,
+    columnGap: previewMode === 'single' ? 0 : `${(previewPageInfo.horizontalGapMm || 0) / previewTableWidthMm * 100}%`,
+    rowGap: previewMode === 'single' ? 0 : `${(previewPageInfo.verticalGapMm || 0) / previewTableHeightMm * 100}%`
+  };
+  const previewCellIndexes = previewMode === 'single'
+    ? [singleTagIndex]
+    : Array.from({ length: previewPageInfo.tagsPerPage }, (_, cellIndex) => cellIndex);
+  const maxGridRows = Math.floor(gridLayout.printableHeightMm / CUSTOM_GRID_MIN_TAG_MM);
+  const maxGridColumns = Math.floor(gridLayout.printableWidthMm / CUSTOM_GRID_MIN_TAG_MM);
+  const selectedPosition = activePositionElement
+    ? POSITIONABLE_ELEMENTS[activePositionElement]
+    : null;
+  const selectedPositionSettings = selectedPosition
+    ? settings[selectedPosition.section]
+    : null;
+  const previewOrientation = previewPageInfo.orientation;
+  const nudgeSelectedElement = (axis, direction) => {
+    if (!selectedPosition || !selectedPositionSettings) return;
+    const field = axis === 'x' ? selectedPosition.xField : selectedPosition.yField;
+    update(
+      selectedPosition.section,
+      field,
+      nudgeDesignPosition(selectedPositionSettings[field], direction)
+    );
+  };
 
   return (
     <div className="mrp-design-overlay" role="presentation" onMouseDown={(event) => {
@@ -193,68 +576,483 @@ export default function MRPStripDesignSettings({
         <div className="mrp-design-workspace">
           <div className="mrp-design-controls">
             <fieldset disabled={!isDesignReady || isSaving}>
-              <DesignSection title="Sale Price">
-                <NumberField label="Font size" value={settings.salePrice.fontSize} min={20} max={144} suffix="pt" onChange={(value) => update('salePrice', 'fontSize', value)} />
-                <SelectField label="Font family" value={settings.salePrice.fontFamily} options={fontOptions} onChange={(value) => update('salePrice', 'fontFamily', value)} />
-                <SelectField label="Font weight" value={settings.salePrice.fontWeight} options={weightOptions} onChange={(value) => update('salePrice', 'fontWeight', Number(value))} />
-                <ColorField label="Font color" value={settings.salePrice.color} onChange={(value) => update('salePrice', 'color', value)} />
-                <SelectField label="Alignment" value={settings.salePrice.align} options={alignmentOptions} onChange={(value) => update('salePrice', 'align', value)} />
-                <NumberField label="Letter spacing" value={settings.salePrice.letterSpacingPx} min={-10} max={20} step={0.5} suffix="px" onChange={(value) => update('salePrice', 'letterSpacingPx', value)} />
-                {positionFields('salePrice', 'sale price')}
-              </DesignSection>
+              <section className="mrp-design-section">
+                <h3>Saved designs</h3>
+                <div className="mrp-design-manager-controls">
+                  <SelectField
+                    label="Select design"
+                    value={activeDesignId}
+                    options={designCollection.designs.map((design) => ({
+                      value: design.id,
+                      label: `${design.name}${design.id === designCollection.defaultDesignId ? ' · Default' : ''}`
+                    }))}
+                    onChange={onSelectDesign}
+                  />
+                  <Field label="Design name">
+                    <input maxLength={60} value={designName} onChange={(event) => setDesignName(event.target.value)} />
+                  </Field>
+                </div>
+                <div className="mrp-design-builder-toolbar">
+                  <div className="mrp-design-orientation-picker">
+                    <span>Page orientation</span>
+                    <div className="mrp-preview-orientation-controls" role="group" aria-label="Page orientation">
+                      <button
+                        type="button"
+                        aria-pressed={previewOrientation === 'landscape'}
+                        onClick={() => setPageSize('a4Landscape')}
+                        disabled={!isDesignReady || isSaving}
+                      >
+                        Landscape
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={previewOrientation === 'portrait'}
+                        onClick={() => setPageSize('a4Portrait')}
+                        disabled={!isDesignReady || isSaving}
+                      >
+                        Portrait
+                      </button>
+                    </div>
+                  </div>
+                  <div className="mrp-design-add-element">
+                    <SelectField
+                      label="Element to add"
+                      value={activeElementToAdd}
+                      options={[
+                        { value: '', label: 'Choose element…' },
+                        ...Object.entries(availableElementLabels).map(([value, label]) => ({ value, label }))
+                      ]}
+                      onChange={(value) => {
+                        setElementToAdd(value);
+                        setPlacementElement('');
+                        setPlacementMessage('');
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={addSelectedElement}
+                      disabled={!isDesignReady || isSaving || !activeElementToAdd}
+                      aria-label={placementElement
+                        ? `Cancel placement of ${availableElementLabels[placementElement] || 'element'}`
+                        : `Place ${availableElementLabels[activeElementToAdd] || 'element'} on preview`}
+                      aria-pressed={Boolean(placementElement)}
+                      title={placementElement ? 'Cancel placement' : 'Choose a tag in the preview to place this element'}
+                    >
+                      {placementElement ? 'Cancel' : <><Plus size={16} /> Place</>}
+                    </button>
+                  </div>
+                </div>
+                <div className="mrp-design-manager-actions">
+                  <button
+                    type="button"
+                    onClick={openCustomTable}
+                    disabled={!isDesignReady}
+                    aria-expanded={isTableSettingsOpen}
+                    aria-controls="mrp-custom-grid-settings"
+                  >
+                    {isTableSettingsOpen ? 'Hide Table' : 'Table'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onDeleteDesign}
+                    disabled={isCreatingDesign || !canManageDesign || designCollection.designs.find((design) => design.id === activeDesignId)?.builtIn}
+                    title={isCreatingDesign ? 'Save the new design before deleting it.' : undefined}
+                  >
+                    Delete
+                  </button>
+                  {!isCreatingDesign && (
+                    <details className="mrp-design-actions-menu">
+                      <summary>More actions</summary>
+                      <div className="mrp-design-manager-actions">
+                        <button type="button" onClick={() => onCreateNewDesign(true)} disabled={!canManageDesign}>Create New Design</button>
+                        <button type="button" onClick={() => onCreateNewDesign(false)} disabled={!canManageDesign}>Create from selected</button>
+                        <button type="button" onClick={onRenameDesign} disabled={!canManageDesign || !activeDesignId || designCollection.designs.find((design) => design.id === activeDesignId)?.builtIn}>Rename</button>
+                        <button type="button" onClick={onDuplicateDesign} disabled={!canManageDesign}>Duplicate</button>
+                        <button type="button" onClick={onSetDefault} disabled={!canManageDesign || activeDesignId === designCollection.defaultDesignId}>Set as Default</button>
+                        <button type="button" onClick={onRestoreOriginal} disabled={!canManageDesign}>Restore Original Design</button>
+                      </div>
+                    </details>
+                  )}
+                </div>
+                {isCreatingDesign && <p className="mrp-design-save-hint">New design draft — set a name and Save Design to store it.</p>}
+              </section>
 
-              <DesignSection title="Product Name">
-                <NumberField label="Font size" value={settings.productName.fontSize} min={4} max={30} suffix="pt" onChange={(value) => update('productName', 'fontSize', value)} />
-                <SelectField label="Font family" value={settings.productName.fontFamily} options={fontOptions} onChange={(value) => update('productName', 'fontFamily', value)} />
-                <SelectField label="Font weight" value={settings.productName.fontWeight} options={weightOptions} onChange={(value) => update('productName', 'fontWeight', Number(value))} />
-                <ColorField label="Font color" value={settings.productName.color} onChange={(value) => update('productName', 'color', value)} />
-                <SelectField label="Alignment" value={settings.productName.align} options={alignmentOptions} onChange={(value) => update('productName', 'align', value)} />
-                <NumberField label="Line spacing" value={settings.productName.lineHeight} min={0.7} max={2.5} step={0.05} suffix="×" onChange={(value) => update('productName', 'lineHeight', value)} />
-                {positionFields('productName', 'product name')}
-              </DesignSection>
+                <section
+                  className="mrp-design-section"
+                  id="mrp-custom-grid-settings"
+                  ref={customGridSectionRef}
+                  hidden={!isTableSettingsOpen}
+                >
+                  <h3>Page Size and Custom Table / Grid</h3>
+                  <div className="mrp-design-fields">
+                  <SelectField
+                    label="Page size"
+                    value={grid.pageSize}
+                    options={[
+                      { value: 'a4Portrait', label: 'A4 Portrait' },
+                      { value: 'a4Landscape', label: 'A4 Landscape' },
+                      { value: 'custom', label: 'Custom page size' }
+                    ]}
+                    onChange={setPageSize}
+                  />
+                  {grid.pageSize === 'custom' && (
+                    <>
+                      <NumberField label="Page width" value={grid.pageWidthMm} min={50} max={1000} step={1} suffix="mm" onChange={(value) => setCustomPageDimension('pageWidthMm', value)} />
+                      <NumberField label="Page height" value={grid.pageHeightMm} min={50} max={1000} step={1} suffix="mm" onChange={(value) => setCustomPageDimension('pageHeightMm', value)} />
+                    </>
+                  )}
+                  <NumberField label="Rows" value={grid.rows} min={1} max={maxGridRows} step={1} onChange={(value) => { if (Number.isInteger(value)) updateGrid({ rows: value }); }} />
+                  <NumberField label="Columns" value={grid.columns} min={1} max={maxGridColumns} step={1} onChange={(value) => { if (Number.isInteger(value)) updateGrid({ columns: value }); }} />
+                  <div className="mrp-grid-builder-buttons">
+                    <button type="button" onClick={() => updateGrid({ rows: Math.min(maxGridRows, grid.rows + 1) })} disabled={grid.rows >= maxGridRows}>Add Row (+)</button>
+                    <button type="button" onClick={() => updateGrid({ rows: Math.max(1, grid.rows - 1) })} disabled={grid.rows <= 1}>Remove Row (−)</button>
+                    <button type="button" onClick={() => updateGrid({ columns: Math.min(maxGridColumns, grid.columns + 1) })} disabled={grid.columns >= maxGridColumns}>Add Column (+)</button>
+                    <button type="button" onClick={() => updateGrid({ columns: Math.max(1, grid.columns - 1) })} disabled={grid.columns <= 1}>Remove Column (−)</button>
+                  </div>
+                  <NumberField label="Row / tag height" value={grid.rowHeightMm} min={CUSTOM_GRID_MIN_TAG_MM} max={1000} step={0.1} suffix="mm" onChange={(value) => updateGrid({ rowHeightMm: value })} />
+                  <NumberField label="Column / tag width" value={grid.columnWidthMm} min={CUSTOM_GRID_MIN_TAG_MM} max={1000} step={0.1} suffix="mm" onChange={(value) => updateGrid({ columnWidthMm: value })} />
+                  <NumberField label="Horizontal gap" value={grid.horizontalGapMm} min={0} max={20} step={0.1} suffix="mm" onChange={(value) => updateGrid({ horizontalGapMm: value })} />
+                  <NumberField label="Vertical gap" value={grid.verticalGapMm} min={0} max={20} step={0.1} suffix="mm" onChange={(value) => updateGrid({ verticalGapMm: value })} />
+                  <NumberField
+                    label="Table width"
+                    value={Number(gridLayout.tableWidthMm.toFixed(2))}
+                    min={grid.columns * CUSTOM_GRID_MIN_TAG_MM + (grid.columns - 1) * grid.horizontalGapMm}
+                    max={Math.max(
+                      grid.pageWidthMm,
+                      grid.columns * CUSTOM_GRID_MIN_TAG_MM + (grid.columns - 1) * grid.horizontalGapMm
+                    )}
+                    step={0.1}
+                    suffix="mm"
+                    onChange={setTableWidth}
+                  />
+                  <NumberField
+                    label="Table height"
+                    value={Number(gridLayout.tableHeightMm.toFixed(2))}
+                    min={grid.rows * CUSTOM_GRID_MIN_TAG_MM + (grid.rows - 1) * grid.verticalGapMm}
+                    max={Math.max(
+                      grid.pageHeightMm,
+                      grid.rows * CUSTOM_GRID_MIN_TAG_MM + (grid.rows - 1) * grid.verticalGapMm
+                    )}
+                    step={0.1}
+                    suffix="mm"
+                    onChange={setTableHeight}
+                  />
+                  <SelectField
+                    label="Table alignment"
+                    value={grid.alignment}
+                    options={[
+                      { value: 'left', label: 'Left' },
+                      { value: 'center', label: 'Center' },
+                      { value: 'right', label: 'Right' }
+                    ]}
+                    onChange={(value) => updateGrid({ alignment: value })}
+                  />
+                  <Field label="Tags per page"><output>{grid.rows * grid.columns}</output></Field>
+                  <div className="mrp-grid-builder-buttons">
+                    <button
+                      type="button"
+                      onClick={() => setSettings((previous) => normalizeDesignSettings({
+                        ...settings,
+                        customGrid: { ...previous.customGrid, cellDesigns: {} }
+                      }))}
+                    >
+                      Apply design to all cells
+                    </button>
+                    <button type="button" onClick={duplicateSelectedCellDesign} disabled={selectedCells.length === 0}>
+                      Duplicate selected cell design
+                    </button>
+                    <button type="button" onClick={clearSelectedCellDesigns} disabled={selectedCells.length === 0}>
+                      Delete selected cell design
+                    </button>
+                  </div>
+                  {gridLayout.fits ? (
+                    <p className="mrp-grid-fit-status" role="status">
+                      Fits printable area: {gridLayout.printableWidthMm} × {gridLayout.printableHeightMm} mm. One complete {grid.rows} × {grid.columns} table prints per page.
+                    </p>
+                  ) : (
+                    <p className="mrp-grid-fit-warning" role="alert">
+                      Table does not fit. Printable area is {gridLayout.printableWidthMm} × {gridLayout.printableHeightMm} mm; this table is {gridLayout.tableWidthMm.toFixed(1)} × {gridLayout.tableHeightMm.toFixed(1)} mm
+                      {gridLayout.overflowWidthMm > 0 ? ` (${gridLayout.overflowWidthMm.toFixed(1)} mm too wide)` : ''}
+                      {gridLayout.overflowHeightMm > 0 ? ` (${gridLayout.overflowHeightMm.toFixed(1)} mm too tall)` : ''}. Reduce rows, columns, tag size, or gaps. Printing is disabled until it fits.
+                    </p>
+                  )}
+                  <p className="mrp-grid-preview-meta">
+                    {grid.pageWidthMm} × {grid.pageHeightMm} mm · {grid.rows} rows × {grid.columns} columns · {grid.rows * grid.columns} tags. Select cells in the live preview on the right; Ctrl/Shift-click to multi-select.
+                  </p>
+                  </div>
+                </section>
 
-              <DesignSection title="MRP">
-                <NumberField label="Font size" value={settings.mrp.fontSize} min={4} max={24} suffix="pt" onChange={(value) => update('mrp', 'fontSize', value)} />
-                <SelectField label="Font weight" value={settings.mrp.fontWeight} options={weightOptions} onChange={(value) => update('mrp', 'fontWeight', Number(value))} />
-                <ColorField label="Font color" value={settings.mrp.color} onChange={(value) => update('mrp', 'color', value)} />
-                <SelectField label="Alignment" value={settings.mrp.align} options={alignmentOptions} onChange={(value) => update('mrp', 'align', value)} />
+              {activeElementToAdd ? (
+              <DesignSection title={`${availableElementLabels[activeElementToAdd]} settings`}>
+                <div className="mrp-position-controls">
+                  <span className="mrp-position-nudge-label">
+                    Move {selectedPosition.label} · {DESIGN_POSITION_NUDGE_MM} mm
+                  </span>
+                  <div className="mrp-position-pad" role="group" aria-label={`Move ${selectedPosition.label}`}>
+                    <span />
+                    <button
+                      type="button"
+                      aria-label={`Move ${selectedPosition.label} up`}
+                      title={`Move up ${DESIGN_POSITION_NUDGE_MM} mm`}
+                      disabled={selectedPositionSettings[selectedPosition.yField] <= -30}
+                      onClick={() => nudgeSelectedElement('y', -1)}
+                    ><ArrowUp size={15} /></button>
+                    <span />
+                    <button
+                      type="button"
+                      aria-label={`Move ${selectedPosition.label} left`}
+                      title={`Move left ${DESIGN_POSITION_NUDGE_MM} mm`}
+                      disabled={selectedPositionSettings[selectedPosition.xField] <= -30}
+                      onClick={() => nudgeSelectedElement('x', -1)}
+                    ><ArrowLeft size={15} /></button>
+                    <span className="mrp-position-pad-center">{DESIGN_POSITION_NUDGE_MM}</span>
+                    <button
+                      type="button"
+                      aria-label={`Move ${selectedPosition.label} right`}
+                      title={`Move right ${DESIGN_POSITION_NUDGE_MM} mm`}
+                      disabled={selectedPositionSettings[selectedPosition.xField] >= 30}
+                      onClick={() => nudgeSelectedElement('x', 1)}
+                    ><ArrowRight size={15} /></button>
+                    <span />
+                    <button
+                      type="button"
+                      aria-label={`Move ${selectedPosition.label} down`}
+                      title={`Move down ${DESIGN_POSITION_NUDGE_MM} mm`}
+                      disabled={selectedPositionSettings[selectedPosition.yField] >= 30}
+                      onClick={() => nudgeSelectedElement('y', 1)}
+                    ><ArrowDown size={15} /></button>
+                    <span />
+                  </div>
+                </div>
+                <NumberField
+                  label={`${selectedPosition.label} position X`}
+                  value={selectedPositionSettings[selectedPosition.xField]}
+                  min={-30}
+                  max={30}
+                  step={0.1}
+                  suffix="mm"
+                  onChange={(value) => update(selectedPosition.section, selectedPosition.xField, value)}
+                />
+                <NumberField
+                  label={`${selectedPosition.label} position Y`}
+                  value={selectedPositionSettings[selectedPosition.yField]}
+                  min={-30}
+                  max={30}
+                  step={0.1}
+                  suffix="mm"
+                  onChange={(value) => update(selectedPosition.section, selectedPosition.yField, value)}
+                />
+                <NumberField
+                  label="Layer order"
+                  value={settings.layers[activePositionElement]}
+                  min={0}
+                  max={100}
+                  step={1}
+                  onChange={(value) => update('layers', activePositionElement, value)}
+                />
+                <NumberField
+                  label="Rotation"
+                  value={selectedPositionSettings[selectedPosition.rotationField]}
+                  min={-180}
+                  max={180}
+                  suffix="°"
+                  onChange={(value) => update(selectedPosition.section, selectedPosition.rotationField, value)}
+                />
                 <label className="mrp-design-checkbox">
-                  <input type="checkbox" checked={settings.mrp.strikethrough} onChange={(event) => update('mrp', 'strikethrough', event.target.checked)} />
-                  Strikethrough
+                  <input
+                    type="checkbox"
+                    checked={selectedPositionSettings[selectedPosition.flipXField]}
+                    onChange={(event) => update(selectedPosition.section, selectedPosition.flipXField, event.target.checked)}
+                  />
+                  Flip horizontally
                 </label>
-                {positionFields('mrp', 'MRP')}
-              </DesignSection>
+                <label className="mrp-design-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={selectedPositionSettings[selectedPosition.flipYField]}
+                    onChange={(event) => update(selectedPosition.section, selectedPosition.flipYField, event.target.checked)}
+                  />
+                  Flip vertically
+                </label>
+                <label className="mrp-design-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={settings.visibility[activeElementToAdd]}
+                    onChange={(event) => update('visibility', activeElementToAdd, event.target.checked)}
+                  />
+                  Show {availableElementLabels[activeElementToAdd]}
+                </label>
 
-              <DesignSection title="Yellow Label">
-                <ColorField label="Background color" value={settings.label.backgroundColor} onChange={(value) => update('label', 'backgroundColor', value)} />
-                <ColorField label="Text color" value={settings.label.color} onChange={(value) => update('label', 'color', value)} />
-                <NumberField label="Font size" value={settings.label.fontSize} min={4} max={18} suffix="pt" onChange={(value) => update('label', 'fontSize', value)} />
-                <NumberField label="Width" value={settings.label.widthPercent} min={10} max={100} suffix="%" onChange={(value) => update('label', 'widthPercent', value)} />
-                <NumberField label="Height" value={settings.label.heightMm} min={1} max={15} step={0.5} suffix="mm" onChange={(value) => update('label', 'heightMm', value)} />
-                {positionFields('label', 'yellow label')}
+                {activeElementToAdd === 'salePrice' && (
+                  <>
+                    <NumberField label="Font size" value={settings.salePrice.fontSize} min={20} max={144} suffix="pt" onChange={(value) => update('salePrice', 'fontSize', value)} />
+                    <SelectField label="Font family" value={settings.salePrice.fontFamily} options={fontOptions} onChange={(value) => update('salePrice', 'fontFamily', value)} />
+                    <SelectField label="Font weight" value={settings.salePrice.fontWeight} options={weightOptions} onChange={(value) => update('salePrice', 'fontWeight', Number(value))} />
+                    <ColorField label="Font color" value={settings.salePrice.color} onChange={(value) => update('salePrice', 'color', value)} />
+                    <SelectField label="Alignment" value={settings.salePrice.align} options={alignmentOptions} onChange={(value) => update('salePrice', 'align', value)} />
+                    <NumberField label="Letter spacing" value={settings.salePrice.letterSpacingPx} min={-10} max={20} step={0.5} suffix="px" onChange={(value) => update('salePrice', 'letterSpacingPx', value)} />
+                  </>
+                )}
+                {activeElementToAdd === 'productName' && (
+                  <>
+                    <NumberField label="Font size" value={settings.productName.fontSize} min={4} max={30} suffix="pt" onChange={(value) => update('productName', 'fontSize', value)} />
+                    <SelectField label="Font family" value={settings.productName.fontFamily} options={fontOptions} onChange={(value) => update('productName', 'fontFamily', value)} />
+                    <SelectField label="Font weight" value={settings.productName.fontWeight} options={weightOptions} onChange={(value) => update('productName', 'fontWeight', Number(value))} />
+                    <ColorField label="Font color" value={settings.productName.color} onChange={(value) => update('productName', 'color', value)} />
+                    <SelectField label="Alignment" value={settings.productName.align} options={alignmentOptions} onChange={(value) => update('productName', 'align', value)} />
+                    <NumberField label="Line spacing" value={settings.productName.lineHeight} min={0.7} max={2.5} step={0.05} suffix="×" onChange={(value) => update('productName', 'lineHeight', value)} />
+                  </>
+                )}
+                {activeElementToAdd === 'mrp' && (
+                  <>
+                    <NumberField label="Font size" value={settings.mrp.fontSize} min={4} max={24} suffix="pt" onChange={(value) => update('mrp', 'fontSize', value)} />
+                    <SelectField label="Font family" value={settings.mrp.fontFamily} options={fontOptions} onChange={(value) => update('mrp', 'fontFamily', value)} />
+                    <SelectField label="Font weight" value={settings.mrp.fontWeight} options={weightOptions} onChange={(value) => update('mrp', 'fontWeight', Number(value))} />
+                    <ColorField label="Font color" value={settings.mrp.color} onChange={(value) => update('mrp', 'color', value)} />
+                    <SelectField label="Alignment" value={settings.mrp.align} options={alignmentOptions} onChange={(value) => update('mrp', 'align', value)} />
+                    <Field label="MRP label">
+                      <input maxLength={20} value={settings.mrp.labelText} onChange={(event) => update('mrp', 'labelText', event.target.value)} />
+                    </Field>
+                    <label className="mrp-design-checkbox">
+                      <input type="checkbox" checked={settings.mrp.strikethrough} onChange={(event) => update('mrp', 'strikethrough', event.target.checked)} />
+                      Strikethrough
+                    </label>
+                  </>
+                )}
+                {activeElementToAdd === 'label' && (
+                  <>
+                    <Field label="Label text">
+                      <input maxLength={100} value={settings.label.text} onChange={(event) => update('label', 'text', event.target.value)} />
+                    </Field>
+                    <ColorField label="Background color" value={settings.label.backgroundColor} onChange={(value) => update('label', 'backgroundColor', value)} />
+                    <ColorField label="Text color" value={settings.label.color} onChange={(value) => update('label', 'color', value)} />
+                    <NumberField label="Font size" value={settings.label.fontSize} min={4} max={18} suffix="pt" onChange={(value) => update('label', 'fontSize', value)} />
+                    <SelectField label="Font family" value={settings.label.fontFamily} options={fontOptions} onChange={(value) => update('label', 'fontFamily', value)} />
+                    <SelectField label="Font weight" value={settings.label.fontWeight} options={weightOptions} onChange={(value) => update('label', 'fontWeight', Number(value))} />
+                    <NumberField label="Width" value={settings.label.widthPercent} min={10} max={100} suffix="%" onChange={(value) => update('label', 'widthPercent', value)} />
+                    <NumberField label="Height" value={settings.label.heightMm} min={1} max={15} step={0.5} suffix="mm" onChange={(value) => update('label', 'heightMm', value)} />
+                  </>
+                )}
+                {activeElementToAdd === 'disclaimer' && (
+                  <>
+                    <Field label="Disclaimer text">
+                      <input maxLength={100} value={settings.disclaimer.text} onChange={(event) => update('disclaimer', 'text', event.target.value)} />
+                    </Field>
+                    <NumberField label="Font size" value={settings.disclaimer.fontSize} min={4} max={14} suffix="pt" onChange={(value) => update('disclaimer', 'fontSize', value)} />
+                    <SelectField label="Font family" value={settings.disclaimer.fontFamily} options={fontOptions} onChange={(value) => update('disclaimer', 'fontFamily', value)} />
+                    <SelectField label="Font weight" value={settings.disclaimer.fontWeight} options={weightOptions} onChange={(value) => update('disclaimer', 'fontWeight', Number(value))} />
+                    <ColorField label="Font color" value={settings.disclaimer.color} onChange={(value) => update('disclaimer', 'color', value)} />
+                    <SelectField label="Alignment" value={settings.disclaimer.align} options={alignmentOptions} onChange={(value) => update('disclaimer', 'align', value)} />
+                  </>
+                )}
+                {activeElementToAdd === 'brand' && (
+                  <>
+                    <Field label="Heading text">
+                      <input
+                        maxLength={60}
+                        value={settings.nmMart.brandText}
+                        onChange={(event) => update('nmMart', 'brandText', event.target.value)}
+                      />
+                    </Field>
+                    <NumberField label="Font size" value={settings.nmMart.brandFontSize} min={4} max={30} suffix="pt" onChange={(value) => update('nmMart', 'brandFontSize', value)} />
+                    <SelectField label="Font family" value={settings.nmMart.brandFontFamily} options={fontOptions} onChange={(value) => update('nmMart', 'brandFontFamily', value)} />
+                    <SelectField label="Font weight" value={settings.nmMart.brandFontWeight} options={weightOptions} onChange={(value) => update('nmMart', 'brandFontWeight', Number(value))} />
+                    <ColorField label="Text color" value={settings.nmMart.brandColor} onChange={(value) => update('nmMart', 'brandColor', value)} />
+                  </>
+                )}
+                {activeElementToAdd === 'barcode' && (
+                  <>
+                    <NumberField label="Font size" value={settings.nmMart.barcodeFontSize} min={4} max={30} suffix="pt" onChange={(value) => update('nmMart', 'barcodeFontSize', value)} />
+                    <SelectField label="Font family" value={settings.nmMart.barcodeFontFamily} options={fontOptions} onChange={(value) => update('nmMart', 'barcodeFontFamily', value)} />
+                    <SelectField label="Font weight" value={settings.nmMart.barcodeFontWeight} options={weightOptions} onChange={(value) => update('nmMart', 'barcodeFontWeight', Number(value))} />
+                    <ColorField label="Text color" value={settings.nmMart.barcodeColor} onChange={(value) => update('nmMart', 'barcodeColor', value)} />
+                  </>
+                )}
+                {activeElementToAdd === 'qr' && (
+                  <NumberField label="QR size" value={settings.nmMart.qrSizeMm} min={3} max={20} step={0.5} suffix="mm" onChange={(value) => update('nmMart', 'qrSizeMm', value)} />
+                )}
+                {activeElementToAdd === 'packSize' && (
+                  <>
+                    <NumberField label="Font size" value={settings.nmMart.packFontSize} min={4} max={30} suffix="pt" onChange={(value) => update('nmMart', 'packFontSize', value)} />
+                    <SelectField label="Font family" value={settings.nmMart.packFontFamily} options={fontOptions} onChange={(value) => update('nmMart', 'packFontFamily', value)} />
+                    <SelectField label="Font weight" value={settings.nmMart.packFontWeight} options={weightOptions} onChange={(value) => update('nmMart', 'packFontWeight', Number(value))} />
+                    <ColorField label="Text color" value={settings.nmMart.packColor} onChange={(value) => update('nmMart', 'packColor', value)} />
+                  </>
+                )}
+                {activeElementToAdd === 'saving' && (
+                  <>
+                    <Field label="Saving label">
+                      <input maxLength={20} value={settings.nmMart.savingLabel} onChange={(event) => update('nmMart', 'savingLabel', event.target.value)} />
+                    </Field>
+                    <NumberField label="Font size" value={settings.nmMart.savingFontSize} min={4} max={30} suffix="pt" onChange={(value) => update('nmMart', 'savingFontSize', value)} />
+                    <SelectField label="Font family" value={settings.nmMart.savingFontFamily} options={fontOptions} onChange={(value) => update('nmMart', 'savingFontFamily', value)} />
+                    <SelectField label="Font weight" value={settings.nmMart.savingFontWeight} options={weightOptions} onChange={(value) => update('nmMart', 'savingFontWeight', Number(value))} />
+                    <ColorField label="Text color" value={settings.nmMart.savingColor} onChange={(value) => update('nmMart', 'savingColor', value)} />
+                  </>
+                )}
               </DesignSection>
+              ) : (
+                <p className="mrp-element-selection-hint">Choose an element above to view only its editing controls.</p>
+              )}
 
-              <DesignSection title="Disclaimer">
-                <NumberField label="Font size" value={settings.disclaimer.fontSize} min={4} max={14} suffix="pt" onChange={(value) => update('disclaimer', 'fontSize', value)} />
-                <ColorField label="Font color" value={settings.disclaimer.color} onChange={(value) => update('disclaimer', 'color', value)} />
-                <SelectField label="Alignment" value={settings.disclaimer.align} options={alignmentOptions} onChange={(value) => update('disclaimer', 'align', value)} />
-                {positionFields('disclaimer', 'disclaimer')}
-              </DesignSection>
-
-              <DesignSection title="Tag Design">
-                <ColorField label="Border color" value={settings.tag.borderColor} onChange={(value) => update('tag', 'borderColor', value)} />
-                <NumberField label="Border thickness" value={settings.tag.borderWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('tag', 'borderWidthMm', value)} />
-                <NumberField label="Internal padding" value={settings.tag.paddingMm} min={0} max={10} step={0.5} suffix="mm" onChange={(value) => update('tag', 'paddingMm', value)} />
-                <NumberField label="Element spacing" value={settings.tag.spacingMm} min={0} max={8} step={0.5} suffix="mm" onChange={(value) => update('tag', 'spacingMm', value)} />
-                <NumberField label="Left section" value={settings.tag.leftPercent} min={20} max={80} suffix="%" onChange={(value) => update('tag', 'leftPercent', value)} />
-                <Field label="Right section"><output>{100 - settings.tag.leftPercent}%</output></Field>
-              </DesignSection>
+              <details className="mrp-design-section mrp-element-options mrp-tag-global-options">
+                <summary>Tag, template and divider settings</summary>
+                <div className="mrp-design-fields">
+                  <SelectField
+                    label="Tag template"
+                    value={settings.templateId}
+                    options={templateOptions}
+                    onChange={(value) => patchSection('templateId', { templateId: value })}
+                  />
+                  {printLayout === 'custom' ? (
+                    <p className="mrp-grid-preview-meta">Custom grid tag width and height are controlled by Column / tag width and Row / tag height above.</p>
+                  ) : (
+                    <>
+                      <NumberField label="Width (0 = layout size)" value={settings.tag.widthMm} min={0} max={250} step={0.1} suffix="mm" onChange={(value) => update('tag', 'widthMm', value)} />
+                      <NumberField label="Height (0 = layout size)" value={settings.tag.heightMm} min={0} max={200} step={0.1} suffix="mm" onChange={(value) => update('tag', 'heightMm', value)} />
+                    </>
+                  )}
+                  <Field label="Tag background">
+                    <output>White · fixed</output>
+                  </Field>
+                  <ColorField label="Border color" value={settings.tag.borderColor} onChange={(value) => update('tag', 'borderColor', value)} />
+                  <NumberField label="Border thickness" value={settings.tag.borderWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('tag', 'borderWidthMm', value)} />
+                  <NumberField label="Internal padding" value={settings.tag.paddingMm} min={0} max={10} step={0.5} suffix="mm" onChange={(value) => update('tag', 'paddingMm', value)} />
+                  <NumberField label="Element spacing" value={settings.tag.spacingMm} min={0} max={8} step={0.5} suffix="mm" onChange={(value) => update('tag', 'spacingMm', value)} />
+                  <NumberField label="Left section" value={settings.tag.leftPercent} min={20} max={80} suffix="%" onChange={(value) => update('tag', 'leftPercent', value)} />
+                  <Field label="Right section"><output>{100 - settings.tag.leftPercent}%</output></Field>
+                  {settings.templateId === 'nmMart' && (
+                    <>
+                      <ColorField label="Typography color" value={settings.nmMart.textColor} onChange={(value) => update('nmMart', 'textColor', value)} />
+                      <ColorField label="Divider color" value={settings.nmMart.dividerColor} onChange={(value) => update('nmMart', 'dividerColor', value)} />
+                      <NumberField label="Divider thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
+                    </>
+                  )}
+                </div>
+              </details>
             </fieldset>
           </div>
 
           <aside className="mrp-design-preview">
-            <h3>Live print-size preview</h3>
-            <p>Live preview fits this panel; tag proportions stay accurate and print dimensions are unchanged.</p>
+            <div className="mrp-design-preview-header">
+              <h3>Live print-size preview</h3>
+              <div className="mrp-preview-orientation-controls" role="group" aria-label="Preview mode">
+                <button
+                  type="button"
+                  aria-pressed={previewMode === 'sheet'}
+                  onClick={() => setPreviewMode('sheet')}
+                >
+                  Full Sheet
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={previewMode === 'single'}
+                  onClick={() => setPreviewMode('single')}
+                >
+                  Single Tag
+                </button>
+              </div>
+            </div>
             {previewProducts.length > 0 && (
               <Field label="Preview product">
                 <select
@@ -269,26 +1067,82 @@ export default function MRPStripDesignSettings({
                 </select>
               </Field>
             )}
-            <div className="mrp-design-live-preview" ref={previewRef}>
+            {placementElement && (
+              <p className="mrp-element-placement-hint" role="status">
+                Click inside a tag to place {availableElementLabels[placementElement]}. You can drag it afterward.
+              </p>
+            )}
+            {placementMessage && (
+              <p className="mrp-element-placement-hint" role="status">{placementMessage}</p>
+            )}
+            <div
+              className={`mrp-design-live-preview mrp-design-live-preview--page${placementElement ? ' mrp-design-live-preview--placing' : ''}`}
+              ref={previewRef}
+              onPointerDown={handlePreviewPointerDown}
+              onPointerMove={handlePreviewPointerMove}
+              onPointerUp={handlePreviewPointerEnd}
+              onPointerCancel={handlePreviewPointerEnd}
+            >
               <div
-                className="mrp-design-preview-frame"
+                className="mrp-design-page-preview-stage"
                 style={{
-                  '--mrp-preview-scale': previewScale,
-                  height: `${PREVIEW_TAG_HEIGHT_MM * previewScale}mm`
+                  width: `${previewPageWidthMm * 96 / 25.4 * previewScale}px`,
+                  height: `${previewPageHeightMm * 96 / 25.4 * previewScale}px`
                 }}
               >
-                {previewProduct
-                  ? <MRPStripPrintTag product={previewProduct} design={settings} />
-                  : <div className="mrp-design-empty-preview">Scan a product to preview its real details.</div>}
+                <div
+                  className="mrp-design-page-preview"
+                  style={{
+                    width: `${previewPageWidthMm}mm`,
+                    height: `${previewPageHeightMm}mm`,
+                    transform: `scale(${previewScale})`
+                  }}
+                >
+                  {previewMode === 'sheet' && (
+                    <div className="mrp-grid-printable-area" style={previewPrintableAreaStyle} />
+                  )}
+                  <div className="mrp-grid-table-preview" style={previewTableStyle}>
+                    {previewCellIndexes.map((cellIndex) => {
+                      const isCustom = printLayout === 'custom';
+                      const cellSettings = isCustom ? getCellSettings(cellIndex) : baseSettings;
+                      const previewCellSettings = placementElement
+                        ? normalizeDesignSettings({
+                            ...cellSettings,
+                            visibility: {
+                              ...cellSettings.visibility,
+                              [placementElement]: true
+                            }
+                          })
+                        : cellSettings;
+
+                      return (
+                        <button
+                          key={cellIndex}
+                          type="button"
+                          aria-label={previewMode === 'single'
+                            ? `Edit tag cell ${cellIndex + 1}`
+                            : `Select tag cell ${cellIndex + 1}`}
+                          aria-pressed={isCustom && selectedCells.includes(cellIndex)}
+                          aria-disabled={previewMode === 'sheet' && !isCustom && !placementElement}
+                          className={[
+                            isCustom && selectedCells.includes(cellIndex) ? 'selected' : '',
+                            placementElement ? 'placement-target' : ''
+                          ].filter(Boolean).join(' ')}
+                          onClick={(event) => handlePreviewCellClick(cellIndex, event)}
+                          title={previewMode === 'single'
+                            ? `Single tag preview · cell ${cellIndex + 1}`
+                            : `Row ${Math.floor(cellIndex / previewPageInfo.columns) + 1}, column ${cellIndex % previewPageInfo.columns + 1}`}
+                        >
+                          {previewProduct
+                            ? <MRPStripPrintTag product={previewProduct} design={previewCellSettings} layoutId={printLayout} />
+                            : cellIndex + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
-            <p className="mrp-design-save-hint">
-              {hasUnsavedChanges
-                ? 'Unsaved changes: print uses this draft now; save it to keep it for this store.'
-                : isPersisted
-                  ? 'Preview and print use the saved design for this store.'
-                  : 'The default design is active. Save after customizing to keep it for this store.'}
-            </p>
           </aside>
         </div>
 
@@ -320,7 +1174,7 @@ export default function MRPStripDesignSettings({
               <Save size={15} /> {isSaving ? 'Saving…' : 'Save Design'}
             </button>
             <button type="button" onClick={onReset} disabled={isSaving}><RotateCcw size={15} /> Reset Default</button>
-            <button type="button" className="primary" onClick={onPreview} disabled={!canPreview || isSaving}><Printer size={15} /> Preview A4</button>
+            <button type="button" className="primary" onClick={onPreview} disabled={!canPreview || isSaving}><Printer size={15} /> Preview Layout</button>
           </div>
         </footer>
       </section>
