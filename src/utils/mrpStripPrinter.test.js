@@ -7,6 +7,7 @@ import {
   createNmMartDesignSettings,
   DESIGN_POSITION_NUDGE_MM,
   DEFAULT_DESIGN_ID,
+  getDividerPositionLimits,
   normalizeDesignSettings,
   normalizeDesignCollection,
   moveDesignPositionByPixels,
@@ -141,6 +142,41 @@ test('position arrows nudge by 0.1mm and stop at tag bounds', () => {
   assert.equal(nudgeDesignPosition(29.9, 1), 30);
   assert.equal(nudgeDesignPosition(-29.9, -1), -30);
   assert.throws(() => nudgeDesignPosition(0, 0), /direction of -1 or 1/);
+});
+
+test('divider movement reaches the design bounds and stops without wrapping', () => {
+  const limits = getDividerPositionLimits(66, 29);
+  assert.deepEqual(limits, { x: 33, y: 14.5 });
+  assert.equal(getDividerPositionLimits(65.3, 29).x, 32.7);
+  assert.equal(nudgeDesignPosition(32.9, 1, limits.x), 33);
+  assert.equal(nudgeDesignPosition(33, 1, limits.x), 33);
+  assert.equal(nudgeDesignPosition(-33, -1, limits.x), -33);
+  assert.equal(nudgeDesignPosition(40, -1, limits.x), 39.9);
+  assert.equal(nudgeDesignPosition(40, 1, limits.x), 40);
+  assert.deepEqual(
+    moveDesignPositionByPixels(32, 0, 100, 0, 1, limits.x, limits.y),
+    { x: 33, y: 0 }
+  );
+  assert.deepEqual(
+    moveDesignPositionByPixels(40, 0, -10, 0, 1, limits.x, limits.y),
+    { x: 37.4, y: 0 }
+  );
+});
+
+test('divider positions can reach the full tag dimensions and remain preserved when resizing', () => {
+  const design = createNmMartDesignSettings();
+  const wideDesign = normalizeDesignSettings({
+    ...design,
+    tag: { ...design.tag, widthMm: 66 },
+    nmMart: { ...design.nmMart, headerDividerXmm: 33 }
+  });
+  assert.equal(wideDesign.nmMart.headerDividerXmm, 33);
+
+  const resizedDesign = normalizeDesignSettings({
+    ...wideDesign,
+    tag: { ...wideDesign.tag, widthMm: 50 }
+  });
+  assert.equal(resizedDesign.nmMart.headerDividerXmm, 33);
 });
 
 test('preview placement converts pointer movement to millimeters and clamps at tag bounds', () => {

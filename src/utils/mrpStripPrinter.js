@@ -304,6 +304,16 @@ const validateBoolean = (value, label) => {
   return value;
 };
 
+export const getDividerPositionLimits = (tagWidthMm, tagHeightMm) => {
+  if (![tagWidthMm, tagHeightMm].every(Number.isFinite) || tagWidthMm < 0 || tagHeightMm < 0) {
+    throw new TypeError('Divider movement bounds require non-negative tag dimensions.');
+  }
+  return {
+    x: Math.ceil(tagWidthMm * 5) / 10,
+    y: Math.ceil(tagHeightMm * 5) / 10
+  };
+};
+
 const normalizeDesignSettingsBase = (value) => {
   if (!isPlainObject(value)) throw new TypeError('Print design settings must be an object.');
   const defaults = createDefaultDesignSettings();
@@ -320,6 +330,9 @@ const normalizeDesignSettingsBase = (value) => {
   const label = section('label');
   const disclaimer = section('disclaimer');
   const tag = section('tag');
+  const tagWidthMm = validateNumber(tag.widthMm, 'Tag width', 0, 250);
+  const tagHeightMm = validateNumber(tag.heightMm, 'Tag height', 0, 200);
+  const maximumDividerPositionLimits = getDividerPositionLimits(250, 200);
   const nmMart = section('nmMart');
   const layers = section('layers');
   const visibility = section('visibility');
@@ -331,8 +344,8 @@ const normalizeDesignSettingsBase = (value) => {
           color: validateColor(line.color ?? '#111111', 'Divider line color'),
           widthMm: validateNumber(line.widthMm ?? 0.45, 'Divider line thickness', 0.1, 2),
           lengthMm: validateNumber(line.lengthMm ?? 30, 'Divider line length', 5, 100),
-          xMm: validateNumber(line.xMm ?? 0, 'Divider line X position', -30, 30),
-          yMm: validateNumber(line.yMm ?? 0, 'Divider line Y position', -30, 30),
+          xMm: validateNumber(line.xMm ?? 0, 'Divider line X position', -maximumDividerPositionLimits.x, maximumDividerPositionLimits.x),
+          yMm: validateNumber(line.yMm ?? 0, 'Divider line Y position', -maximumDividerPositionLimits.y, maximumDividerPositionLimits.y),
           rotationDeg: validateNumber(line.rotationDeg ?? 0, 'Divider line rotation', -180, 180)
         };
       })
@@ -434,8 +447,8 @@ const normalizeDesignSettingsBase = (value) => {
       spacingMm: validateNumber(tag.spacingMm, 'Tag element spacing', 0, 8),
       leftPercent: validateNumber(tag.leftPercent, 'Left section proportion', 20, 80),
       backgroundColor: '#FFFFFF',
-      widthMm: validateNumber(tag.widthMm, 'Tag width', 0, 250),
-      heightMm: validateNumber(tag.heightMm, 'Tag height', 0, 200)
+      widthMm: tagWidthMm,
+      heightMm: tagHeightMm
     },
     nmMart: {
       backgroundColor: '#FFFFFF',
@@ -446,12 +459,12 @@ const normalizeDesignSettingsBase = (value) => {
       footerDividerVisible: validateBoolean(nmMart.footerDividerVisible, 'Bottom divider visibility'),
       headerDividerLengthMm: validateNumber(nmMart.headerDividerLengthMm, 'Top divider length', 5, 100),
       headerDividerRotationDeg: validateNumber(nmMart.headerDividerRotationDeg, 'Top divider rotation', -180, 180),
-      headerDividerXmm: validateNumber(nmMart.headerDividerXmm, 'Top divider X position', -30, 30),
-      headerDividerYmm: validateNumber(nmMart.headerDividerYmm, 'Top divider Y position', -30, 30),
+      headerDividerXmm: validateNumber(nmMart.headerDividerXmm, 'Top divider X position', -maximumDividerPositionLimits.x, maximumDividerPositionLimits.x),
+      headerDividerYmm: validateNumber(nmMart.headerDividerYmm, 'Top divider Y position', -maximumDividerPositionLimits.y, maximumDividerPositionLimits.y),
       footerDividerLengthMm: validateNumber(nmMart.footerDividerLengthMm, 'Bottom divider length', 5, 100),
       footerDividerRotationDeg: validateNumber(nmMart.footerDividerRotationDeg, 'Bottom divider rotation', -180, 180),
-      footerDividerXmm: validateNumber(nmMart.footerDividerXmm, 'Bottom divider X position', -30, 30),
-      footerDividerYmm: validateNumber(nmMart.footerDividerYmm, 'Bottom divider Y position', -30, 30),
+      footerDividerXmm: validateNumber(nmMart.footerDividerXmm, 'Bottom divider X position', -maximumDividerPositionLimits.x, maximumDividerPositionLimits.x),
+      footerDividerYmm: validateNumber(nmMart.footerDividerYmm, 'Bottom divider Y position', -maximumDividerPositionLimits.y, maximumDividerPositionLimits.y),
       brandText: validateText(nmMart.brandText, 'Brand heading', 60),
       brandColor: validateColor(nmMart.brandColor, 'Brand heading color'),
       brandFontSize: validateNumber(nmMart.brandFontSize, 'Brand heading font size', 4, 30),
@@ -603,23 +616,32 @@ export const normalizeDesignCollection = (value) => {
   };
 };
 
-export const nudgeDesignPosition = (position, direction) => {
-  if (!Number.isFinite(position) || ![-1, 1].includes(direction)) {
-    throw new TypeError('Position nudges require a finite position and direction of -1 or 1.');
+export const nudgeDesignPosition = (position, direction, limit = 30) => {
+  if (!Number.isFinite(position) || ![-1, 1].includes(direction) || !Number.isFinite(limit) || limit < 0) {
+    throw new TypeError('Position nudges require a finite position, direction of -1 or 1, and non-negative limit.');
   }
   const nextPosition = position + direction * DESIGN_POSITION_NUDGE_MM;
-  return Number(Math.max(-30, Math.min(30, nextPosition)).toFixed(1));
+  if (position > limit) return direction < 0 ? Number(Math.max(limit, nextPosition).toFixed(1)) : position;
+  if (position < -limit) return direction > 0 ? Number(Math.min(-limit, nextPosition).toFixed(1)) : position;
+  return Number(Math.max(-limit, Math.min(limit, nextPosition)).toFixed(1));
 };
 
-export const moveDesignPositionByPixels = (xMm, yMm, deltaXPx, deltaYPx, previewScale) => {
-  if (![xMm, yMm, deltaXPx, deltaYPx, previewScale].every(Number.isFinite) || previewScale <= 0) {
-    throw new TypeError('Preview movement requires finite positions, pointer deltas, and a positive scale.');
+export const moveDesignPositionByPixels = (xMm, yMm, deltaXPx, deltaYPx, previewScale, xLimit = 30, yLimit = xLimit) => {
+  if (![xMm, yMm, deltaXPx, deltaYPx, previewScale, xLimit, yLimit].every(Number.isFinite) || previewScale <= 0 || xLimit < 0 || yLimit < 0) {
+    throw new TypeError('Preview movement requires finite positions, pointer deltas, positive limits, and a positive scale.');
   }
   const millimetersPerPixel = 25.4 / (96 * previewScale);
-  const clamp = (position) => Number(Math.max(-30, Math.min(30, position)).toFixed(1));
+  const clamp = (position, delta, limit) => {
+    const nextPosition = position + delta;
+    if (position > limit) return delta < 0 ? Number(Math.max(limit, nextPosition).toFixed(1)) : position;
+    if (position < -limit) return delta > 0 ? Number(Math.min(-limit, nextPosition).toFixed(1)) : position;
+    return Number(Math.max(-limit, Math.min(limit, nextPosition)).toFixed(1));
+  };
+  const deltaX = deltaXPx * millimetersPerPixel;
+  const deltaY = deltaYPx * millimetersPerPixel;
   return {
-    x: clamp(xMm + deltaXPx * millimetersPerPixel),
-    y: clamp(yMm + deltaYPx * millimetersPerPixel)
+    x: clamp(xMm, deltaX, xLimit),
+    y: clamp(yMm, deltaY, yLimit)
   };
 };
 

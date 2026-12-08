@@ -16,6 +16,7 @@ import {
   DESIGN_FONT_WEIGHTS,
   DESIGN_POSITION_NUDGE_MM,
   CUSTOM_GRID_MIN_TAG_MM,
+  getDividerPositionLimits,
   getPrintLayoutInfo,
   getPrintTagDimensions,
   moveDesignPositionByPixels,
@@ -171,6 +172,7 @@ export default function MRPStripDesignSettings({
         customGrid: baseSettings.customGrid
       })
     : baseSettings;
+  const dividerPositionLimits = getDividerPositionLimits(settings.tag.widthMm, settings.tag.heightMm);
 
   useEffect(() => {
     const cellCount = baseSettings.customGrid.rows * baseSettings.customGrid.columns;
@@ -340,12 +342,17 @@ export default function MRPStripDesignSettings({
   const handlePreviewPointerMove = (event) => {
     const drag = designDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
+    const positionLimits = drag.builtInDivider || drag.customLineId
+      ? dividerPositionLimits
+      : { x: 30, y: 30 };
     const nextPosition = moveDesignPositionByPixels(
       drag.initialX,
       drag.initialY,
       event.clientX - drag.startX,
       event.clientY - drag.startY,
-      previewScale
+      previewScale,
+      positionLimits.x,
+      positionLimits.y
     );
     if (drag.builtInDivider) {
       const side = drag.builtInDivider;
@@ -748,14 +755,29 @@ export default function MRPStripDesignSettings({
       const field = axis === 'x' ? 'xMm' : 'yMm';
       patchCustomLines((lines) => lines.map((line) => (
         line.id === selectedCustomLine.id
-          ? { ...line, [field]: nudgeDesignPosition(line[field], direction) }
+          ? {
+            ...line,
+            [field]: nudgeDesignPosition(
+              line[field],
+              direction,
+              axis === 'x' ? dividerPositionLimits.x : dividerPositionLimits.y
+            )
+          }
           : line
       )));
       return;
     }
 
     const field = axis === 'x' ? selectedBuiltInDivider.x : selectedBuiltInDivider.y;
-    update('nmMart', field, nudgeDesignPosition(settings.nmMart[field], direction));
+    update(
+      'nmMart',
+      field,
+      nudgeDesignPosition(
+        settings.nmMart[field],
+        direction,
+        axis === 'x' ? dividerPositionLimits.x : dividerPositionLimits.y
+      )
+    );
   };
   const dividerEditor = activeElementToAdd === 'dividerLine' && settings.templateId === 'nmMart'
     ? (
@@ -803,10 +825,10 @@ export default function MRPStripDesignSettings({
                 <NumberField label="Angle" value={selectedCustomLine.rotationDeg} min={-180} max={180} suffix="°" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
                   line.id === selectedCustomLine.id ? { ...line, rotationDeg: value } : line
                 )))} />
-                <NumberField label="Position X" value={selectedCustomLine.xMm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                <NumberField label="Position X" value={selectedCustomLine.xMm} min={-dividerPositionLimits.x} max={dividerPositionLimits.x} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
                   line.id === selectedCustomLine.id ? { ...line, xMm: value } : line
                 )))} />
-                <NumberField label="Position Y" value={selectedCustomLine.yMm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                <NumberField label="Position Y" value={selectedCustomLine.yMm} min={-dividerPositionLimits.y} max={dividerPositionLimits.y} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
                   line.id === selectedCustomLine.id ? { ...line, yMm: value } : line
                 )))} />
                 <div className="mrp-divider-movement-actions">
@@ -824,13 +846,13 @@ export default function MRPStripDesignSettings({
                   </div>
                   <div className="mrp-position-pad" role="group" aria-label={`Move ${selectedDividerLabel}`}>
                     <span />
-                    <button type="button" aria-label={`Move ${selectedDividerLabel} up`} title="Move up 0.1 mm" disabled={selectedDividerY <= -30} onClick={() => nudgeSelectedDivider('y', -1)}><ArrowUp size={15} /></button>
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} up`} title="Move up 0.1 mm" disabled={selectedDividerY <= -dividerPositionLimits.y} onClick={() => nudgeSelectedDivider('y', -1)}><ArrowUp size={15} /></button>
                     <span />
-                    <button type="button" aria-label={`Move ${selectedDividerLabel} left`} title="Move left 0.1 mm" disabled={selectedDividerX <= -30} onClick={() => nudgeSelectedDivider('x', -1)}><ArrowLeft size={15} /></button>
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} left`} title="Move left 0.1 mm" disabled={selectedDividerX <= -dividerPositionLimits.x} onClick={() => nudgeSelectedDivider('x', -1)}><ArrowLeft size={15} /></button>
                     <span className="mrp-position-pad-center">{DESIGN_POSITION_NUDGE_MM}</span>
-                    <button type="button" aria-label={`Move ${selectedDividerLabel} right`} title="Move right 0.1 mm" disabled={selectedDividerX >= 30} onClick={() => nudgeSelectedDivider('x', 1)}><ArrowRight size={15} /></button>
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} right`} title="Move right 0.1 mm" disabled={selectedDividerX >= dividerPositionLimits.x} onClick={() => nudgeSelectedDivider('x', 1)}><ArrowRight size={15} /></button>
                     <span />
-                    <button type="button" aria-label={`Move ${selectedDividerLabel} down`} title="Move down 0.1 mm" disabled={selectedDividerY >= 30} onClick={() => nudgeSelectedDivider('y', 1)}><ArrowDown size={15} /></button>
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} down`} title="Move down 0.1 mm" disabled={selectedDividerY >= dividerPositionLimits.y} onClick={() => nudgeSelectedDivider('y', 1)}><ArrowDown size={15} /></button>
                     <span />
                   </div>
                 </div>
@@ -850,8 +872,8 @@ export default function MRPStripDesignSettings({
                 <ColorField label="Line color" value={settings.nmMart.dividerColor} onChange={(value) => update('nmMart', 'dividerColor', value)} />
                 <NumberField label="Thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
                 <NumberField label="Angle" value={settings.nmMart[selectedBuiltInDivider.rotation]} min={-180} max={180} suffix="°" onChange={(value) => update('nmMart', selectedBuiltInDivider.rotation, value)} />
-                <NumberField label="Position X" value={settings.nmMart[selectedBuiltInDivider.x]} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', selectedBuiltInDivider.x, value)} />
-                <NumberField label="Position Y" value={settings.nmMart[selectedBuiltInDivider.y]} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', selectedBuiltInDivider.y, value)} />
+                <NumberField label="Position X" value={settings.nmMart[selectedBuiltInDivider.x]} min={-dividerPositionLimits.x} max={dividerPositionLimits.x} step={0.1} suffix="mm" onChange={(value) => update('nmMart', selectedBuiltInDivider.x, value)} />
+                <NumberField label="Position Y" value={settings.nmMart[selectedBuiltInDivider.y]} min={-dividerPositionLimits.y} max={dividerPositionLimits.y} step={0.1} suffix="mm" onChange={(value) => update('nmMart', selectedBuiltInDivider.y, value)} />
                 <div className="mrp-divider-movement-actions">
                   <div className="mrp-line-rotation-actions">
                     <button type="button" onClick={() => update('nmMart', selectedBuiltInDivider.rotation, Math.max(-180, settings.nmMart[selectedBuiltInDivider.rotation] - 15))}><RotateCcw size={14} /> Rotate left</button>
@@ -862,13 +884,13 @@ export default function MRPStripDesignSettings({
                   </div>
                   <div className="mrp-position-pad" role="group" aria-label={`Move ${selectedDividerLabel}`}>
                     <span />
-                    <button type="button" aria-label={`Move ${selectedDividerLabel} up`} title="Move up 0.1 mm" disabled={selectedDividerY <= -30} onClick={() => nudgeSelectedDivider('y', -1)}><ArrowUp size={15} /></button>
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} up`} title="Move up 0.1 mm" disabled={selectedDividerY <= -dividerPositionLimits.y} onClick={() => nudgeSelectedDivider('y', -1)}><ArrowUp size={15} /></button>
                     <span />
-                    <button type="button" aria-label={`Move ${selectedDividerLabel} left`} title="Move left 0.1 mm" disabled={selectedDividerX <= -30} onClick={() => nudgeSelectedDivider('x', -1)}><ArrowLeft size={15} /></button>
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} left`} title="Move left 0.1 mm" disabled={selectedDividerX <= -dividerPositionLimits.x} onClick={() => nudgeSelectedDivider('x', -1)}><ArrowLeft size={15} /></button>
                     <span className="mrp-position-pad-center">{DESIGN_POSITION_NUDGE_MM}</span>
-                    <button type="button" aria-label={`Move ${selectedDividerLabel} right`} title="Move right 0.1 mm" disabled={selectedDividerX >= 30} onClick={() => nudgeSelectedDivider('x', 1)}><ArrowRight size={15} /></button>
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} right`} title="Move right 0.1 mm" disabled={selectedDividerX >= dividerPositionLimits.x} onClick={() => nudgeSelectedDivider('x', 1)}><ArrowRight size={15} /></button>
                     <span />
-                    <button type="button" aria-label={`Move ${selectedDividerLabel} down`} title="Move down 0.1 mm" disabled={selectedDividerY >= 30} onClick={() => nudgeSelectedDivider('y', 1)}><ArrowDown size={15} /></button>
+                    <button type="button" aria-label={`Move ${selectedDividerLabel} down`} title="Move down 0.1 mm" disabled={selectedDividerY >= dividerPositionLimits.y} onClick={() => nudgeSelectedDivider('y', 1)}><ArrowDown size={15} /></button>
                     <span />
                   </div>
                 </div>
