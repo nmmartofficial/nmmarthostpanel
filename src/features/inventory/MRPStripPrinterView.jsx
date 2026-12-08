@@ -55,6 +55,7 @@ const normalizeStoredCollection = (storedDesign) => {
     id: legacyId,
     name: 'Saved Store Design',
     builtIn: false,
+    layoutId: DEFAULT_PRINT_LAYOUT,
     settings: legacyDesign
   });
   collection.activeDesignId = legacyId;
@@ -150,11 +151,13 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
   const isDesignDirty = isCreatingDesign
     || JSON.stringify(designDraft) !== JSON.stringify(savedDesign)
     || Boolean(activeDesign && designName.trim() !== activeDesign.name)
+    || Boolean(activeDesign && printLayout !== activeDesign.layoutId)
     || JSON.stringify(designCollection) !== JSON.stringify(savedDesignCollection);
   const resetDesignDraft = () => {
     const original = savedDesignCollection.designs.find((design) => design.id === DEFAULT_DESIGN_ID);
     setDesignCollection(savedDesignCollection);
     setActiveDesignId(DEFAULT_DESIGN_ID);
+    setPrintLayout(original?.layoutId || DEFAULT_PRINT_LAYOUT);
     setDesignName(original?.name || 'Original 12-tag design');
     setDesignDraft(original?.settings || createDefaultDesignSettings());
     setSavedDesign(original?.settings || createDefaultDesignSettings());
@@ -167,12 +170,18 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
     setDesignSaveError('');
     setDesignSaveStatus('');
   };
+  const updatePrintLayout = (nextLayout) => {
+    setPrintLayout(nextLayout);
+    setDesignSaveError('');
+    setDesignSaveStatus('');
+  };
   const selectDesign = (designId) => {
     if (isDesignDirty && !window.confirm('Discard the current unsaved design changes?')) return;
     const nextDesign = savedDesignCollection.designs.find((design) => design.id === designId);
     if (!nextDesign) return;
     setDesignCollection(savedDesignCollection);
     setActiveDesignId(nextDesign.id);
+    setPrintLayout(nextDesign.layoutId || DEFAULT_PRINT_LAYOUT);
     setDesignName(nextDesign.name);
     setDesignDraft(nextDesign.settings);
     setSavedDesign(nextDesign.settings);
@@ -183,8 +192,12 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
   const createNewDesign = (useBlank = true) => {
     if (isDesignDirty && !window.confirm('Discard the current unsaved design changes?')) return;
     const source = useBlank ? createBlankDesignSettings() : (activeDesign?.settings || createDefaultDesignSettings());
+    const sourceLayout = isDesignDirty
+      ? (savedDesignCollection.designs.find((design) => design.id === activeDesignId)?.layoutId || DEFAULT_PRINT_LAYOUT)
+      : printLayout;
     setDesignCollection(savedDesignCollection);
     setActiveDesignId('new-design-draft');
+    setPrintLayout(sourceLayout);
     setDesignName('New Design');
     setDesignDraft(source);
     setSavedDesign(createDefaultDesignSettings());
@@ -202,6 +215,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
     setHasStoredDesign(false);
     setDesignCollection(createDefaultDesignCollection());
     setSavedDesignCollection(createDefaultDesignCollection());
+    setPrintLayout(DEFAULT_PRINT_LAYOUT);
     setActiveDesignId(DEFAULT_DESIGN_ID);
     setDesignName('Original 12-tag design');
     setIsCreatingDesign(false);
@@ -225,6 +239,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
       setDesignCollection(nextCollection);
       setSavedDesignCollection(nextCollection);
       setActiveDesignId(nextDesign.id);
+      setPrintLayout(nextDesign.layoutId || DEFAULT_PRINT_LAYOUT);
       setDesignName(nextDesign.name);
       setSavedDesign(nextDesign.settings);
       setDesignDraft(nextDesign.settings);
@@ -273,6 +288,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
       setDesignCollection(confirmedCollection);
       setSavedDesignCollection(confirmedCollection);
       setActiveDesignId(confirmedActive.id);
+      setPrintLayout(confirmedActive.layoutId || DEFAULT_PRINT_LAYOUT);
       setDesignName(confirmedActive.name);
       setSavedDesign(confirmedActive.settings);
       setDesignDraft(confirmedActive.settings);
@@ -303,22 +319,26 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
     const savedActiveDesign = savedDesignCollection.designs.find((design) => design.id === activeDesignId);
     const settingsChanged = JSON.stringify(settings) !== JSON.stringify(savedDesign);
     const nameChanged = Boolean(savedActiveDesign && name !== savedActiveDesign.name);
+    const layoutChanged = Boolean(savedActiveDesign && printLayout !== savedActiveDesign.layoutId);
     const createsDesign = isCreatingDesign
-      || Boolean(savedActiveDesign?.builtIn && (settingsChanged || nameChanged));
+      || Boolean(savedActiveDesign?.builtIn && (settingsChanged || nameChanged || layoutChanged));
     if (createsDesign) {
       targetId = createDesignId();
-      designs.push({ id: targetId, name, builtIn: false, settings });
+      designs.push({ id: targetId, name, builtIn: false, layoutId: printLayout, settings });
     } else {
       const index = designs.findIndex((design) => design.id === targetId);
       if (index < 0) {
         setDesignSaveError('The selected saved design is no longer available. Select it again and retry.');
         return;
       }
-      designs[index] = { ...designs[index], name, settings };
+      designs[index] = { ...designs[index], name, layoutId: printLayout, settings };
     }
     await persistDesignCollection({
       ...designCollection,
       activeDesignId: targetId,
+      defaultDesignId: createsDesign && designCollection.defaultDesignId === activeDesignId
+        ? targetId
+        : designCollection.defaultDesignId,
       designs
     });
   };
@@ -387,6 +407,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
       defaultDesignId: DEFAULT_DESIGN_ID
     });
     setActiveDesignId(DEFAULT_DESIGN_ID);
+    setPrintLayout(original.layoutId || DEFAULT_PRINT_LAYOUT);
     setDesignName(original.name);
     setSavedDesign(original.settings);
     setDesignDraft(original.settings);
@@ -713,11 +734,11 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
                 </select>
               </label>
               <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600">
-                Layout
+                Layout (saved with design)
                 <select
                   aria-label="Select A4 price tag layout"
                   value={printLayout}
-                  onChange={(event) => setPrintLayout(event.target.value)}
+                  onChange={(event) => updatePrintLayout(event.target.value)}
                   className="max-w-[220px] rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800"
                 >
                   {layoutOptions.map((layout) => (
@@ -1004,7 +1025,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
             </div>
             <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
               Layout
-              <select value={printLayout} onChange={(event) => setPrintLayout(event.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-2">
+              <select value={printLayout} onChange={(event) => updatePrintLayout(event.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-2">
                 {layoutOptions.map((layout) => (
                   <option key={layout.id} value={layout.id}>{layout.label}</option>
                 ))}
@@ -1222,7 +1243,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
           saveStatus={designSaveStatus}
           canPreview={canPreview}
           printLayout={printLayout}
-          onPrintLayoutChange={setPrintLayout}
+          onPrintLayoutChange={updatePrintLayout}
           onRetry={() => void loadStoreDesign()}
           onSave={() => void saveStoreDesign()}
           onSelectDesign={selectDesign}

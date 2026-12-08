@@ -244,8 +244,8 @@ export const createDefaultDesignCollection = () => ({
   activeDesignId: DEFAULT_DESIGN_ID,
   defaultDesignId: DEFAULT_DESIGN_ID,
   designs: [
-    { id: DEFAULT_DESIGN_ID, name: 'Original 12-tag design', builtIn: true, settings: createDefaultDesignSettings() },
-    { id: NM_MART_DESIGN_ID, name: 'NM MART PRICE', builtIn: true, settings: createNmMartDesignSettings() }
+    { id: DEFAULT_DESIGN_ID, name: 'Original 12-tag design', builtIn: true, layoutId: DEFAULT_PRINT_LAYOUT, settings: createDefaultDesignSettings() },
+    { id: NM_MART_DESIGN_ID, name: 'NM MART PRICE', builtIn: true, layoutId: DEFAULT_PRINT_LAYOUT, settings: createNmMartDesignSettings() }
   ]
 });
 
@@ -542,10 +542,15 @@ export const normalizeDesignCollection = (value) => {
     if ([DEFAULT_DESIGN_ID, NM_MART_DESIGN_ID].includes(design.id)) return;
     const name = String(design.name || '').trim();
     if (!name || name.length > 60) throw new TypeError('Saved design names must be 1 to 60 characters.');
+    const layoutId = design.layoutId ?? DEFAULT_PRINT_LAYOUT;
+    if (typeof layoutId !== 'string' || !Object.prototype.hasOwnProperty.call(PRINT_LAYOUTS, layoutId)) {
+      throw new TypeError('Saved designs must use a supported print layout.');
+    }
     designsById.set(design.id, {
       id: design.id,
       name,
       builtIn: false,
+      layoutId,
       settings: normalizeDesignSettings(design.settings)
     });
   });

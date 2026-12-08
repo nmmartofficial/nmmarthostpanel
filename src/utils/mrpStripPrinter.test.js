@@ -233,13 +233,25 @@ test('saved design collections retain the original design and normalize custom d
     defaultDesignId: DEFAULT_DESIGN_ID,
     designs: [
       ...original.designs,
-      { id: 'custom-a', name: 'Yellow custom', settings: customSettings }
+      { id: 'custom-a', name: 'Yellow custom', layoutId: 'compact30', settings: customSettings },
+      { id: 'legacy-custom', name: 'Legacy custom', settings: createDefaultDesignSettings() }
     ]
   });
 
   assert.equal(normalized.designs.find((design) => design.id === DEFAULT_DESIGN_ID).settings.templateId, 'classic');
   assert.equal(normalized.designs.find((design) => design.id === 'custom-a').settings.nmMart.backgroundColor, '#FFFFFF');
-  assert.equal(normalizeDesignCollection(normalized).designs.length, 3);
+  assert.equal(normalized.designs.find((design) => design.id === 'custom-a').layoutId, 'compact30');
+  assert.equal(normalized.designs.find((design) => design.id === 'legacy-custom').layoutId, 'legacy12');
+  assert.equal(normalizeDesignCollection(normalized).designs.length, 4);
+  assert.throws(() => normalizeDesignCollection({
+    ...original,
+    designs: [...original.designs, {
+      id: 'invalid-layout',
+      name: 'Invalid layout',
+      layoutId: 'unknown-layout',
+      settings: createDefaultDesignSettings()
+    }]
+  }), /supported print layout/);
 });
 
 test('custom page and individual cell designs survive normalization independently', () => {
