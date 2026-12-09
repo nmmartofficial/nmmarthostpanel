@@ -3245,16 +3245,6 @@ input[type="number"] {
     margin: 5mm;
   }
 
-  @page mrpLandscape {
-    size: A4 landscape;
-    margin: 5mm;
-  }
-
-  @page mrpPortrait {
-    size: A4 portrait;
-    margin: 5mm;
-  }
-
   html,
   body,
   #root {
@@ -3306,12 +3296,7 @@ input[type="number"] {
     page-break-after: always;
   }
 
-  .mrp-print-page--landscape {
-    page: mrpLandscape;
-  }
-
   .mrp-print-page--portrait {
-    page: mrpPortrait;
     width: 200mm !important;
     height: 287mm !important;
     min-height: 287mm !important;
@@ -3319,7 +3304,6 @@ input[type="number"] {
   }
 
   .mrp-print-page--custom {
-    page: mrpCustom;
     width: var(--mrp-printable-width) !important;
     height: var(--mrp-printable-height) !important;
     min-height: var(--mrp-printable-height) !important;

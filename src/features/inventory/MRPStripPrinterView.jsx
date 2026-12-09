@@ -36,6 +36,7 @@ import {
   getPrintLayoutInfo,
   getTotalTagCount,
   normalizeDesignCollection,
+  PRINT_PAGE_MARGIN_MM,
   PRINT_LAYOUTS,
   normalizeDesignSettings,
   normalizePrintProduct,
@@ -611,6 +612,9 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
 
   const totalTags = getTotalTagCount(queue);
   const layoutInfo = getPrintLayoutInfo(printLayout, designDraft.customGrid);
+  const printPageSize = printLayout === 'custom' && designDraft.customGrid.pageSize === 'custom'
+    ? `${layoutInfo.pageWidthMm}mm ${layoutInfo.pageHeightMm}mm`
+    : `A4 ${layoutInfo.orientation}`;
   const totalPages = getPrintPageCount(queue, printLayout, designDraft.customGrid);
   const designPreviewProduct = queue.find(
     (item) => String(item.productId) === String(designPreviewProductId)
@@ -1092,11 +1096,9 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
             Previewing {totalPages} {printLayout === 'custom' ? 'custom page' : 'A4 page'}{totalPages === 1 ? '' : 's'} with {totalTags} tag{totalTags === 1 ? '' : 's'}. Choose “Save as PDF” in the browser print dialog to download.
           </p>
           {productRefreshError && <p className="no-print mx-auto mb-3 max-w-[297mm] text-xs font-bold text-red-700" role="alert">{productRefreshError}</p>}
-          {printLayout === 'custom' && (
-            <style>
-              {`@media print { @page mrpCustom { size: ${layoutInfo.pageWidthMm}mm ${layoutInfo.pageHeightMm}mm; margin: 5mm; } }`}
-            </style>
-          )}
+          <style>
+            {`@media print { @page { size: ${printPageSize}; margin: ${PRINT_PAGE_MARGIN_MM}mm; } }`}
+          </style>
           <div
             className={`mrp-print-root mrp-print-root--${printLayout} ${printColorMode === 'bw' ? 'mrp-mode-bw' : 'mrp-mode-color'}`}
             style={printLayout === 'custom' ? {
