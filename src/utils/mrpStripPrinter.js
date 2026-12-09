@@ -343,7 +343,7 @@ const normalizeDesignSettingsBase = (value) => {
           id: typeof line.id === 'string' && line.id.trim() ? line.id : `line-${index + 1}`,
           color: validateColor(line.color ?? '#111111', 'Divider line color'),
           widthMm: validateNumber(line.widthMm ?? 0.45, 'Divider line thickness', 0.1, 2),
-          lengthMm: validateNumber(line.lengthMm ?? 30, 'Divider line length', 5, 100),
+          lengthMm: validateNumber(line.lengthMm ?? 30, 'Divider line length', 5, 200),
           xMm: validateNumber(line.xMm ?? 0, 'Divider line X position', -maximumDividerPositionLimits.x, maximumDividerPositionLimits.x),
           yMm: validateNumber(line.yMm ?? 0, 'Divider line Y position', -maximumDividerPositionLimits.y, maximumDividerPositionLimits.y),
           rotationDeg: validateNumber(line.rotationDeg ?? 0, 'Divider line rotation', -180, 180)

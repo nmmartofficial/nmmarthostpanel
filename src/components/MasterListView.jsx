@@ -757,7 +757,11 @@ if (requiredField) {
       for (const field of fields) {
         if (field.type === 'image') {
           if (finalData[`${field.name}_file`]) {
-            const { url, error: uploadError } = await uploadImage(finalData[`${field.name}_file`], bucket || 'images');
+            const { url, error: uploadError } = await uploadImage(
+              finalData[`${field.name}_file`],
+              bucket || 'images',
+              !isBannerMaster
+            );
             if (uploadError) throw new Error(`Image Upload Failed: ${uploadError}`);
             if (url) {
               finalData[field.name] = url;

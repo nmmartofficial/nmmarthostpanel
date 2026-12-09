@@ -392,7 +392,7 @@ export default function MRPStripDesignSettings({
         const deltaX = event.clientX - drag.startX;
         const deltaY = event.clientY - drag.startY;
         const projectedDelta = (deltaX * Math.cos(angle) + deltaY * Math.sin(angle)) * millimetersPerPixel;
-        const nextLength = Math.max(5, Math.min(100, Number((drag.initialLength + projectedDelta).toFixed(1))));
+        const nextLength = Math.max(5, Math.min(200, Number((drag.initialLength + projectedDelta).toFixed(1))));
         patchCustomLines((lines) => lines.map((line) => (
           line.id === drag.customLineId ? { ...line, lengthMm: nextLength } : line
         )));
@@ -835,7 +835,7 @@ export default function MRPStripDesignSettings({
                 <ColorField label="Line color" value={selectedCustomLine.color} onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
                   line.id === selectedCustomLine.id ? { ...line, color: value } : line
                 )))} />
-                <NumberField label="Length" value={selectedCustomLine.lengthMm} min={5} max={100} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                <NumberField label="Length" value={selectedCustomLine.lengthMm} min={5} max={200} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
                   line.id === selectedCustomLine.id ? { ...line, lengthMm: value } : line
                 )))} />
                 <NumberField label="Thickness" value={selectedCustomLine.widthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
@@ -1467,7 +1467,7 @@ export default function MRPStripDesignSettings({
                           line.id === selectedCustomLine.id ? { ...line, color: value } : line
                         )))}
                       />
-                      <NumberField label="Length" value={selectedCustomLine.lengthMm} min={5} max={100} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                      <NumberField label="Length" value={selectedCustomLine.lengthMm} min={5} max={200} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
                         line.id === selectedCustomLine.id ? { ...line, lengthMm: value } : line
                       )))} />
                       <NumberField label="Thickness" value={selectedCustomLine.widthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (

@@ -310,7 +310,7 @@ test('custom divider lines survive normalization with independent angle and size
      id: 'divider-a',
      color: '#123456',
      widthMm: 1,
-     lengthMm: 45,
+     lengthMm: 200,
      xMm: 3,
      yMm: -2,
      rotationDeg: 35
@@ -320,11 +320,15 @@ test('custom divider lines survive normalization with independent angle and size
    id: 'divider-a',
    color: '#123456',
    widthMm: 1,
-   lengthMm: 45,
+   lengthMm: 200,
    xMm: 3,
    yMm: -2,
    rotationDeg: 35
  }]);
+ assert.throws(() => normalizeDesignSettings({
+   ...createDefaultDesignSettings(),
+   customLines: [{ ...normalized.customLines[0], lengthMm: 200.1 }]
+ }), /Divider line length must be between 5 and 200\./);
 });
 
 test('custom page and individual cell designs survive normalization independently', () => {

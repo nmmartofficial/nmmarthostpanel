@@ -2155,6 +2155,138 @@ input[type="number"] {
     width: 100%;
     min-height: 2.75rem;
   }
+
+  .mrp-strip-printer:not(.mrp-strip-printer--preview) {
+    overflow-x: hidden;
+    overflow-y: auto;
+    gap: .5rem;
+    padding-bottom: .45rem;
+  }
+
+  .mrp-strip-printer:not(.mrp-strip-printer--preview) .mrp-screen-header {
+    gap: .55rem;
+    padding: .55rem;
+  }
+
+  .mrp-screen-header > div:first-child {
+    align-items: center;
+    gap: .6rem;
+  }
+
+  .mrp-screen-header > div:first-child > div:first-child {
+    padding: .45rem;
+  }
+
+  .mrp-screen-header > div:first-child > div:first-child svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .mrp-screen-header h1 {
+    font-size: .95rem;
+  }
+
+  .mrp-screen-header > div:first-child p,
+  .mrp-barcode-form > p {
+    display: none;
+  }
+
+  .mrp-screen-header > div:last-child {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .4rem;
+  }
+
+  .mrp-screen-header > div:last-child > label {
+    display: flex;
+    min-width: 0;
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: .25rem;
+    padding: .4rem .5rem;
+    font-size: .62rem;
+  }
+
+  .mrp-screen-header > div:last-child > label select {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    padding: .4rem;
+    font-size: .72rem;
+  }
+
+  .mrp-screen-header > div:last-child > p {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+
+  .mrp-screen-header > div:last-child > button {
+    min-width: 0;
+    min-height: 2.45rem;
+    justify-content: center;
+    padding: .4rem .5rem;
+    font-size: .65rem;
+  }
+
+  .mrp-search-panel {
+    gap: .5rem;
+    padding: .55rem;
+  }
+
+  .mrp-barcode-input-row {
+    gap: .3rem;
+  }
+
+  .mrp-barcode-form button[type="submit"] {
+    gap: .25rem;
+    padding: .45rem .6rem;
+    font-size: .72rem;
+  }
+
+  .mrp-queue-panel {
+    flex: 1 0 250px;
+    min-height: 250px;
+    padding: .5rem;
+  }
+
+  .mrp-strip-printer:not(.mrp-strip-printer--preview) .mrp-queue-heading {
+    gap: .35rem;
+    margin-bottom: .25rem;
+  }
+
+  .mrp-strip-printer:not(.mrp-strip-printer--preview) .mrp-queue-heading > div:last-child {
+    width: 100%;
+    gap: .55rem;
+  }
+
+  .mrp-queue-heading > div:last-child > button {
+    padding: .35rem .45rem;
+  }
+
+  .mrp-queue-empty {
+    padding: .25rem;
+  }
+
+  .mrp-queue-footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .45rem;
+  }
+
+  .mrp-queue-footer > div {
+    font-size: .6rem;
+    line-height: .8rem;
+  }
+
+  .mrp-queue-footer > button {
+    width: auto;
+    min-height: 2.45rem;
+    padding: .4rem .6rem;
+    white-space: nowrap;
+  }
 }
 
 @media (max-width: 900px) {
@@ -2227,12 +2359,74 @@ input[type="number"] {
     padding-top: .55rem;
     padding-bottom: .55rem;
   }
-  .mrp-design-preview {
-    padding: .65rem;
+
+  .mrp-design-header,
+  .mrp-design-toolbar,
+  .mrp-design-actions {
+    gap: .5rem;
+    padding-top: .5rem;
+    padding-bottom: .5rem;
   }
+
+  .mrp-design-header h2 {
+    font-size: .95rem;
+  }
+
+  .mrp-design-header p {
+    display: none;
+  }
+
+  .mrp-design-toolbar {
+    gap: .45rem;
+  }
+
+  .mrp-design-toolbar > label {
+    min-width: 0;
+    flex: 1 1 calc(50% - .25rem);
+  }
+
+  .mrp-design-live-preview--page {
+    height: min(22vh, 180px);
+  }
+
+  .mrp-design-preview {
+    padding: .5rem;
+  }
+
   .mrp-design-preview-header {
     flex-wrap: wrap;
+    gap: .4rem;
+    margin-bottom: .4rem;
   }
+
+  .mrp-design-preview-header h3 {
+    font-size: .72rem;
+  }
+
+  .mrp-design-live-preview {
+    margin-top: .45rem;
+  }
+
+  .mrp-design-controls fieldset {
+    gap: .45rem;
+  }
+
+  .mrp-design-section {
+    padding: .55rem;
+  }
+
+  .mrp-design-actions {
+    padding-left: .65rem;
+    padding-right: .65rem;
+  }
+
+  .mrp-design-actions > button,
+  .mrp-design-actions > div > button {
+    min-height: 2.35rem;
+    padding: .35rem .5rem;
+    font-size: .62rem;
+  }
+
   .mrp-design-dialog input:not([type="color"]):not([type="checkbox"]),
   .mrp-design-dialog select,
   .mrp-barcode-form input,
@@ -2244,8 +2438,9 @@ input[type="number"] {
   }
   .mrp-design-dialog button,
   .mrp-preview-controls button {
-    min-height: 2.75rem;
+    min-height: 2.5rem;
   }
+
   .mrp-position-pad button {
     min-width: 2.75rem;
     min-height: 2.75rem;
