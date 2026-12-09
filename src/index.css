@@ -3245,6 +3245,11 @@ input[type="number"] {
     margin: 5mm;
   }
 
+  @page mrpLandscape {
+    size: A4 landscape;
+    margin: 5mm;
+  }
+
   @page mrpPortrait {
     size: A4 portrait;
     margin: 5mm;
@@ -3299,6 +3304,10 @@ input[type="number"] {
     box-shadow: none !important;
     break-after: page;
     page-break-after: always;
+  }
+
+  .mrp-print-page--landscape {
+    page: mrpLandscape;
   }
 
   .mrp-print-page--portrait {
