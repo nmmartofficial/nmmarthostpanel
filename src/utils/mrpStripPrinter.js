@@ -672,6 +672,25 @@ export const normalizeDesignSettings = (value) => {
   };
 };
 
+export const updateDesignAndCellDesigns = (value, updateDesign) => {
+  const settings = normalizeDesignSettings(value);
+  const updatedBase = normalizeDesignSettings(updateDesign(settings));
+  const cellDesigns = Object.fromEntries(
+    Object.entries(settings.customGrid.cellDesigns).map(([cellId, cellDesign]) => {
+      const currentCell = normalizeDesignSettings({
+        ...settings,
+        ...cellDesign,
+        customGrid: settings.customGrid
+      });
+      return [cellId, normalizeDesignSettings(updateDesign(currentCell))];
+    })
+  );
+  return normalizeDesignSettings({
+    ...updatedBase,
+    customGrid: { ...updatedBase.customGrid, cellDesigns }
+  });
+};
+
 export const normalizeDesignCollection = (value) => {
   const builtIns = createDefaultDesignCollection();
   if (!isPlainObject(value) || value.schemaVersion !== DESIGN_COLLECTION_VERSION || !Array.isArray(value.designs)) {

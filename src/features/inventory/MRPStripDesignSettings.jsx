@@ -22,6 +22,7 @@ import {
   moveDesignPositionByPixels,
   MAX_PRINT_ELEMENT_SIZE,
   normalizeDesignSettings,
+  updateDesignAndCellDesigns,
   nudgeDesignPosition,
   PRINT_PAGE_MARGIN_MM,
   PRINT_LAYOUTS
@@ -123,9 +124,9 @@ function SelectField({ label, value, options, onChange }) {
   );
 }
 
-function DesignSection({ title, children }) {
+function DesignSection({ title, children, className = '' }) {
   return (
-    <section className="mrp-design-section">
+    <section className={`mrp-design-section${className ? ` ${className}` : ''}`}>
       <h3>{title}</h3>
       <div className="mrp-design-fields">{children}</div>
     </section>
@@ -207,14 +208,20 @@ export default function MRPStripDesignSettings({
       templateId
     });
     setSettings((previous) => {
-      if (selectedCells.length === 0 || section === 'customGrid' || section === 'templateId') {
-        if (section === 'templateId') {
-          return changeTemplate(previous, changes.templateId);
-        }
+      if (section === 'templateId') {
+        return changeTemplate(previous, changes.templateId);
+      }
+      if (section === 'customGrid') {
         return normalizeDesignSettings({
           ...previous,
-          [section]: { ...previous[section], ...changes }
+          customGrid: { ...previous.customGrid, ...changes }
         });
+      }
+      if (selectedCells.length === 0) {
+        return updateDesignAndCellDesigns(previous, (currentSettings) => normalizeDesignSettings({
+          ...currentSettings,
+          [section]: { ...currentSettings[section], ...changes }
+        }));
       }
 
       const cellDesigns = { ...previous.customGrid.cellDesigns };
@@ -222,12 +229,10 @@ export default function MRPStripDesignSettings({
         const currentCell = cellDesigns[cellIndex]
           ? { ...previous, ...cellDesigns[cellIndex], customGrid: previous.customGrid }
           : previous;
-        cellDesigns[cellIndex] = section === 'templateId'
-          ? changeTemplate(currentCell, changes.templateId)
-          : normalizeDesignSettings({
-              ...currentCell,
-              [section]: { ...currentCell[section], ...changes }
-            });
+        cellDesigns[cellIndex] = normalizeDesignSettings({
+          ...currentCell,
+          [section]: { ...currentCell[section], ...changes }
+        });
       });
       return normalizeDesignSettings({
         ...previous,
@@ -238,49 +243,46 @@ export default function MRPStripDesignSettings({
 
   const patchCustomLines = (updater) => {
     setSettings((previous) => {
-      const nextLines = typeof updater === 'function'
-        ? updater(Array.isArray(previous.customLines) ? previous.customLines : [])
-        : updater;
+      const applyLines = (currentSettings) => {
+        const currentLines = Array.isArray(currentSettings.customLines) ? currentSettings.customLines : [];
+        const nextLines = typeof updater === 'function' ? updater(currentLines) : updater;
+        return normalizeDesignSettings({ ...currentSettings, customLines: nextLines });
+      };
       if (selectedCells.length === 0) {
-        return normalizeDesignSettings({ ...previous, customLines: nextLines });
+        return updateDesignAndCellDesigns(previous, applyLines);
       }
       const cellDesigns = { ...previous.customGrid.cellDesigns };
       selectedCells.forEach((cellIndex) => {
         const currentCell = cellDesigns[cellIndex]
           ? { ...previous, ...cellDesigns[cellIndex], customGrid: previous.customGrid }
           : previous;
-        cellDesigns[cellIndex] = normalizeDesignSettings({
-          ...currentCell,
-          customLines: nextLines
-        });
+        cellDesigns[cellIndex] = applyLines(currentCell);
       });
       return normalizeDesignSettings({
-        ...previous,
-        customLines: nextLines,
+        ...applyLines(previous),
         customGrid: { ...previous.customGrid, cellDesigns }
       });
     });
   };
   const patchCustomTexts = (updater) => {
     setSettings((previous) => {
-      const currentTexts = Array.isArray(previous.customTexts) ? previous.customTexts : [];
-      const nextTexts = typeof updater === 'function' ? updater(currentTexts) : updater;
+      const applyTexts = (currentSettings) => {
+        const currentTexts = Array.isArray(currentSettings.customTexts) ? currentSettings.customTexts : [];
+        const nextTexts = typeof updater === 'function' ? updater(currentTexts) : updater;
+        return normalizeDesignSettings({ ...currentSettings, customTexts: nextTexts });
+      };
       if (selectedCells.length === 0) {
-        return normalizeDesignSettings({ ...previous, customTexts: nextTexts });
+        return updateDesignAndCellDesigns(previous, applyTexts);
       }
       const cellDesigns = { ...previous.customGrid.cellDesigns };
       selectedCells.forEach((cellIndex) => {
         const currentCell = cellDesigns[cellIndex]
           ? { ...previous, ...cellDesigns[cellIndex], customGrid: previous.customGrid }
           : previous;
-        cellDesigns[cellIndex] = normalizeDesignSettings({
-          ...currentCell,
-          customTexts: nextTexts
-        });
+        cellDesigns[cellIndex] = applyTexts(currentCell);
       });
       return normalizeDesignSettings({
-        ...previous,
-        customTexts: nextTexts,
+        ...applyTexts(previous),
         customGrid: { ...previous.customGrid, cellDesigns }
       });
     });
@@ -964,7 +966,7 @@ export default function MRPStripDesignSettings({
   };
   const dividerEditor = activeElementToAdd === 'dividerLine'
     ? (
-      <section className="mrp-design-section mrp-divider-settings-right" aria-label="Divider line editing">
+      <section className="mrp-design-section mrp-divider-settings-right mrp-element-settings-section" aria-label="Divider line editing">
         <h3>Divider line settings</h3>
         <div className="mrp-divider-editor-layout">
           <div className="mrp-divider-editor-select">
@@ -1094,7 +1096,7 @@ export default function MRPStripDesignSettings({
     : null;
 
   const customTextEditor = (
-    <section className="mrp-design-section" aria-label="Custom text editing">
+    <section className="mrp-design-section mrp-element-settings-section" aria-label="Custom text editing">
       <h3>Custom text elements</h3>
       {settings.customTexts.length > 0 ? (
         <>
@@ -1427,7 +1429,10 @@ export default function MRPStripDesignSettings({
                 : activeElementToAdd === 'customText'
                   ? customTextEditor
                   : activeElementToAdd ? (
-              <DesignSection title={`${availableElementLabels[activeElementToAdd]} settings`}>
+              <DesignSection
+                title={`${availableElementLabels[activeElementToAdd]} settings`}
+                className="mrp-element-settings-section"
+              >
                 <div className="mrp-position-controls">
                   <span className="mrp-position-nudge-label">
                     Move {selectedPosition.label} · {DESIGN_POSITION_NUDGE_MM} mm

@@ -11,6 +11,7 @@ import {
   getDividerPositionLimits,
   normalizeDesignSettings,
   normalizeDesignCollection,
+  updateDesignAndCellDesigns,
   moveDesignPositionByPixels,
   nudgeDesignPosition,
   fitSalePriceFontPt,
@@ -155,6 +156,37 @@ test('design elements accept sizes and positions above the former editor caps', 
   assert.equal(normalized.customLines[0].lengthMm, 300);
   assert.equal(normalized.customTexts[0].fontSize, 120);
   assert.equal(normalized.customTexts[0].xMm, 40);
+});
+
+test('global design edits update overridden custom-grid cells while preserving unrelated cell styles', () => {
+  const design = createNmMartDesignSettings();
+  const firstCell = normalizeDesignSettings({
+    ...design,
+    nmMart: { ...design.nmMart, brandFontSize: 9, brandColor: '#123456' }
+  });
+  const secondCell = normalizeDesignSettings({
+    ...design,
+    nmMart: { ...design.nmMart, brandFontSize: 12, brandColor: '#654321' }
+  });
+  const withCells = normalizeDesignSettings({
+    ...design,
+    customGrid: {
+      ...design.customGrid,
+      rows: 1,
+      columns: 2,
+      cellDesigns: { 0: firstCell, 1: secondCell }
+    }
+  });
+  const updated = updateDesignAndCellDesigns(withCells, (current) => normalizeDesignSettings({
+    ...current,
+    nmMart: { ...current.nmMart, brandFontSize: 100 }
+  }));
+
+  assert.equal(updated.nmMart.brandFontSize, 100);
+  assert.equal(updated.customGrid.cellDesigns[0].nmMart.brandFontSize, 100);
+  assert.equal(updated.customGrid.cellDesigns[1].nmMart.brandFontSize, 100);
+  assert.equal(updated.customGrid.cellDesigns[0].nmMart.brandColor, '#123456');
+  assert.equal(updated.customGrid.cellDesigns[1].nmMart.brandColor, '#654321');
 });
 
 test('A4 layout cells keep exact printable dimensions and cap custom sizes to the selected cell', () => {

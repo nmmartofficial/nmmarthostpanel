@@ -1151,6 +1151,20 @@ input[type="number"] {
   grid-column: 1 / -1;
 }
 
+.mrp-design-controls fieldset > .mrp-element-settings-section {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 981px) {
+  .mrp-design-controls fieldset > .mrp-element-settings-section {
+    padding-bottom: .6rem;
+  }
+
+  .mrp-design-controls fieldset > .mrp-element-settings-section .mrp-design-fields {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
+}
+
 .mrp-design-manager-controls {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2263,6 +2277,10 @@ input[type="number"] {
   .mrp-screen-header > div:first-child {
     align-items: center;
     gap: .6rem;
+  }
+
+  .mrp-strip-printer:not(.mrp-strip-printer--preview) .mrp-screen-header > div:first-child {
+    display: none;
   }
 
   .mrp-screen-header > div:first-child > div:first-child {
