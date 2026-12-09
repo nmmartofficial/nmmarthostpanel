@@ -177,7 +177,7 @@ input[type="number"] {
   }
 
   /* Hide everything else */
-  header, nav, .sidebar, button:not(.print-only), .no-print {
+  header:not(.nm-tag-header), nav, .sidebar, button:not(.print-only), .no-print {
     display: none !important;
   }
 }
