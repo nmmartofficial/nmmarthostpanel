@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { fitSalePriceFontPt, formatPrintPrice, getPrintTagDimensions } from '../../utils/mrpStripPrinter';
+import {
+  calculateDiscountPercent,
+  fitSalePriceFontPt,
+  formatPrintPrice,
+  getPrintTagDimensions
+} from '../../utils/mrpStripPrinter';
 
 const alignmentToFlex = {
   left: 'flex-start',
@@ -8,6 +13,65 @@ const alignmentToFlex = {
   right: 'flex-end'
 };
 const fontFamilyStack = (family) => `"${family}", Arial, sans-serif`;
+const estimateWrappedLineCount = (context, text, maxWidthPx) => {
+  let lineCount = 1;
+  let currentLine = '';
+
+  String(text).trim().split(/\s+/).filter(Boolean).forEach((word) => {
+    const candidate = currentLine ? `${currentLine} ${word}` : word;
+    if (context.measureText(candidate).width <= maxWidthPx) {
+      currentLine = candidate;
+      return;
+    }
+
+    if (currentLine) {
+      lineCount += 1;
+      currentLine = '';
+    }
+    Array.from(word).forEach((character) => {
+      if (currentLine && context.measureText(`${currentLine}${character}`).width > maxWidthPx) {
+        lineCount += 1;
+        currentLine = character;
+      } else {
+        currentLine += character;
+      }
+    });
+  });
+
+  return lineCount;
+};
+const getNmMartProductLineLayout = (product, design, tagDimensions) => {
+  const packSize = String(product.packSize || '').trim();
+  const hasName = design.visibility.productName && Boolean(product.name);
+  const hasPackSize = design.visibility.packSize && Boolean(packSize);
+  if (!hasName) return { wraps: false, heightMm: hasPackSize ? 3.2 : 0 };
+
+  const context = document.createElement('canvas').getContext('2d');
+  if (!context) throw new Error('The browser could not measure the product name for printing.');
+
+  const availableWidthMm = tagDimensions.widthMm
+    - 2 * (design.tag.borderWidthMm + design.tag.paddingMm)
+    - (design.visibility.barcode ? 10 : 0);
+  const availableWidthPx = Math.max(0, availableWidthMm) * 96 / 25.4;
+  context.font = `${design.productName.fontWeight} ${design.productName.fontSize}pt "${design.productName.fontFamily}", Arial, sans-serif`;
+  const nameWidthPx = context.measureText(String(product.name)).width;
+  let packWidthPx = 0;
+  if (hasPackSize) {
+    context.font = `${design.nmMart.packFontWeight} ${design.nmMart.packFontSize}pt "${design.nmMart.packFontFamily}", Arial, sans-serif`;
+    packWidthPx = context.measureText(packSize).width;
+  }
+  const wraps = nameWidthPx + (hasPackSize ? packWidthPx + (1.5 * 96 / 25.4) : 0) > availableWidthPx;
+  if (!wraps) return { wraps: false, heightMm: 3.2 };
+
+  context.font = `${design.productName.fontWeight} ${design.productName.fontSize}pt "${design.productName.fontFamily}", Arial, sans-serif`;
+  const nameLineCount = estimateWrappedLineCount(context, String(product.name), availableWidthPx);
+  const nameLineHeightMm = design.productName.fontSize * 25.4 / 72 * design.productName.lineHeight;
+  const packLineHeightMm = hasPackSize ? design.nmMart.packFontSize * 25.4 / 72 : 0;
+  return {
+    wraps: true,
+    heightMm: (nameLineCount * nameLineHeightMm) + packLineHeightMm + (hasPackSize ? 0.3 : 0)
+  };
+};
 const dragAttributes = (section, xField = 'xMm', yField = 'yMm') => ({
   'data-design-drag': 'true',
   'data-design-section': section,
@@ -15,7 +79,7 @@ const dragAttributes = (section, xField = 'xMm', yField = 'yMm') => ({
   'data-design-y-field': yField
 });
 
-const getSalePriceFontPt = (formattedPrice, design, layoutId) => {
+const getSalePriceFontPt = (formattedPrice, design, layoutId, productLineHeightMm) => {
   const context = document.createElement('canvas').getContext('2d');
   if (!context) throw new Error('The browser could not measure the sale price for printing.');
   const price = design.salePrice;
@@ -30,7 +94,6 @@ const getSalePriceFontPt = (formattedPrice, design, layoutId) => {
   const widthFit = fitSalePriceFontPt(measuredWidthPx, availableWidthPx, price.fontSize);
   if (design.templateId !== 'nmMart') return widthFit;
   const { heightMm } = getPrintTagDimensions(layoutId, tag, design.customGrid);
-  const productLineHeightMm = design.visibility.productName || design.visibility.packSize ? 3.2 : 0;
   const availableHeightMm = heightMm
     - (2 * (tag.borderWidthMm + tag.paddingMm))
     - 8
@@ -46,7 +109,8 @@ export default function MRPStripPrintTag({
   design,
   layoutId = 'legacy12',
   positionXmm = 0,
-  positionYmm = 0
+  positionYmm = 0,
+  showDiscountPlaceholder = false
 }) {
   const [qrResult, setQrResult] = useState({ barcode: '', source: '', error: '' });
   const tagDimensions = getPrintTagDimensions(layoutId, design.tag, design.customGrid);
@@ -102,6 +166,17 @@ export default function MRPStripPrintTag({
     '--sale-price-rotation': `${design.salePrice.rotationDeg}deg`,
     '--sale-price-scale-x': design.salePrice.flipX ? -1 : 1,
     '--sale-price-scale-y': design.salePrice.flipY ? -1 : 1,
+    '--discount-color': design.discount.color,
+    '--discount-font-size': `${design.discount.fontSize}pt`,
+    '--discount-font-family': fontFamilyStack(design.discount.fontFamily),
+    '--discount-font-weight': design.discount.fontWeight,
+    '--discount-align': design.discount.align,
+    '--discount-x': `${design.discount.xMm}mm`,
+    '--discount-y': `${design.discount.yMm}mm`,
+    '--discount-rotation': `${design.discount.rotationDeg}deg`,
+    '--discount-scale-x': design.discount.flipX ? -1 : 1,
+    '--discount-scale-y': design.discount.flipY ? -1 : 1,
+    '--layer-discount': design.layers.discount,
     '--mrp-name-font-size': `${design.productName.fontSize}pt`,
     '--mrp-name-font-family': fontFamilyStack(design.productName.fontFamily),
     '--mrp-name-font-weight': design.productName.fontWeight,
@@ -223,12 +298,45 @@ export default function MRPStripPrintTag({
   if (!product) return <article className="mrp-tag mrp-tag--blank" style={style} aria-label="Blank tag position" />;
 
   const salePriceText = `₹${formatPrintPrice(product.salePrice)}`;
-  const salePriceFontPt = getSalePriceFontPt(salePriceText, design, layoutId);
+  const discountPercent = calculateDiscountPercent(product.mrp, product.salePrice);
+  const discountText = discountPercent === null ? '' : `${discountPercent}% OFF`;
+  const saving = Number(product.mrp) - Number(product.salePrice);
+  const savingText = Number.isFinite(saving) ? `₹${formatPrintPrice(saving)}` : '';
+  const customTextElements = (design.customTexts || [])
+    .filter((item) => item.visible)
+    .map((item) => (
+      <span
+        key={item.id}
+        className="mrp-custom-text"
+        data-design-drag="true"
+        data-custom-text-id={item.id}
+        aria-label={`Custom text: ${item.text || 'empty'}`}
+        style={{
+          '--custom-text-x': `${item.xMm}mm`,
+          '--custom-text-y': `${item.yMm}mm`,
+          '--custom-text-rotation': `${item.rotationDeg}deg`,
+          '--custom-text-scale-x': item.flipX ? -1 : 1,
+          '--custom-text-scale-y': item.flipY ? -1 : 1,
+          '--custom-text-color': item.color,
+          '--custom-text-font-size': `${item.fontSize}pt`,
+          '--custom-text-font-family': fontFamilyStack(item.fontFamily),
+          '--custom-text-font-weight': item.fontWeight,
+          '--custom-text-align': item.align
+        }}
+      >
+        {item.text}
+      </span>
+    ));
+  const productLineLayout = design.templateId === 'nmMart'
+    ? getNmMartProductLineLayout(product, design, tagDimensions)
+    : { wraps: false, heightMm: 0 };
+  const productLineHeightMm = design.visibility.productName || design.visibility.packSize
+    ? productLineLayout.heightMm
+    : 0;
+  const salePriceFontPt = getSalePriceFontPt(salePriceText, design, layoutId, productLineHeightMm);
   style['--sale-price-font-size'] = `${salePriceFontPt}pt`;
 
   if (design.templateId === 'nmMart') {
-    const saving = Number(product.mrp) - Number(product.salePrice);
-    const savingText = Number.isFinite(saving) ? `₹${formatPrintPrice(saving)}` : '';
     const packSize = String(product.packSize || '').trim();
     return (
       <article
@@ -280,6 +388,7 @@ export default function MRPStripPrintTag({
             />
           </div>
         ))}
+        {customTextElements}
         {design.visibility.barcode && (
           <div className="nm-tag-barcode" {...dragAttributes('nmMart', 'barcodeXmm', 'barcodeYmm')}>
             {product.barcode
@@ -304,7 +413,7 @@ export default function MRPStripPrintTag({
           </header>
           <section className="nm-tag-center">
             {design.visibility.salePrice && <div className="nm-tag-sale sale-price" {...dragAttributes('salePrice')}>{salePriceText}</div>}
-            <div className="nm-tag-productline">
+            <div className={`nm-tag-productline${productLineLayout.wraps ? ' nm-tag-productline--wrapped' : ''}`}>
               {design.visibility.productName && (
                 <span className="nm-tag-name" {...dragAttributes('productName')}>{String(product.name || '')}</span>
               )}
@@ -312,10 +421,24 @@ export default function MRPStripPrintTag({
                 <span className="nm-tag-pack" {...dragAttributes('nmMart', 'packXmm', 'packYmm')}>{packSize}</span>
               )}
             </div>
+            {design.visibility.label && (
+              <div className="mrp-tag-label" {...dragAttributes('label')}>{design.label.text}</div>
+            )}
+            {design.visibility.disclaimer && (
+              <div className="mrp-tag-note" {...dragAttributes('disclaimer')}>{design.disclaimer.text}</div>
+            )}
           </section>
           <footer className={`nm-tag-prices${design.nmMart.footerDividerVisible ? '' : ' nm-tag-prices--no-divider'}`}>
             {design.visibility.mrp && (
               <span className="nm-tag-mrp" {...dragAttributes('mrp')}>{design.mrp.labelText} ₹{formatPrintPrice(product.mrp)}</span>
+            )}
+            {design.visibility.discount && (discountPercent !== null || showDiscountPlaceholder) && (
+              <span
+                className={`mrp-tag-discount nm-tag-discount${discountPercent === null ? ' mrp-tag-discount--placeholder' : ''}`}
+                {...dragAttributes('discount')}
+              >
+                {discountText || 'Discount %'}
+              </span>
             )}
             {design.visibility.saving && (
               <span className="nm-tag-saving" {...dragAttributes('nmMart', 'savingXmm', 'savingYmm')}>
@@ -329,7 +452,8 @@ export default function MRPStripPrintTag({
   }
 
   return (
-    <article className="mrp-tag mrp-tag--classic" style={style}>
+    <article className={`mrp-tag mrp-tag--classic${design.visibility.barcode ? ' mrp-tag--classic-with-barcode' : ''}`} style={style}>
+      {customTextElements}
       {(design.customLines || []).map((line) => (
         <div
           key={line.id}
@@ -363,19 +487,54 @@ export default function MRPStripPrintTag({
           />
         </div>
       ))}
+      {design.visibility.barcode && (
+        <div className="nm-tag-barcode" {...dragAttributes('nmMart', 'barcodeXmm', 'barcodeYmm')}>
+          {product.barcode
+            ? <span>{product.barcode}</span>
+            : <span className="nm-tag-barcode-warning">Barcode missing</span>}
+        </div>
+      )}
       <div className="mrp-tag-content">
         <div className="mrp-tag-left">
+          {design.visibility.brand && (
+            <strong className="mrp-tag-brand" {...dragAttributes('nmMart', 'brandXmm', 'brandYmm')}>{design.nmMart.brandText}</strong>
+          )}
           {design.visibility.salePrice && <div className="mrp-tag-sale sale-price" {...dragAttributes('salePrice')}>{salePriceText}</div>}
           {design.visibility.disclaimer && <div className="mrp-tag-note" {...dragAttributes('disclaimer')}>{design.disclaimer.text}</div>}
+          {design.visibility.qr && (
+            <div className="nm-tag-qr" {...dragAttributes('nmMart', 'qrXmm', 'qrYmm')} aria-label={product.barcode ? 'Product barcode QR code' : 'Missing product barcode'}>
+              {product.barcode
+                ? qrFallbackSource
+                  ? <img src={qrFallbackSource} alt={`QR code for barcode ${product.barcode}`} />
+                  : <span>{qrError || 'Creating QR…'}</span>
+                : <span>Barcode missing</span>}
+            </div>
+          )}
         </div>
         <div className="mrp-tag-right">
           {design.visibility.productName && <div className="mrp-tag-name" {...dragAttributes('productName')}>{String(product.name || '').toUpperCase()}</div>}
+          {design.visibility.packSize && product.packSize && (
+            <span className="nm-tag-pack" {...dragAttributes('nmMart', 'packXmm', 'packYmm')}>{String(product.packSize).trim()}</span>
+          )}
           {design.visibility.mrp && (
             <div className="mrp-tag-mrp" {...dragAttributes('mrp')}>
               {design.mrp.labelText}: {design.mrp.strikethrough
                 ? <s>₹{formatPrintPrice(product.mrp)}/-</s>
                 : <span>₹{formatPrintPrice(product.mrp)}/-</span>}
             </div>
+          )}
+          {design.visibility.discount && (discountPercent !== null || showDiscountPlaceholder) && (
+            <div
+              className={`mrp-tag-discount${discountPercent === null ? ' mrp-tag-discount--placeholder' : ''}`}
+              {...dragAttributes('discount')}
+            >
+              {discountText || 'Discount %'}
+            </div>
+          )}
+          {design.visibility.saving && (
+            <span className="nm-tag-saving" {...dragAttributes('nmMart', 'savingXmm', 'savingYmm')}>
+              {design.nmMart.savingLabel} <strong>{savingText}</strong>
+            </span>
           )}
           {design.visibility.label && <div className="mrp-tag-label" {...dragAttributes('label')}>{design.label.text}</div>}
         </div>

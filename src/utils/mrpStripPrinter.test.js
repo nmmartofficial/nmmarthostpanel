@@ -13,6 +13,7 @@ import {
   moveDesignPositionByPixels,
   nudgeDesignPosition,
   fitSalePriceFontPt,
+  calculateDiscountPercent,
   getPrintTagDimensions,
   getPrintLayoutInfo,
   getPrintPageCount,
@@ -216,6 +217,44 @@ test('default print design is complete and supports validated customization', ()
   assert.equal(createNmMartDesignSettings().nmMart.brandText, 'NM MART PRICE');
 });
 
+test('legacy designs retain their supported elements and hide formerly unsupported defaults', () => {
+  const legacyClassic = createDefaultDesignSettings();
+  delete legacyClassic.elementSchemaVersion;
+  legacyClassic.visibility = Object.fromEntries(
+    Object.keys(legacyClassic.visibility).map((field) => [field, true])
+  );
+  delete legacyClassic.visibility.discount;
+  const normalizedClassic = normalizeDesignSettings(legacyClassic);
+  assert.equal(normalizedClassic.elementSchemaVersion, 1);
+  assert.equal(normalizedClassic.visibility.salePrice, true);
+  assert.equal(normalizedClassic.visibility.label, true);
+  assert.equal(normalizedClassic.visibility.barcode, false);
+  assert.equal(normalizedClassic.visibility.brand, false);
+  assert.equal(normalizedClassic.visibility.discount, false);
+
+  const legacyNmMart = createNmMartDesignSettings();
+  delete legacyNmMart.elementSchemaVersion;
+  legacyNmMart.visibility = Object.fromEntries(
+    Object.keys(legacyNmMart.visibility).map((field) => [field, true])
+  );
+  delete legacyNmMart.visibility.discount;
+  const normalizedNmMart = normalizeDesignSettings(legacyNmMart);
+  assert.equal(normalizedNmMart.visibility.barcode, true);
+  assert.equal(normalizedNmMart.visibility.saving, true);
+  assert.equal(normalizedNmMart.visibility.label, false);
+  assert.equal(normalizedNmMart.visibility.disclaimer, false);
+});
+
+test('discount percentage uses MRP and sale price then rounds to the nearest whole percent', () => {
+  assert.equal(calculateDiscountPercent(100, 85), 15);
+  assert.equal(calculateDiscountPercent(100, 89.25), 11);
+  assert.equal(calculateDiscountPercent(100, 89.51), 10);
+  assert.equal(calculateDiscountPercent(100, 100), null);
+  assert.equal(calculateDiscountPercent(100, 105), null);
+  assert.equal(calculateDiscountPercent(0, 0), null);
+  assert.equal(calculateDiscountPercent('invalid', 85), null);
+});
+
 test('NM MART text styles and transform settings normalize independently', () => {
   const defaults = createNmMartDesignSettings();
   const customized = normalizeDesignSettings({
@@ -261,6 +300,7 @@ test('saved design collections retain the original design and normalize custom d
   const original = createDefaultDesignCollection();
   const customSettings = {
     ...createNmMartDesignSettings(),
+    customTexts: [{ id: 'offer', text: 'SPECIAL OFFER' }],
     nmMart: { ...createNmMartDesignSettings().nmMart, backgroundColor: '#123456' }
   };
   const normalized = normalizeDesignCollection({
@@ -276,6 +316,8 @@ test('saved design collections retain the original design and normalize custom d
 
   assert.equal(normalized.designs.find((design) => design.id === DEFAULT_DESIGN_ID).settings.templateId, 'classic');
   assert.equal(normalized.designs.find((design) => design.id === 'custom-a').settings.nmMart.backgroundColor, '#FFFFFF');
+  assert.deepEqual(normalized.designs.find((design) => design.id === 'custom-a').settings.customTexts.map((item) => item.text), ['SPECIAL OFFER']);
+  assert.deepEqual(normalized.designs.find((design) => design.id === DEFAULT_DESIGN_ID).settings.customTexts, []);
   assert.equal(normalized.designs.find((design) => design.id === 'custom-a').layoutId, 'compact30');
   assert.equal(normalized.designs.find((design) => design.id === 'legacy-custom').layoutId, 'legacy12');
   assert.equal(normalizeDesignCollection(normalized).designs.length, 4);
@@ -296,11 +338,19 @@ test('existing NM MART divider rows can be removed independently', () => {
     nmMart: {
       ...createNmMartDesignSettings().nmMart,
       headerDividerVisible: false,
-      footerDividerVisible: true
+      footerDividerVisible: true,
+      headerDividerLengthMm: 200,
+      footerDividerLengthMm: 200
     }
   });
   assert.equal(normalized.nmMart.headerDividerVisible, false);
   assert.equal(normalized.nmMart.footerDividerVisible, true);
+  assert.equal(normalized.nmMart.headerDividerLengthMm, 200);
+  assert.equal(normalized.nmMart.footerDividerLengthMm, 200);
+  assert.throws(() => normalizeDesignSettings({
+    ...createNmMartDesignSettings(),
+    nmMart: { ...createNmMartDesignSettings().nmMart, footerDividerLengthMm: 200.1 }
+  }), /Bottom divider length must be between 5 and 200\./);
 });
 
 test('custom divider lines survive normalization with independent angle and size', () => {
@@ -329,6 +379,39 @@ test('custom divider lines survive normalization with independent angle and size
    ...createDefaultDesignSettings(),
    customLines: [{ ...normalized.customLines[0], lengthMm: 200.1 }]
  }), /Divider line length must be between 5 and 200\./);
+});
+
+test('multiple custom text elements retain independent content, styling, visibility, and positions', () => {
+  const design = createDefaultDesignSettings();
+  const normalized = normalizeDesignSettings({
+    ...design,
+    customTexts: [
+      { id: 'offer', text: 'SPECIAL OFFER', fontSize: 12, color: '#123456', xMm: 4, yMm: -2 },
+      { id: 'unit', text: 'Pack of 2', fontWeight: 500, align: 'left', visible: false, xMm: -3, yMm: 5 }
+    ]
+  });
+  assert.equal(normalized.customTexts.length, 2);
+  assert.deepEqual(normalized.customTexts[0], {
+    id: 'offer',
+    text: 'SPECIAL OFFER',
+    fontSize: 12,
+    fontFamily: 'Arial',
+    fontWeight: 700,
+    color: '#123456',
+    align: 'center',
+    xMm: 4,
+    yMm: -2,
+    rotationDeg: 0,
+    flipX: false,
+    flipY: false,
+    visible: true
+  });
+  assert.equal(normalized.customTexts[1].visible, false);
+  assert.equal(normalized.customTexts[1].text, 'Pack of 2');
+  assert.throws(() => normalizeDesignSettings({
+    ...design,
+    customTexts: [{ id: 'bad-size', text: 'Too large', fontSize: 31 }]
+  }), /Custom text font size must be between 4 and 30\./);
 });
 
 test('custom page and individual cell designs survive normalization independently', () => {

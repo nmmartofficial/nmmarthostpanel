@@ -26,8 +26,10 @@ export const DESIGN_FONT_WEIGHTS = [400, 500, 600, 700, 800, 900];
 export const DESIGN_ALIGNMENTS = ['left', 'center', 'right'];
 
 export const createDefaultDesignSettings = () => ({
+  elementSchemaVersion: 1,
   templateId: 'classic',
   customLines: [],
+  customTexts: [],
   layers: {
     salePrice: 10,
     productName: 10,
@@ -36,6 +38,7 @@ export const createDefaultDesignSettings = () => ({
     qr: 10,
     mrp: 10,
     saving: 10,
+    discount: 10,
     brand: 10,
     label: 10,
     disclaimer: 10
@@ -62,6 +65,18 @@ export const createDefaultDesignSettings = () => ({
     yMm: 0,
     align: 'left',
     letterSpacingPx: -2,
+    rotationDeg: 0,
+    flipX: false,
+    flipY: false
+  },
+  discount: {
+    fontSize: 7,
+    fontFamily: 'Arial',
+    fontWeight: 800,
+    color: '#B91C1C',
+    align: 'center',
+    xMm: 0,
+    yMm: 0,
     rotationDeg: 0,
     flipX: false,
     flipY: false
@@ -194,12 +209,13 @@ export const createDefaultDesignSettings = () => ({
   visibility: {
     salePrice: true,
     productName: true,
-    packSize: true,
-    barcode: true,
-    qr: true,
+    packSize: false,
+    barcode: false,
+    qr: false,
     mrp: true,
-    saving: true,
-    brand: true,
+    saving: false,
+    discount: false,
+    brand: false,
     label: true,
     disclaimer: true
   }
@@ -208,6 +224,19 @@ export const createDefaultDesignSettings = () => ({
 export const createNmMartDesignSettings = () => ({
   ...createDefaultDesignSettings(),
   templateId: 'nmMart',
+  visibility: {
+    salePrice: true,
+    productName: true,
+    packSize: true,
+    barcode: true,
+    qr: true,
+    mrp: true,
+    saving: true,
+    discount: false,
+    brand: true,
+    label: false,
+    disclaimer: false
+  },
   salePrice: {
     ...createDefaultDesignSettings().salePrice,
     fontSize: 32,
@@ -244,6 +273,7 @@ export const createBlankDesignSettings = () => ({
     qr: false,
     mrp: false,
     saving: false,
+    discount: false,
     brand: false,
     label: false,
     disclaimer: false
@@ -325,6 +355,7 @@ const normalizeDesignSettingsBase = (value) => {
   };
 
   const salePrice = section('salePrice');
+  const discount = section('discount');
   const productName = section('productName');
   const mrp = section('mrp');
   const label = section('label');
@@ -334,8 +365,21 @@ const normalizeDesignSettingsBase = (value) => {
   const tagHeightMm = validateNumber(tag.heightMm, 'Tag height', 0, 200);
   const maximumDividerPositionLimits = getDividerPositionLimits(250, 200);
   const nmMart = section('nmMart');
+  const templateId = value.templateId ?? defaults.templateId;
   const layers = section('layers');
-  const visibility = section('visibility');
+  if (value.visibility !== undefined && !isPlainObject(value.visibility)) {
+    throw new TypeError('visibility design settings must be an object.');
+  }
+  const templateVisibilityDefaults = templateId === 'nmMart'
+    ? createNmMartDesignSettings().visibility
+    : defaults.visibility;
+  const visibility = { ...templateVisibilityDefaults, ...(value.visibility || {}) };
+  if (value.elementSchemaVersion !== 1) {
+    const unsupportedLegacyElements = templateId === 'nmMart'
+      ? ['label', 'disclaimer']
+      : ['packSize', 'barcode', 'qr', 'saving', 'brand'];
+    unsupportedLegacyElements.forEach((field) => { visibility[field] = false; });
+  }
   const customLines = Array.isArray(value.customLines)
     ? value.customLines.slice(0, 20).map((line, index) => {
         if (!isPlainObject(line)) throw new TypeError('Custom divider lines must be objects.');
@@ -347,6 +391,26 @@ const normalizeDesignSettingsBase = (value) => {
           xMm: validateNumber(line.xMm ?? 0, 'Divider line X position', -maximumDividerPositionLimits.x, maximumDividerPositionLimits.x),
           yMm: validateNumber(line.yMm ?? 0, 'Divider line Y position', -maximumDividerPositionLimits.y, maximumDividerPositionLimits.y),
           rotationDeg: validateNumber(line.rotationDeg ?? 0, 'Divider line rotation', -180, 180)
+        };
+      })
+    : [];
+  const customTexts = Array.isArray(value.customTexts)
+    ? value.customTexts.map((item, index) => {
+        if (!isPlainObject(item)) throw new TypeError('Custom text elements must be objects.');
+        return {
+          id: typeof item.id === 'string' && item.id.trim() ? item.id : `text-${index + 1}`,
+          text: validateText(item.text ?? 'Text', 'Custom text', 100),
+          fontSize: validateNumber(item.fontSize ?? 8, 'Custom text font size', 4, 30),
+          fontFamily: validateFontFamily(item.fontFamily ?? 'Arial', 'Custom text'),
+          fontWeight: validateFontWeight(item.fontWeight ?? 700, 'Custom text'),
+          color: validateColor(item.color ?? '#111111', 'Custom text color'),
+          align: validateAlignment(item.align ?? 'center', 'Custom text'),
+          xMm: validateNumber(item.xMm ?? 0, 'Custom text X position', -30, 30),
+          yMm: validateNumber(item.yMm ?? 0, 'Custom text Y position', -30, 30),
+          rotationDeg: validateNumber(item.rotationDeg ?? 0, 'Custom text rotation', -180, 180),
+          flipX: validateBoolean(item.flipX ?? false, 'Custom text horizontal flip'),
+          flipY: validateBoolean(item.flipY ?? false, 'Custom text vertical flip'),
+          visible: validateBoolean(item.visible ?? true, 'Custom text visibility')
         };
       })
     : [];
@@ -364,8 +428,10 @@ const normalizeDesignSettingsBase = (value) => {
   }
 
   return {
-    templateId: value.templateId ?? defaults.templateId,
+    elementSchemaVersion: 1,
+    templateId,
     customLines,
+    customTexts,
     layers: Object.fromEntries(
       Object.keys(defaults.layers).map((field) => [
         field,
@@ -384,6 +450,18 @@ const normalizeDesignSettingsBase = (value) => {
       rotationDeg: validateNumber(salePrice.rotationDeg, 'Sale price rotation', -180, 180),
       flipX: validateBoolean(salePrice.flipX, 'Sale price horizontal flip'),
       flipY: validateBoolean(salePrice.flipY, 'Sale price vertical flip')
+    },
+    discount: {
+      fontSize: validateNumber(discount.fontSize, 'Discount font size', 4, 30),
+      fontFamily: validateFontFamily(discount.fontFamily, 'Discount'),
+      fontWeight: validateFontWeight(discount.fontWeight, 'Discount'),
+      color: validateColor(discount.color, 'Discount color'),
+      align: validateAlignment(discount.align, 'Discount'),
+      xMm: validateNumber(discount.xMm, 'Discount X position', -30, 30),
+      yMm: validateNumber(discount.yMm, 'Discount Y position', -30, 30),
+      rotationDeg: validateNumber(discount.rotationDeg, 'Discount rotation', -180, 180),
+      flipX: validateBoolean(discount.flipX, 'Discount horizontal flip'),
+      flipY: validateBoolean(discount.flipY, 'Discount vertical flip')
     },
     productName: {
       fontSize: validateNumber(productName.fontSize, 'Product name font size', 4, 30),
@@ -457,11 +535,11 @@ const normalizeDesignSettingsBase = (value) => {
       dividerWidthMm: validateNumber(nmMart.dividerWidthMm, 'Divider thickness', 0.1, 2),
       headerDividerVisible: validateBoolean(nmMart.headerDividerVisible, 'Top divider visibility'),
       footerDividerVisible: validateBoolean(nmMart.footerDividerVisible, 'Bottom divider visibility'),
-      headerDividerLengthMm: validateNumber(nmMart.headerDividerLengthMm, 'Top divider length', 5, 100),
+      headerDividerLengthMm: validateNumber(nmMart.headerDividerLengthMm, 'Top divider length', 5, 200),
       headerDividerRotationDeg: validateNumber(nmMart.headerDividerRotationDeg, 'Top divider rotation', -180, 180),
       headerDividerXmm: validateNumber(nmMart.headerDividerXmm, 'Top divider X position', -maximumDividerPositionLimits.x, maximumDividerPositionLimits.x),
       headerDividerYmm: validateNumber(nmMart.headerDividerYmm, 'Top divider Y position', -maximumDividerPositionLimits.y, maximumDividerPositionLimits.y),
-      footerDividerLengthMm: validateNumber(nmMart.footerDividerLengthMm, 'Bottom divider length', 5, 100),
+      footerDividerLengthMm: validateNumber(nmMart.footerDividerLengthMm, 'Bottom divider length', 5, 200),
       footerDividerRotationDeg: validateNumber(nmMart.footerDividerRotationDeg, 'Bottom divider rotation', -180, 180),
       footerDividerXmm: validateNumber(nmMart.footerDividerXmm, 'Bottom divider X position', -maximumDividerPositionLimits.x, maximumDividerPositionLimits.x),
       footerDividerYmm: validateNumber(nmMart.footerDividerYmm, 'Bottom divider Y position', -maximumDividerPositionLimits.y, maximumDividerPositionLimits.y),
@@ -775,4 +853,14 @@ export const formatPrintPrice = (value) => {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2
   }).format(amount);
+};
+
+export const calculateDiscountPercent = (mrp, salePrice) => {
+  const mrpAmount = Number(mrp);
+  const saleAmount = Number(salePrice);
+  if (!Number.isFinite(mrpAmount) || !Number.isFinite(saleAmount) || mrpAmount <= 0 || saleAmount >= mrpAmount) {
+    return null;
+  }
+  const percent = Math.round(((mrpAmount - saleAmount) / mrpAmount) * 100);
+  return percent > 0 ? percent : null;
 };

@@ -28,6 +28,7 @@ import {
 
 const POSITIONABLE_ELEMENTS = {
   salePrice: { label: 'Sale price', section: 'salePrice', xField: 'xMm', yField: 'yMm', rotationField: 'rotationDeg', flipXField: 'flipX', flipYField: 'flipY' },
+  discount: { label: 'Discount', section: 'discount', xField: 'xMm', yField: 'yMm', rotationField: 'rotationDeg', flipXField: 'flipX', flipYField: 'flipY' },
   productName: { label: 'Product name', section: 'productName', xField: 'xMm', yField: 'yMm', rotationField: 'rotationDeg', flipXField: 'flipX', flipYField: 'flipY' },
   packSize: { label: 'Pack size', section: 'nmMart', xField: 'packXmm', yField: 'packYmm', rotationField: 'packRotationDeg', flipXField: 'packFlipX', flipYField: 'packFlipY' },
   barcode: { label: 'Barcode', section: 'nmMart', xField: 'barcodeXmm', yField: 'barcodeYmm', rotationField: 'barcodeRotationDeg', flipXField: 'barcodeFlipX', flipYField: 'barcodeFlipY' },
@@ -174,6 +175,7 @@ export default function MRPStripDesignSettings({
   const [placementElement, setPlacementElement] = useState('');
   const [placementMessage, setPlacementMessage] = useState('');
   const [selectedLineId, setSelectedLineId] = useState('');
+  const [selectedCustomTextId, setSelectedCustomTextId] = useState('');
   const [selectedDividerSide, setSelectedDividerSide] = useState('header');
   const [isTableSettingsOpen, setIsTableSettingsOpen] = useState(false);
   const selectedCellIndex = selectedCells[0];
@@ -199,10 +201,14 @@ export default function MRPStripDesignSettings({
   }, [baseSettings.customGrid.rows, baseSettings.customGrid.columns]);
 
   const patchSection = (section, changes) => {
+    const changeTemplate = (currentSettings, templateId) => normalizeDesignSettings({
+      ...currentSettings,
+      templateId
+    });
     setSettings((previous) => {
       if (selectedCells.length === 0 || section === 'customGrid' || section === 'templateId') {
         if (section === 'templateId') {
-          return normalizeDesignSettings({ ...previous, ...changes });
+          return changeTemplate(previous, changes.templateId);
         }
         return normalizeDesignSettings({
           ...previous,
@@ -215,9 +221,9 @@ export default function MRPStripDesignSettings({
         const currentCell = cellDesigns[cellIndex]
           ? { ...previous, ...cellDesigns[cellIndex], customGrid: previous.customGrid }
           : previous;
-        cellDesigns[cellIndex] = normalizeDesignSettings(section === 'templateId'
-          ? { ...currentCell, ...changes }
-          : {
+        cellDesigns[cellIndex] = section === 'templateId'
+          ? changeTemplate(currentCell, changes.templateId)
+          : normalizeDesignSettings({
               ...currentCell,
               [section]: { ...currentCell[section], ...changes }
             });
@@ -250,6 +256,30 @@ export default function MRPStripDesignSettings({
       return normalizeDesignSettings({
         ...previous,
         customLines: nextLines,
+        customGrid: { ...previous.customGrid, cellDesigns }
+      });
+    });
+  };
+  const patchCustomTexts = (updater) => {
+    setSettings((previous) => {
+      const currentTexts = Array.isArray(previous.customTexts) ? previous.customTexts : [];
+      const nextTexts = typeof updater === 'function' ? updater(currentTexts) : updater;
+      if (selectedCells.length === 0) {
+        return normalizeDesignSettings({ ...previous, customTexts: nextTexts });
+      }
+      const cellDesigns = { ...previous.customGrid.cellDesigns };
+      selectedCells.forEach((cellIndex) => {
+        const currentCell = cellDesigns[cellIndex]
+          ? { ...previous, ...cellDesigns[cellIndex], customGrid: previous.customGrid }
+          : previous;
+        cellDesigns[cellIndex] = normalizeDesignSettings({
+          ...currentCell,
+          customTexts: nextTexts
+        });
+      });
+      return normalizeDesignSettings({
+        ...previous,
+        customTexts: nextTexts,
         customGrid: { ...previous.customGrid, cellDesigns }
       });
     });
@@ -343,6 +373,23 @@ export default function MRPStripDesignSettings({
       setElementToAdd('dividerLine');
       return;
     }
+    if (target.dataset.customTextId) {
+      const item = settings.customTexts.find((text) => text.id === target.dataset.customTextId);
+      if (!item) return;
+      event.preventDefault();
+      target.setPointerCapture(event.pointerId);
+      setSelectedCustomTextId(item.id);
+      setElementToAdd('customText');
+      designDragRef.current = {
+        pointerId: event.pointerId,
+        customTextId: item.id,
+        startX: event.clientX,
+        startY: event.clientY,
+        initialX: item.xMm,
+        initialY: item.yMm
+      };
+      return;
+    }
     const { designSection, designXField, designYField } = target.dataset;
     if (!settings[designSection] || !Number.isFinite(settings[designSection][designXField]) || !Number.isFinite(settings[designSection][designYField])) return;
     event.preventDefault();
@@ -419,6 +466,14 @@ export default function MRPStripDesignSettings({
       )));
       return;
     }
+    if (drag.customTextId) {
+      patchCustomTexts((items) => items.map((item) => (
+        item.id === drag.customTextId
+          ? { ...item, xMm: nextPosition.x, yMm: nextPosition.y }
+          : item
+      )));
+      return;
+    }
     patchSection(drag.section, {
       [drag.xField]: nextPosition.x,
       [drag.yField]: nextPosition.y
@@ -440,6 +495,7 @@ export default function MRPStripDesignSettings({
   ];
   const allElementLabels = {
     salePrice: 'Sale rate / selling price',
+    discount: 'Discount %',
     productName: 'Product name',
     packSize: 'Pack size',
     barcode: 'Vertical barcode number',
@@ -449,15 +505,10 @@ export default function MRPStripDesignSettings({
     brand: 'NM MART heading',
     label: 'Yellow label',
     disclaimer: 'Disclaimer',
-    dividerLine: 'Divider line'
+    dividerLine: 'Divider line',
+    customText: 'Custom text'
   };
-  const availableElementLabels = settings.templateId === 'nmMart'
-    ? Object.fromEntries(Object.entries(allElementLabels).filter(([field]) => (
-        !['label', 'disclaimer'].includes(field)
-      )))
-    : Object.fromEntries(Object.entries(allElementLabels).filter(([field]) => (
-        ['salePrice', 'productName', 'mrp', 'label', 'disclaimer', 'dividerLine'].includes(field)
-      )));
+  const availableElementLabels = allElementLabels;
   const availablePositionElements = Object.keys(POSITIONABLE_ELEMENTS)
     .filter((field) => Object.prototype.hasOwnProperty.call(availableElementLabels, field));
   const activeElementToAdd = Object.prototype.hasOwnProperty.call(availableElementLabels, elementToAdd)
@@ -570,12 +621,41 @@ export default function MRPStripDesignSettings({
       setPlacementElement('');
       return;
     }
+    if (activeElementToAdd === 'customText') {
+      const id = `text-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      patchCustomTexts((items) => [
+        ...items,
+        {
+          id,
+          text: 'Text',
+          fontSize: 8,
+          fontFamily: 'Arial',
+          fontWeight: 700,
+          color: '#111111',
+          align: 'center',
+          xMm: 0,
+          yMm: 0,
+          rotationDeg: 0,
+          flipX: false,
+          flipY: false,
+          visible: true
+        }
+      ]);
+      setSelectedCustomTextId(id);
+      setPlacementMessage(previewProduct ? '' : 'Custom text added. Add a product to preview and place it.');
+      setPlacementElement(previewProduct ? `customText:${id}` : '');
+      return;
+    }
     if (!previewProduct) {
       setPlacementElement('');
       update('visibility', activeElementToAdd, true);
       setPlacementMessage('Add a product to the print queue to place this element on the preview.');
       return;
     }
+    setSettings((previous) => normalizeDesignSettings({
+      ...previous,
+      visibility: { ...previous.visibility, [activeElementToAdd]: true }
+    }));
     setPlacementMessage('');
     setPlacementElement((current) => current === activeElementToAdd ? '' : activeElementToAdd);
   };
@@ -601,6 +681,72 @@ export default function MRPStripDesignSettings({
   const handlePreviewCellClick = (cellIndex, event) => {
     if (!placementElement) {
       if (printLayout === 'custom') selectCell(cellIndex, event);
+      return;
+    }
+
+    if (placementElement.startsWith('customText:')) {
+      if (!previewProduct) return;
+      const customTextId = placementElement.slice('customText:'.length);
+      const currentCellSettings = printLayout === 'custom'
+        ? getCellSettings(cellIndex)
+        : baseSettings;
+      const customText = currentCellSettings.customTexts.find((item) => item.id === customTextId);
+      const element = Array.from(event.currentTarget.querySelectorAll('[data-custom-text-id]'))
+        .find((item) => item.dataset.customTextId === customTextId);
+      if (!customText || !element) {
+        setPlacementMessage('Could not place custom text in this tag.');
+        return;
+      }
+      const elementBounds = element.getBoundingClientRect();
+      const nextPosition = moveDesignPositionByPixels(
+        customText.xMm,
+        customText.yMm,
+        event.clientX - (elementBounds.left + elementBounds.width / 2),
+        event.clientY - (elementBounds.top + elementBounds.height / 2),
+        previewScale
+      );
+      if (printLayout === 'custom') {
+        const targetCells = selectedCells.length > 1 && selectedCells.includes(cellIndex)
+          ? selectedCells
+          : [cellIndex];
+        setSelectedCells(targetCells);
+        setSettings((previous) => {
+          const cellDesigns = { ...previous.customGrid.cellDesigns };
+          targetCells.forEach((targetCellIndex) => {
+            const currentCell = cellDesigns[targetCellIndex]
+              ? normalizeDesignSettings({
+                  ...previous,
+                  ...cellDesigns[targetCellIndex],
+                  customGrid: previous.customGrid
+                })
+              : previous;
+            cellDesigns[targetCellIndex] = normalizeDesignSettings({
+              ...currentCell,
+              customTexts: currentCell.customTexts.map((item) => (
+                item.id === customTextId
+                  ? { ...item, xMm: nextPosition.x, yMm: nextPosition.y }
+                  : item
+              ))
+            });
+          });
+          return normalizeDesignSettings({
+            ...previous,
+            customGrid: { ...previous.customGrid, cellDesigns }
+          });
+        });
+      } else {
+        setSettings((previous) => normalizeDesignSettings({
+          ...previous,
+          customTexts: previous.customTexts.map((item) => (
+            item.id === customTextId
+              ? { ...item, xMm: nextPosition.x, yMm: nextPosition.y }
+              : item
+          ))
+        }));
+      }
+      setSelectedCustomTextId(customTextId);
+      setPlacementElement('');
+      setPlacementMessage('');
       return;
     }
 
@@ -728,7 +874,17 @@ export default function MRPStripDesignSettings({
     ? settings[selectedPosition.section]
     : null;
   const selectedCustomLine = settings.customLines.find((line) => line.id === selectedLineId)
+    || (settings.templateId === 'classic' ? settings.customLines[0] : null)
     || null;
+  const selectedCustomText = settings.customTexts.find((item) => item.id === selectedCustomTextId)
+    || settings.customTexts[0]
+    || null;
+  const patchSelectedCustomText = (changes) => {
+    if (!selectedCustomText) return;
+    patchCustomTexts((items) => items.map((item) => (
+      item.id === selectedCustomText.id ? { ...item, ...changes } : item
+    )));
+  };
   const previewOrientation = previewPageInfo.orientation;
   const layoutOptions = Object.values(PRINT_LAYOUTS).map((layout) => (
     layout.id === 'custom'
@@ -744,7 +900,9 @@ export default function MRPStripDesignSettings({
       nudgeDesignPosition(selectedPositionSettings[field], direction)
     );
   };
-  const selectedDividerValue = selectedCustomLine ? `custom:${selectedCustomLine.id}` : selectedDividerSide;
+  const selectedDividerValue = selectedCustomLine
+    ? `custom:${selectedCustomLine.id}`
+    : settings.templateId === 'nmMart' ? selectedDividerSide : '';
   const selectedBuiltInDivider = selectedDividerSide === 'header'
     ? {
       label: 'Top divider',
@@ -798,32 +956,38 @@ export default function MRPStripDesignSettings({
       )
     );
   };
-  const dividerEditor = activeElementToAdd === 'dividerLine' && settings.templateId === 'nmMart'
+  const dividerEditor = activeElementToAdd === 'dividerLine'
     ? (
       <section className="mrp-design-section mrp-divider-settings-right" aria-label="Divider line editing">
         <h3>Divider line settings</h3>
         <div className="mrp-divider-editor-layout">
           <div className="mrp-divider-editor-select">
-            <SelectField
-              label="Select line"
-              value={selectedDividerValue}
-              options={[
-                { value: 'header', label: 'Top divider' },
-                { value: 'footer', label: 'Bottom divider' },
-                ...settings.customLines.map((line, index) => ({
-                  value: `custom:${line.id}`,
-                  label: `Custom line ${index + 1}`
-                }))
-              ]}
-              onChange={(value) => {
-                if (value === 'header' || value === 'footer') {
-                  setSelectedLineId('');
-                  setSelectedDividerSide(value);
-                } else {
-                  setSelectedLineId(value.slice('custom:'.length));
-                }
-              }}
-            />
+            {(settings.templateId === 'nmMart' || settings.customLines.length > 0) && (
+              <SelectField
+                label="Select line"
+                value={selectedDividerValue}
+                options={[
+                  ...(settings.templateId === 'nmMart'
+                    ? [
+                        { value: 'header', label: 'Top divider' },
+                        { value: 'footer', label: 'Bottom divider' }
+                      ]
+                    : []),
+                  ...settings.customLines.map((line, index) => ({
+                    value: `custom:${line.id}`,
+                    label: `Custom line ${index + 1}`
+                  }))
+                ]}
+                onChange={(value) => {
+                  if (value === 'header' || value === 'footer') {
+                    setSelectedLineId('');
+                    setSelectedDividerSide(value);
+                  } else {
+                    setSelectedLineId(value.slice('custom:'.length));
+                  }
+                }}
+              />
+            )}
             {settings.customLines.length === 0 && (
               <p className="mrp-element-selection-hint">Use + Place to add a custom line.</p>
             )}
@@ -876,7 +1040,7 @@ export default function MRPStripDesignSettings({
                   </div>
                 </div>
               </>
-            ) : (
+            ) : settings.templateId === 'nmMart' ? (
               <>
                 <h4>{selectedBuiltInDivider.label}</h4>
                 <label className="mrp-design-checkbox">
@@ -887,7 +1051,7 @@ export default function MRPStripDesignSettings({
                   />
                   Show divider
                 </label>
-                <NumberField label="Length" value={settings.nmMart[selectedBuiltInDivider.length]} min={5} max={100} suffix="%" onChange={(value) => update('nmMart', selectedBuiltInDivider.length, value)} />
+                <NumberField label="Length" value={settings.nmMart[selectedBuiltInDivider.length]} min={5} max={200} suffix="%" onChange={(value) => update('nmMart', selectedBuiltInDivider.length, value)} />
                 <ColorField label="Line color" value={settings.nmMart.dividerColor} onChange={(value) => update('nmMart', 'dividerColor', value)} />
                 <NumberField label="Thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
                 <NumberField label="Angle" value={settings.nmMart[selectedBuiltInDivider.rotation]} min={-180} max={180} suffix="°" onChange={(value) => update('nmMart', selectedBuiltInDivider.rotation, value)} />
@@ -914,6 +1078,8 @@ export default function MRPStripDesignSettings({
                   </div>
                 </div>
               </>
+            ) : (
+              <p className="mrp-element-selection-hint">Choose + Place to add a custom line.</p>
             )}
           </div>
         </div>
@@ -921,10 +1087,88 @@ export default function MRPStripDesignSettings({
     )
     : null;
 
+  const customTextEditor = (
+    <section className="mrp-design-section" aria-label="Custom text editing">
+      <h3>Custom text elements</h3>
+      {settings.customTexts.length > 0 ? (
+        <>
+          <SelectField
+            label="Select text element"
+            value={selectedCustomText?.id || ''}
+            options={settings.customTexts.map((item, index) => ({
+              value: item.id,
+              label: `Text ${index + 1} · ${item.text || 'Empty'}`
+            }))}
+            onChange={(value) => setSelectedCustomTextId(value)}
+          />
+          {selectedCustomText && (
+            <div className="mrp-design-fields">
+              <Field label="Text">
+                <input
+                  type="text"
+                  value={selectedCustomText.text}
+                  maxLength={100}
+                  onChange={(event) => patchSelectedCustomText({ text: event.target.value })}
+                />
+              </Field>
+              <label className="mrp-design-checkbox">
+                <input
+                  type="checkbox"
+                  checked={selectedCustomText.visible}
+                  onChange={(event) => patchSelectedCustomText({ visible: event.target.checked })}
+                />
+                Show this text
+              </label>
+              <NumberField label="Font size" value={selectedCustomText.fontSize} min={4} max={30} suffix="pt" onChange={(value) => patchSelectedCustomText({ fontSize: value })} />
+              <SelectField label="Font family" value={selectedCustomText.fontFamily} options={fontOptions.map((font) => ({ value: font, label: font }))} onChange={(value) => patchSelectedCustomText({ fontFamily: value })} />
+              <SelectField label="Font weight" value={String(selectedCustomText.fontWeight)} options={weightOptions.map((weight) => ({ value: String(weight), label: String(weight) }))} onChange={(value) => patchSelectedCustomText({ fontWeight: Number(value) })} />
+              <ColorField label="Text color" value={selectedCustomText.color} onChange={(value) => patchSelectedCustomText({ color: value })} />
+              <SelectField label="Alignment" value={selectedCustomText.align} options={alignmentOptions} onChange={(value) => patchSelectedCustomText({ align: value })} />
+              <NumberField label="Position X" value={selectedCustomText.xMm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => patchSelectedCustomText({ xMm: value })} />
+              <NumberField label="Position Y" value={selectedCustomText.yMm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => patchSelectedCustomText({ yMm: value })} />
+              <NumberField label="Rotation" value={selectedCustomText.rotationDeg} min={-180} max={180} suffix="°" onChange={(value) => patchSelectedCustomText({ rotationDeg: value })} />
+              <label className="mrp-design-checkbox">
+                <input
+                  type="checkbox"
+                  checked={selectedCustomText.flipX}
+                  onChange={(event) => patchSelectedCustomText({ flipX: event.target.checked })}
+                />
+                Flip horizontally
+              </label>
+              <label className="mrp-design-checkbox">
+                <input
+                  type="checkbox"
+                  checked={selectedCustomText.flipY}
+                  onChange={(event) => patchSelectedCustomText({ flipY: event.target.checked })}
+                />
+                Flip vertically
+              </label>
+              <div className="mrp-design-manager-actions">
+                <button type="button" onClick={addSelectedElement} disabled={!isDesignReady || isSaving}>
+                  <Plus size={14} /> Add another text
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    patchCustomTexts((items) => items.filter((item) => item.id !== selectedCustomText.id));
+                    setSelectedCustomTextId('');
+                    setPlacementElement((current) => current === `customText:${selectedCustomText.id}` ? '' : current);
+                  }}
+                >
+                  Delete text
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        <p className="mrp-element-selection-hint">Use + Place to add your first independent text element.</p>
+      )}
+    </section>
+  );
+
   return (
-    <div className="mrp-design-overlay" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
-    }}>
+    <div className="mrp-design-overlay" role="presentation">
       <section className="mrp-design-dialog" role="dialog" aria-modal="true" aria-labelledby="mrp-design-title">
         <header className="mrp-design-header">
           <div>
@@ -999,10 +1243,19 @@ export default function MRPStripDesignSettings({
                     />
                     <button
                       type="button"
-                      onClick={addSelectedElement}
+                      onClick={() => {
+                        if (placementElement) {
+                          setPlacementElement('');
+                          setPlacementMessage('Placement cancelled.');
+                          return;
+                        }
+                        addSelectedElement();
+                      }}
                       disabled={!isDesignReady || isSaving || !activeElementToAdd}
                       aria-label={placementElement
-                        ? `Cancel placement of ${availableElementLabels[placementElement] || 'element'}`
+                        ? `Cancel placement of ${placementElement.startsWith('customText:')
+                          ? 'custom text'
+                          : availableElementLabels[placementElement] || 'element'}`
                         : `Place ${availableElementLabels[activeElementToAdd] || 'element'} on preview`}
                       aria-pressed={Boolean(placementElement)}
                       title={placementElement ? 'Cancel placement' : 'Choose a tag in the preview to place this element'}
@@ -1151,7 +1404,11 @@ export default function MRPStripDesignSettings({
                   </div>
                 </section>
 
-              {activeElementToAdd === 'dividerLine' ? dividerEditor : activeElementToAdd ? (
+              {activeElementToAdd === 'dividerLine'
+                ? dividerEditor
+                : activeElementToAdd === 'customText'
+                  ? customTextEditor
+                  : activeElementToAdd ? (
               <DesignSection title={`${availableElementLabels[activeElementToAdd]} settings`}>
                 <div className="mrp-position-controls">
                   <span className="mrp-position-nudge-label">
@@ -1260,6 +1517,15 @@ export default function MRPStripDesignSettings({
                     <ColorField label="Font color" value={settings.salePrice.color} onChange={(value) => update('salePrice', 'color', value)} />
                     <SelectField label="Alignment" value={settings.salePrice.align} options={alignmentOptions} onChange={(value) => update('salePrice', 'align', value)} />
                     <NumberField label="Letter spacing" value={settings.salePrice.letterSpacingPx} min={-10} max={20} step={0.5} suffix="px" onChange={(value) => update('salePrice', 'letterSpacingPx', value)} />
+                  </>
+                )}
+                {activeElementToAdd === 'discount' && (
+                  <>
+                    <NumberField label="Font size" value={settings.discount.fontSize} min={4} max={30} suffix="pt" onChange={(value) => update('discount', 'fontSize', value)} />
+                    <SelectField label="Font family" value={settings.discount.fontFamily} options={fontOptions} onChange={(value) => update('discount', 'fontFamily', value)} />
+                    <SelectField label="Font weight" value={settings.discount.fontWeight} options={weightOptions} onChange={(value) => update('discount', 'fontWeight', Number(value))} />
+                    <ColorField label="Font color" value={settings.discount.color} onChange={(value) => update('discount', 'color', value)} />
+                    <SelectField label="Alignment" value={settings.discount.align} options={alignmentOptions} onChange={(value) => update('discount', 'align', value)} />
                   </>
                 )}
                 {activeElementToAdd === 'productName' && (
@@ -1438,7 +1704,9 @@ export default function MRPStripDesignSettings({
             )}
             {placementElement && (
               <p className="mrp-element-placement-hint" role="status">
-                Click inside a tag to place {availableElementLabels[placementElement]}. You can drag it afterward.
+                Click inside a tag to place {placementElement.startsWith('customText:')
+                  ? 'custom text'
+                  : availableElementLabels[placementElement]}. You can drag it afterward.
               </p>
             )}
             {placementMessage && (
@@ -1514,7 +1782,7 @@ export default function MRPStripDesignSettings({
                   </label>
                   <details open>
                     <summary>Edit top divider</summary>
-                    <NumberField label="Top length" value={settings.nmMart.headerDividerLengthMm} min={5} max={100} suffix="%" onChange={(value) => update('nmMart', 'headerDividerLengthMm', value)} />
+                    <NumberField label="Top length" value={settings.nmMart.headerDividerLengthMm} min={5} max={200} suffix="%" onChange={(value) => update('nmMart', 'headerDividerLengthMm', value)} />
                     <NumberField label="Thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
                     <NumberField label="Top angle" value={settings.nmMart.headerDividerRotationDeg} min={-180} max={180} suffix="°" onChange={(value) => update('nmMart', 'headerDividerRotationDeg', value)} />
                     <NumberField label="Position X" value={settings.nmMart.headerDividerXmm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'headerDividerXmm', value)} />
@@ -1538,7 +1806,7 @@ export default function MRPStripDesignSettings({
                   </label>
                   <details open>
                     <summary>Edit bottom divider</summary>
-                    <NumberField label="Bottom length" value={settings.nmMart.footerDividerLengthMm} min={5} max={100} suffix="%" onChange={(value) => update('nmMart', 'footerDividerLengthMm', value)} />
+                    <NumberField label="Bottom length" value={settings.nmMart.footerDividerLengthMm} min={5} max={200} suffix="%" onChange={(value) => update('nmMart', 'footerDividerLengthMm', value)} />
                     <NumberField label="Thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
                     <NumberField label="Bottom angle" value={settings.nmMart.footerDividerRotationDeg} min={-180} max={180} suffix="°" onChange={(value) => update('nmMart', 'footerDividerRotationDeg', value)} />
                     <NumberField label="Position X" value={settings.nmMart.footerDividerXmm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'footerDividerXmm', value)} />
@@ -1613,7 +1881,14 @@ export default function MRPStripDesignSettings({
                             : `Row ${Math.floor(cellIndex / previewPageInfo.columns) + 1}, column ${cellIndex % previewPageInfo.columns + 1}`}
                         >
                           {previewProduct
-                            ? <MRPStripPrintTag product={previewProduct} design={previewCellSettings} layoutId={printLayout} />
+                            ? (
+                              <MRPStripPrintTag
+                                product={previewProduct}
+                                design={previewCellSettings}
+                                layoutId={printLayout}
+                                showDiscountPlaceholder={activeElementToAdd === 'discount'}
+                              />
+                            )
                             : cellIndex + 1}
                         </button>
                       );

@@ -1162,9 +1162,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
       )}
 
       {editingItem && (
-        <div className="fixed inset-0 z-[500] flex items-center justify-center bg-slate-950/50 p-4" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setEditingItem(null);
-        }}>
+        <div className="fixed inset-0 z-[500] flex items-center justify-center bg-slate-950/50 p-4" role="presentation">
           <form
             role="dialog"
             aria-modal="true"
@@ -1218,9 +1216,6 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
         <div
           className="mrp-camera-overlay"
           role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setShowCameraScanner(false);
-          }}
         >
           <section className="mrp-camera-dialog" role="dialog" aria-modal="true" aria-labelledby="mrp-camera-title">
             <header className="mrp-camera-header">
