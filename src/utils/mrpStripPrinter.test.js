@@ -7,6 +7,7 @@ import {
   createNmMartDesignSettings,
   DESIGN_POSITION_NUDGE_MM,
   DEFAULT_DESIGN_ID,
+  MAX_PRINT_ELEMENT_SIZE,
   getDividerPositionLimits,
   normalizeDesignSettings,
   normalizeDesignCollection,
@@ -110,6 +111,50 @@ test('custom grid fit warnings report printable-area overflow for portrait and l
   });
   assert.equal(landscape.orientation, 'landscape');
   assert.equal(landscape.fits, true);
+});
+
+test('custom table offsets persist and report overflow when moved beyond printable bounds', () => {
+  const grid = {
+    ...createDefaultDesignSettings().customGrid,
+    rows: 2,
+    columns: 2,
+    columnWidthMm: 60,
+    rowHeightMm: 30,
+    horizontalGapMm: 2,
+    verticalGapMm: 2,
+    tableOffsetXmm: 100,
+    tableOffsetYmm: 230
+  };
+  const normalized = normalizeDesignSettings({
+    ...createDefaultDesignSettings(),
+    customGrid: grid
+  });
+  const layout = getPrintLayoutInfo('custom', normalized.customGrid);
+
+  assert.equal(normalized.customGrid.tableOffsetXmm, 100);
+  assert.equal(normalized.customGrid.tableOffsetYmm, 230);
+  assert.equal(layout.fits, false);
+  assert.ok(layout.overflowWidthMm > 0);
+  assert.ok(layout.overflowHeightMm > 0);
+});
+
+test('design elements accept sizes and positions above the former editor caps', () => {
+  const defaults = createDefaultDesignSettings();
+  const normalized = normalizeDesignSettings({
+    ...defaults,
+    salePrice: { ...defaults.salePrice, fontSize: 160, xMm: 40 },
+    tag: { ...defaults.tag, borderWidthMm: 3, widthMm: 300 },
+    customLines: [{ id: 'long-divider', lengthMm: 300, widthMm: 3 }],
+    customTexts: [{ id: 'large-text', text: 'Large', fontSize: 120, xMm: 40 }]
+  });
+
+  assert.equal(normalized.salePrice.fontSize, 160);
+  assert.equal(normalized.salePrice.xMm, 40);
+  assert.equal(normalized.tag.borderWidthMm, 3);
+  assert.equal(normalized.tag.widthMm, 300);
+  assert.equal(normalized.customLines[0].lengthMm, 300);
+  assert.equal(normalized.customTexts[0].fontSize, 120);
+  assert.equal(normalized.customTexts[0].xMm, 40);
 });
 
 test('A4 layout cells keep exact printable dimensions and cap custom sizes to the selected cell', () => {
@@ -349,8 +394,8 @@ test('existing NM MART divider rows can be removed independently', () => {
   assert.equal(normalized.nmMart.footerDividerLengthMm, 200);
   assert.throws(() => normalizeDesignSettings({
     ...createNmMartDesignSettings(),
-    nmMart: { ...createNmMartDesignSettings().nmMart, footerDividerLengthMm: 200.1 }
-  }), /Bottom divider length must be between 5 and 200\./);
+    nmMart: { ...createNmMartDesignSettings().nmMart, footerDividerLengthMm: MAX_PRINT_ELEMENT_SIZE + 0.1 }
+  }), /Bottom divider length must be between 1 and 1000\./);
 });
 
 test('custom divider lines survive normalization with independent angle and size', () => {
@@ -377,8 +422,8 @@ test('custom divider lines survive normalization with independent angle and size
  }]);
  assert.throws(() => normalizeDesignSettings({
    ...createDefaultDesignSettings(),
-   customLines: [{ ...normalized.customLines[0], lengthMm: 200.1 }]
- }), /Divider line length must be between 5 and 200\./);
+   customLines: [{ ...normalized.customLines[0], lengthMm: MAX_PRINT_ELEMENT_SIZE + 0.1 }]
+ }), /Divider line length must be between 1 and 1000\./);
 });
 
 test('multiple custom text elements retain independent content, styling, visibility, and positions', () => {
@@ -410,8 +455,8 @@ test('multiple custom text elements retain independent content, styling, visibil
   assert.equal(normalized.customTexts[1].text, 'Pack of 2');
   assert.throws(() => normalizeDesignSettings({
     ...design,
-    customTexts: [{ id: 'bad-size', text: 'Too large', fontSize: 31 }]
-  }), /Custom text font size must be between 4 and 30\./);
+    customTexts: [{ id: 'bad-size', text: 'Too large', fontSize: MAX_PRINT_ELEMENT_SIZE + 1 }]
+  }), /Custom text font size must be between 1 and 1000\./);
 });
 
 test('custom page and individual cell designs survive normalization independently', () => {

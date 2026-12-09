@@ -1127,6 +1127,9 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
                   <div
                     className={`mrp-print-grid mrp-print-grid--${printLayout}`}
                     style={printLayout === 'custom' ? {
+                      position: 'relative',
+                      left: `${layoutInfo.tableOffsetXmm}mm`,
+                      top: `${layoutInfo.tableOffsetYmm}mm`,
                       width: `${layoutInfo.tableWidthMm}mm`,
                       height: `${layoutInfo.tableHeightMm}mm`,
                       gridTemplateColumns: `repeat(${layoutInfo.columns}, ${layoutInfo.tagWidthMm}mm)`,

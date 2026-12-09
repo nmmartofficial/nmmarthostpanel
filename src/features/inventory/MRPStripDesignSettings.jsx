@@ -20,6 +20,7 @@ import {
   getPrintLayoutInfo,
   getPrintTagDimensions,
   moveDesignPositionByPixels,
+  MAX_PRINT_ELEMENT_SIZE,
   normalizeDesignSettings,
   nudgeDesignPosition,
   PRINT_PAGE_MARGIN_MM,
@@ -408,9 +409,7 @@ export default function MRPStripDesignSettings({
   const handlePreviewPointerMove = (event) => {
     const drag = designDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    const positionLimits = drag.builtInDivider || drag.customLineId
-      ? dividerPositionLimits
-      : { x: 30, y: 30 };
+    const positionLimits = dividerPositionLimits;
     const nextPosition = moveDesignPositionByPixels(
       drag.initialX,
       drag.initialY,
@@ -568,6 +567,8 @@ export default function MRPStripDesignSettings({
     updateGrid({
       pageSize,
       ...dimensions,
+      tableOffsetXmm: Math.max(-dimensions.pageWidthMm, Math.min(dimensions.pageWidthMm, grid.tableOffsetXmm)),
+      tableOffsetYmm: Math.max(-dimensions.pageHeightMm, Math.min(dimensions.pageHeightMm, grid.tableOffsetYmm)),
       columns: Math.min(grid.columns, Math.floor(printableWidthMm / CUSTOM_GRID_MIN_TAG_MM)),
       rows: Math.min(grid.rows, Math.floor(printableHeightMm / CUSTOM_GRID_MIN_TAG_MM))
     });
@@ -577,18 +578,20 @@ export default function MRPStripDesignSettings({
     const pageHeightMm = field === 'pageHeightMm' ? value : grid.pageHeightMm;
     updateGrid({
       [field]: value,
+      tableOffsetXmm: Math.max(-pageWidthMm, Math.min(pageWidthMm, grid.tableOffsetXmm)),
+      tableOffsetYmm: Math.max(-pageHeightMm, Math.min(pageHeightMm, grid.tableOffsetYmm)),
       columns: Math.min(grid.columns, Math.floor((pageWidthMm - PRINT_PAGE_MARGIN_MM * 2) / CUSTOM_GRID_MIN_TAG_MM)),
       rows: Math.min(grid.rows, Math.floor((pageHeightMm - PRINT_PAGE_MARGIN_MM * 2) / CUSTOM_GRID_MIN_TAG_MM))
     });
   };
   const setTableWidth = (tableWidthMm) => {
     const columnWidthMm = (tableWidthMm - (grid.columns - 1) * grid.horizontalGapMm) / grid.columns;
-    if (columnWidthMm < CUSTOM_GRID_MIN_TAG_MM) return;
+    if (columnWidthMm < 1) return;
     updateGrid({ columnWidthMm: Number(columnWidthMm.toFixed(2)) });
   };
   const setTableHeight = (tableHeightMm) => {
     const rowHeightMm = (tableHeightMm - (grid.rows - 1) * grid.verticalGapMm) / grid.rows;
-    if (rowHeightMm < CUSTOM_GRID_MIN_TAG_MM) return;
+    if (rowHeightMm < 1) return;
     updateGrid({ rowHeightMm: Number(rowHeightMm.toFixed(2)) });
   };
   const openCustomTable = () => {
@@ -853,8 +856,8 @@ export default function MRPStripDesignSettings({
       ? previewPageInfo.printableWidthMm - previewTableWidthMm
       : (previewPageInfo.printableWidthMm - previewTableWidthMm) / 2;
   const previewTableStyle = {
-    left: `${(previewPageMarginMm + previewTableOffsetX) / previewPageWidthMm * 100}%`,
-    top: `${previewPageMarginMm / previewPageHeightMm * 100}%`,
+    left: `${(previewPageMarginMm + previewTableOffsetX + (previewMode === 'single' || printLayout !== 'custom' ? 0 : grid.tableOffsetXmm)) / previewPageWidthMm * 100}%`,
+    top: `${(previewPageMarginMm + (previewMode === 'single' || printLayout !== 'custom' ? 0 : grid.tableOffsetYmm)) / previewPageHeightMm * 100}%`,
     width: `${previewTableWidthMm / previewPageWidthMm * 100}%`,
     height: `${previewTableHeightMm / previewPageHeightMm * 100}%`,
     gridTemplateColumns: `repeat(${previewMode === 'single' ? 1 : previewPageInfo.columns}, minmax(0, 1fr))`,
@@ -867,6 +870,8 @@ export default function MRPStripDesignSettings({
     : Array.from({ length: previewPageInfo.tagsPerPage }, (_, cellIndex) => cellIndex);
   const maxGridRows = Math.floor(gridLayout.printableHeightMm / CUSTOM_GRID_MIN_TAG_MM);
   const maxGridColumns = Math.floor(gridLayout.printableWidthMm / CUSTOM_GRID_MIN_TAG_MM);
+  const maxElementPositionX = dividerPositionLimits.x;
+  const maxElementPositionY = dividerPositionLimits.y;
   const selectedPosition = activePositionElement
     ? POSITIONABLE_ELEMENTS[activePositionElement]
     : null;
@@ -894,10 +899,11 @@ export default function MRPStripDesignSettings({
   const nudgeSelectedElement = (axis, direction) => {
     if (!selectedPosition || !selectedPositionSettings) return;
     const field = axis === 'x' ? selectedPosition.xField : selectedPosition.yField;
+    const limit = axis === 'x' ? dividerPositionLimits.x : dividerPositionLimits.y;
     update(
       selectedPosition.section,
       field,
-      nudgeDesignPosition(selectedPositionSettings[field], direction)
+      nudgeDesignPosition(selectedPositionSettings[field], direction, limit)
     );
   };
   const selectedDividerValue = selectedCustomLine
@@ -999,10 +1005,10 @@ export default function MRPStripDesignSettings({
                 <ColorField label="Line color" value={selectedCustomLine.color} onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
                   line.id === selectedCustomLine.id ? { ...line, color: value } : line
                 )))} />
-                <NumberField label="Length" value={selectedCustomLine.lengthMm} min={5} max={200} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                <NumberField label="Length" value={selectedCustomLine.lengthMm} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
                   line.id === selectedCustomLine.id ? { ...line, lengthMm: value } : line
                 )))} />
-                <NumberField label="Thickness" value={selectedCustomLine.widthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                <NumberField label="Thickness" value={selectedCustomLine.widthMm} min={0.1} max={MAX_PRINT_ELEMENT_SIZE} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
                   line.id === selectedCustomLine.id ? { ...line, widthMm: value } : line
                 )))} />
                 <NumberField label="Angle" value={selectedCustomLine.rotationDeg} min={-180} max={180} suffix="°" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
@@ -1051,9 +1057,9 @@ export default function MRPStripDesignSettings({
                   />
                   Show divider
                 </label>
-                <NumberField label="Length" value={settings.nmMart[selectedBuiltInDivider.length]} min={5} max={200} suffix="%" onChange={(value) => update('nmMart', selectedBuiltInDivider.length, value)} />
+                <NumberField label="Length" value={settings.nmMart[selectedBuiltInDivider.length]} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="%" onChange={(value) => update('nmMart', selectedBuiltInDivider.length, value)} />
                 <ColorField label="Line color" value={settings.nmMart.dividerColor} onChange={(value) => update('nmMart', 'dividerColor', value)} />
-                <NumberField label="Thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
+                <NumberField label="Thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={MAX_PRINT_ELEMENT_SIZE} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
                 <NumberField label="Angle" value={settings.nmMart[selectedBuiltInDivider.rotation]} min={-180} max={180} suffix="°" onChange={(value) => update('nmMart', selectedBuiltInDivider.rotation, value)} />
                 <NumberField label="Position X" value={settings.nmMart[selectedBuiltInDivider.x]} min={-dividerPositionLimits.x} max={dividerPositionLimits.x} step={0.1} suffix="mm" onChange={(value) => update('nmMart', selectedBuiltInDivider.x, value)} />
                 <NumberField label="Position Y" value={settings.nmMart[selectedBuiltInDivider.y]} min={-dividerPositionLimits.y} max={dividerPositionLimits.y} step={0.1} suffix="mm" onChange={(value) => update('nmMart', selectedBuiltInDivider.y, value)} />
@@ -1119,13 +1125,13 @@ export default function MRPStripDesignSettings({
                 />
                 Show this text
               </label>
-              <NumberField label="Font size" value={selectedCustomText.fontSize} min={4} max={30} suffix="pt" onChange={(value) => patchSelectedCustomText({ fontSize: value })} />
+              <NumberField label="Font size" value={selectedCustomText.fontSize} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="pt" onChange={(value) => patchSelectedCustomText({ fontSize: value })} />
               <SelectField label="Font family" value={selectedCustomText.fontFamily} options={fontOptions.map((font) => ({ value: font, label: font }))} onChange={(value) => patchSelectedCustomText({ fontFamily: value })} />
               <SelectField label="Font weight" value={String(selectedCustomText.fontWeight)} options={weightOptions.map((weight) => ({ value: String(weight), label: String(weight) }))} onChange={(value) => patchSelectedCustomText({ fontWeight: Number(value) })} />
               <ColorField label="Text color" value={selectedCustomText.color} onChange={(value) => patchSelectedCustomText({ color: value })} />
               <SelectField label="Alignment" value={selectedCustomText.align} options={alignmentOptions} onChange={(value) => patchSelectedCustomText({ align: value })} />
-              <NumberField label="Position X" value={selectedCustomText.xMm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => patchSelectedCustomText({ xMm: value })} />
-              <NumberField label="Position Y" value={selectedCustomText.yMm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => patchSelectedCustomText({ yMm: value })} />
+              <NumberField label="Position X" value={selectedCustomText.xMm} min={-maxElementPositionX} max={maxElementPositionX} step={0.1} suffix="mm" onChange={(value) => patchSelectedCustomText({ xMm: value })} />
+              <NumberField label="Position Y" value={selectedCustomText.yMm} min={-maxElementPositionY} max={maxElementPositionY} step={0.1} suffix="mm" onChange={(value) => patchSelectedCustomText({ yMm: value })} />
               <NumberField label="Rotation" value={selectedCustomText.rotationDeg} min={-180} max={180} suffix="°" onChange={(value) => patchSelectedCustomText({ rotationDeg: value })} />
               <label className="mrp-design-checkbox">
                 <input
@@ -1331,18 +1337,15 @@ export default function MRPStripDesignSettings({
                     <button type="button" onClick={() => updateGrid({ columns: Math.min(maxGridColumns, grid.columns + 1) })} disabled={grid.columns >= maxGridColumns}>Add Column (+)</button>
                     <button type="button" onClick={() => updateGrid({ columns: Math.max(1, grid.columns - 1) })} disabled={grid.columns <= 1}>Remove Column (−)</button>
                   </div>
-                  <NumberField label="Row / tag height" value={grid.rowHeightMm} min={CUSTOM_GRID_MIN_TAG_MM} max={1000} step={0.1} suffix="mm" onChange={(value) => updateGrid({ rowHeightMm: value })} />
-                  <NumberField label="Column / tag width" value={grid.columnWidthMm} min={CUSTOM_GRID_MIN_TAG_MM} max={1000} step={0.1} suffix="mm" onChange={(value) => updateGrid({ columnWidthMm: value })} />
-                  <NumberField label="Horizontal gap" value={grid.horizontalGapMm} min={0} max={20} step={0.1} suffix="mm" onChange={(value) => updateGrid({ horizontalGapMm: value })} />
-                  <NumberField label="Vertical gap" value={grid.verticalGapMm} min={0} max={20} step={0.1} suffix="mm" onChange={(value) => updateGrid({ verticalGapMm: value })} />
+                  <NumberField label="Row / tag height" value={grid.rowHeightMm} min={1} max={MAX_PRINT_ELEMENT_SIZE} step={0.1} suffix="mm" onChange={(value) => updateGrid({ rowHeightMm: value })} />
+                  <NumberField label="Column / tag width" value={grid.columnWidthMm} min={1} max={MAX_PRINT_ELEMENT_SIZE} step={0.1} suffix="mm" onChange={(value) => updateGrid({ columnWidthMm: value })} />
+                  <NumberField label="Horizontal gap" value={grid.horizontalGapMm} min={0} max={MAX_PRINT_ELEMENT_SIZE} step={0.1} suffix="mm" onChange={(value) => updateGrid({ horizontalGapMm: value })} />
+                  <NumberField label="Vertical gap" value={grid.verticalGapMm} min={0} max={MAX_PRINT_ELEMENT_SIZE} step={0.1} suffix="mm" onChange={(value) => updateGrid({ verticalGapMm: value })} />
                   <NumberField
                     label="Table width"
                     value={Number(gridLayout.tableWidthMm.toFixed(2))}
-                    min={grid.columns * CUSTOM_GRID_MIN_TAG_MM + (grid.columns - 1) * grid.horizontalGapMm}
-                    max={Math.max(
-                      grid.pageWidthMm,
-                      grid.columns * CUSTOM_GRID_MIN_TAG_MM + (grid.columns - 1) * grid.horizontalGapMm
-                    )}
+                    min={grid.columns + (grid.columns - 1) * grid.horizontalGapMm}
+                    max={MAX_PRINT_ELEMENT_SIZE}
                     step={0.1}
                     suffix="mm"
                     onChange={setTableWidth}
@@ -1350,14 +1353,29 @@ export default function MRPStripDesignSettings({
                   <NumberField
                     label="Table height"
                     value={Number(gridLayout.tableHeightMm.toFixed(2))}
-                    min={grid.rows * CUSTOM_GRID_MIN_TAG_MM + (grid.rows - 1) * grid.verticalGapMm}
-                    max={Math.max(
-                      grid.pageHeightMm,
-                      grid.rows * CUSTOM_GRID_MIN_TAG_MM + (grid.rows - 1) * grid.verticalGapMm
-                    )}
+                    min={grid.rows + (grid.rows - 1) * grid.verticalGapMm}
+                    max={MAX_PRINT_ELEMENT_SIZE}
                     step={0.1}
                     suffix="mm"
                     onChange={setTableHeight}
+                  />
+                  <NumberField
+                    label="Table position X"
+                    value={grid.tableOffsetXmm}
+                    min={-grid.pageWidthMm}
+                    max={grid.pageWidthMm}
+                    step={0.1}
+                    suffix="mm"
+                    onChange={(value) => updateGrid({ tableOffsetXmm: value })}
+                  />
+                  <NumberField
+                    label="Table position Y"
+                    value={grid.tableOffsetYmm}
+                    min={-grid.pageHeightMm}
+                    max={grid.pageHeightMm}
+                    step={0.1}
+                    suffix="mm"
+                    onChange={(value) => updateGrid({ tableOffsetYmm: value })}
                   />
                   <SelectField
                     label="Table alignment"
@@ -1393,9 +1411,9 @@ export default function MRPStripDesignSettings({
                     </p>
                   ) : (
                     <p className="mrp-grid-fit-warning" role="alert">
-                      Table does not fit. Printable area is {gridLayout.printableWidthMm} × {gridLayout.printableHeightMm} mm; this table is {gridLayout.tableWidthMm.toFixed(1)} × {gridLayout.tableHeightMm.toFixed(1)} mm
+                      Table does not fit at this position. Printable area is {gridLayout.printableWidthMm} × {gridLayout.printableHeightMm} mm; this table is {gridLayout.tableWidthMm.toFixed(1)} × {gridLayout.tableHeightMm.toFixed(1)} mm
                       {gridLayout.overflowWidthMm > 0 ? ` (${gridLayout.overflowWidthMm.toFixed(1)} mm too wide)` : ''}
-                      {gridLayout.overflowHeightMm > 0 ? ` (${gridLayout.overflowHeightMm.toFixed(1)} mm too tall)` : ''}. Reduce rows, columns, tag size, or gaps. Printing is disabled until it fits.
+                      {gridLayout.overflowHeightMm > 0 ? ` (${gridLayout.overflowHeightMm.toFixed(1)} mm too tall)` : ''}. Adjust table position, size, rows, columns, or gaps until it fits. Printing is disabled until it fits.
                     </p>
                   )}
                   <p className="mrp-grid-preview-meta">
@@ -1420,7 +1438,7 @@ export default function MRPStripDesignSettings({
                       type="button"
                       aria-label={`Move ${selectedPosition.label} up`}
                       title={`Move up ${DESIGN_POSITION_NUDGE_MM} mm`}
-                      disabled={selectedPositionSettings[selectedPosition.yField] <= -30}
+                      disabled={selectedPositionSettings[selectedPosition.yField] <= -maxElementPositionY}
                       onClick={() => nudgeSelectedElement('y', -1)}
                     ><ArrowUp size={15} /></button>
                     <span />
@@ -1428,7 +1446,7 @@ export default function MRPStripDesignSettings({
                       type="button"
                       aria-label={`Move ${selectedPosition.label} left`}
                       title={`Move left ${DESIGN_POSITION_NUDGE_MM} mm`}
-                      disabled={selectedPositionSettings[selectedPosition.xField] <= -30}
+                      disabled={selectedPositionSettings[selectedPosition.xField] <= -maxElementPositionX}
                       onClick={() => nudgeSelectedElement('x', -1)}
                     ><ArrowLeft size={15} /></button>
                     <span className="mrp-position-pad-center">{DESIGN_POSITION_NUDGE_MM}</span>
@@ -1436,7 +1454,7 @@ export default function MRPStripDesignSettings({
                       type="button"
                       aria-label={`Move ${selectedPosition.label} right`}
                       title={`Move right ${DESIGN_POSITION_NUDGE_MM} mm`}
-                      disabled={selectedPositionSettings[selectedPosition.xField] >= 30}
+                      disabled={selectedPositionSettings[selectedPosition.xField] >= maxElementPositionX}
                       onClick={() => nudgeSelectedElement('x', 1)}
                     ><ArrowRight size={15} /></button>
                     <span />
@@ -1444,7 +1462,7 @@ export default function MRPStripDesignSettings({
                       type="button"
                       aria-label={`Move ${selectedPosition.label} down`}
                       title={`Move down ${DESIGN_POSITION_NUDGE_MM} mm`}
-                      disabled={selectedPositionSettings[selectedPosition.yField] >= 30}
+                      disabled={selectedPositionSettings[selectedPosition.yField] >= maxElementPositionY}
                       onClick={() => nudgeSelectedElement('y', 1)}
                     ><ArrowDown size={15} /></button>
                     <span />
@@ -1453,8 +1471,8 @@ export default function MRPStripDesignSettings({
                 <NumberField
                   label={`${selectedPosition.label} position X`}
                   value={selectedPositionSettings[selectedPosition.xField]}
-                  min={-30}
-                  max={30}
+                  min={-maxElementPositionX}
+                  max={maxElementPositionX}
                   step={0.1}
                   suffix="mm"
                   onChange={(value) => update(selectedPosition.section, selectedPosition.xField, value)}
@@ -1462,8 +1480,8 @@ export default function MRPStripDesignSettings({
                 <NumberField
                   label={`${selectedPosition.label} position Y`}
                   value={selectedPositionSettings[selectedPosition.yField]}
-                  min={-30}
-                  max={30}
+                  min={-maxElementPositionY}
+                  max={maxElementPositionY}
                   step={0.1}
                   suffix="mm"
                   onChange={(value) => update(selectedPosition.section, selectedPosition.yField, value)}
@@ -1511,7 +1529,7 @@ export default function MRPStripDesignSettings({
 
                 {activeElementToAdd === 'salePrice' && (
                   <>
-                    <NumberField label="Font size" value={settings.salePrice.fontSize} min={20} max={144} suffix="pt" onChange={(value) => update('salePrice', 'fontSize', value)} />
+                    <NumberField label="Font size" value={settings.salePrice.fontSize} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="pt" onChange={(value) => update('salePrice', 'fontSize', value)} />
                     <SelectField label="Font family" value={settings.salePrice.fontFamily} options={fontOptions} onChange={(value) => update('salePrice', 'fontFamily', value)} />
                     <SelectField label="Font weight" value={settings.salePrice.fontWeight} options={weightOptions} onChange={(value) => update('salePrice', 'fontWeight', Number(value))} />
                     <ColorField label="Font color" value={settings.salePrice.color} onChange={(value) => update('salePrice', 'color', value)} />
@@ -1521,7 +1539,7 @@ export default function MRPStripDesignSettings({
                 )}
                 {activeElementToAdd === 'discount' && (
                   <>
-                    <NumberField label="Font size" value={settings.discount.fontSize} min={4} max={30} suffix="pt" onChange={(value) => update('discount', 'fontSize', value)} />
+                    <NumberField label="Font size" value={settings.discount.fontSize} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="pt" onChange={(value) => update('discount', 'fontSize', value)} />
                     <SelectField label="Font family" value={settings.discount.fontFamily} options={fontOptions} onChange={(value) => update('discount', 'fontFamily', value)} />
                     <SelectField label="Font weight" value={settings.discount.fontWeight} options={weightOptions} onChange={(value) => update('discount', 'fontWeight', Number(value))} />
                     <ColorField label="Font color" value={settings.discount.color} onChange={(value) => update('discount', 'color', value)} />
@@ -1530,7 +1548,7 @@ export default function MRPStripDesignSettings({
                 )}
                 {activeElementToAdd === 'productName' && (
                   <>
-                    <NumberField label="Font size" value={settings.productName.fontSize} min={4} max={30} suffix="pt" onChange={(value) => update('productName', 'fontSize', value)} />
+                    <NumberField label="Font size" value={settings.productName.fontSize} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="pt" onChange={(value) => update('productName', 'fontSize', value)} />
                     <SelectField label="Font family" value={settings.productName.fontFamily} options={fontOptions} onChange={(value) => update('productName', 'fontFamily', value)} />
                     <SelectField label="Font weight" value={settings.productName.fontWeight} options={weightOptions} onChange={(value) => update('productName', 'fontWeight', Number(value))} />
                     <ColorField label="Font color" value={settings.productName.color} onChange={(value) => update('productName', 'color', value)} />
@@ -1540,7 +1558,7 @@ export default function MRPStripDesignSettings({
                 )}
                 {activeElementToAdd === 'mrp' && (
                   <>
-                    <NumberField label="Font size" value={settings.mrp.fontSize} min={4} max={24} suffix="pt" onChange={(value) => update('mrp', 'fontSize', value)} />
+                    <NumberField label="Font size" value={settings.mrp.fontSize} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="pt" onChange={(value) => update('mrp', 'fontSize', value)} />
                     <SelectField label="Font family" value={settings.mrp.fontFamily} options={fontOptions} onChange={(value) => update('mrp', 'fontFamily', value)} />
                     <SelectField label="Font weight" value={settings.mrp.fontWeight} options={weightOptions} onChange={(value) => update('mrp', 'fontWeight', Number(value))} />
                     <ColorField label="Font color" value={settings.mrp.color} onChange={(value) => update('mrp', 'color', value)} />
@@ -1561,11 +1579,11 @@ export default function MRPStripDesignSettings({
                     </Field>
                     <ColorField label="Background color" value={settings.label.backgroundColor} onChange={(value) => update('label', 'backgroundColor', value)} />
                     <ColorField label="Text color" value={settings.label.color} onChange={(value) => update('label', 'color', value)} />
-                    <NumberField label="Font size" value={settings.label.fontSize} min={4} max={18} suffix="pt" onChange={(value) => update('label', 'fontSize', value)} />
+                    <NumberField label="Font size" value={settings.label.fontSize} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="pt" onChange={(value) => update('label', 'fontSize', value)} />
                     <SelectField label="Font family" value={settings.label.fontFamily} options={fontOptions} onChange={(value) => update('label', 'fontFamily', value)} />
                     <SelectField label="Font weight" value={settings.label.fontWeight} options={weightOptions} onChange={(value) => update('label', 'fontWeight', Number(value))} />
                     <NumberField label="Width" value={settings.label.widthPercent} min={10} max={100} suffix="%" onChange={(value) => update('label', 'widthPercent', value)} />
-                    <NumberField label="Height" value={settings.label.heightMm} min={1} max={15} step={0.5} suffix="mm" onChange={(value) => update('label', 'heightMm', value)} />
+                    <NumberField label="Height" value={settings.label.heightMm} min={0.1} max={MAX_PRINT_ELEMENT_SIZE} step={0.5} suffix="mm" onChange={(value) => update('label', 'heightMm', value)} />
                   </>
                 )}
                 {activeElementToAdd === 'disclaimer' && (
@@ -1573,7 +1591,7 @@ export default function MRPStripDesignSettings({
                     <Field label="Disclaimer text">
                       <input maxLength={100} value={settings.disclaimer.text} onChange={(event) => update('disclaimer', 'text', event.target.value)} />
                     </Field>
-                    <NumberField label="Font size" value={settings.disclaimer.fontSize} min={4} max={14} suffix="pt" onChange={(value) => update('disclaimer', 'fontSize', value)} />
+                    <NumberField label="Font size" value={settings.disclaimer.fontSize} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="pt" onChange={(value) => update('disclaimer', 'fontSize', value)} />
                     <SelectField label="Font family" value={settings.disclaimer.fontFamily} options={fontOptions} onChange={(value) => update('disclaimer', 'fontFamily', value)} />
                     <SelectField label="Font weight" value={settings.disclaimer.fontWeight} options={weightOptions} onChange={(value) => update('disclaimer', 'fontWeight', Number(value))} />
                     <ColorField label="Font color" value={settings.disclaimer.color} onChange={(value) => update('disclaimer', 'color', value)} />
@@ -1589,7 +1607,7 @@ export default function MRPStripDesignSettings({
                         onChange={(event) => update('nmMart', 'brandText', event.target.value)}
                       />
                     </Field>
-                    <NumberField label="Font size" value={settings.nmMart.brandFontSize} min={4} max={30} suffix="pt" onChange={(value) => update('nmMart', 'brandFontSize', value)} />
+                    <NumberField label="Font size" value={settings.nmMart.brandFontSize} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="pt" onChange={(value) => update('nmMart', 'brandFontSize', value)} />
                     <SelectField label="Font family" value={settings.nmMart.brandFontFamily} options={fontOptions} onChange={(value) => update('nmMart', 'brandFontFamily', value)} />
                     <SelectField label="Font weight" value={settings.nmMart.brandFontWeight} options={weightOptions} onChange={(value) => update('nmMart', 'brandFontWeight', Number(value))} />
                     <ColorField label="Text color" value={settings.nmMart.brandColor} onChange={(value) => update('nmMart', 'brandColor', value)} />
@@ -1597,18 +1615,18 @@ export default function MRPStripDesignSettings({
                 )}
                 {activeElementToAdd === 'barcode' && (
                   <>
-                    <NumberField label="Font size" value={settings.nmMart.barcodeFontSize} min={4} max={30} suffix="pt" onChange={(value) => update('nmMart', 'barcodeFontSize', value)} />
+                    <NumberField label="Font size" value={settings.nmMart.barcodeFontSize} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="pt" onChange={(value) => update('nmMart', 'barcodeFontSize', value)} />
                     <SelectField label="Font family" value={settings.nmMart.barcodeFontFamily} options={fontOptions} onChange={(value) => update('nmMart', 'barcodeFontFamily', value)} />
                     <SelectField label="Font weight" value={settings.nmMart.barcodeFontWeight} options={weightOptions} onChange={(value) => update('nmMart', 'barcodeFontWeight', Number(value))} />
                     <ColorField label="Text color" value={settings.nmMart.barcodeColor} onChange={(value) => update('nmMart', 'barcodeColor', value)} />
                   </>
                 )}
                 {activeElementToAdd === 'qr' && (
-                  <NumberField label="QR size" value={settings.nmMart.qrSizeMm} min={3} max={20} step={0.5} suffix="mm" onChange={(value) => update('nmMart', 'qrSizeMm', value)} />
+                  <NumberField label="QR size" value={settings.nmMart.qrSizeMm} min={1} max={MAX_PRINT_ELEMENT_SIZE} step={0.5} suffix="mm" onChange={(value) => update('nmMart', 'qrSizeMm', value)} />
                 )}
                 {activeElementToAdd === 'packSize' && (
                   <>
-                    <NumberField label="Font size" value={settings.nmMart.packFontSize} min={4} max={30} suffix="pt" onChange={(value) => update('nmMart', 'packFontSize', value)} />
+                    <NumberField label="Font size" value={settings.nmMart.packFontSize} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="pt" onChange={(value) => update('nmMart', 'packFontSize', value)} />
                     <SelectField label="Font family" value={settings.nmMart.packFontFamily} options={fontOptions} onChange={(value) => update('nmMart', 'packFontFamily', value)} />
                     <SelectField label="Font weight" value={settings.nmMart.packFontWeight} options={weightOptions} onChange={(value) => update('nmMart', 'packFontWeight', Number(value))} />
                     <ColorField label="Text color" value={settings.nmMart.packColor} onChange={(value) => update('nmMart', 'packColor', value)} />
@@ -1619,7 +1637,7 @@ export default function MRPStripDesignSettings({
                     <Field label="Saving label">
                       <input maxLength={20} value={settings.nmMart.savingLabel} onChange={(event) => update('nmMart', 'savingLabel', event.target.value)} />
                     </Field>
-                    <NumberField label="Font size" value={settings.nmMart.savingFontSize} min={4} max={30} suffix="pt" onChange={(value) => update('nmMart', 'savingFontSize', value)} />
+                    <NumberField label="Font size" value={settings.nmMart.savingFontSize} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="pt" onChange={(value) => update('nmMart', 'savingFontSize', value)} />
                     <SelectField label="Font family" value={settings.nmMart.savingFontFamily} options={fontOptions} onChange={(value) => update('nmMart', 'savingFontFamily', value)} />
                     <SelectField label="Font weight" value={settings.nmMart.savingFontWeight} options={weightOptions} onChange={(value) => update('nmMart', 'savingFontWeight', Number(value))} />
                     <ColorField label="Text color" value={settings.nmMart.savingColor} onChange={(value) => update('nmMart', 'savingColor', value)} />
@@ -1643,24 +1661,24 @@ export default function MRPStripDesignSettings({
                     <p className="mrp-grid-preview-meta">Custom grid tag width and height are controlled by Column / tag width and Row / tag height above.</p>
                   ) : (
                     <>
-                      <NumberField label="Width (0 = layout size)" value={settings.tag.widthMm} min={0} max={250} step={0.1} suffix="mm" onChange={(value) => update('tag', 'widthMm', value)} />
-                      <NumberField label="Height (0 = layout size)" value={settings.tag.heightMm} min={0} max={200} step={0.1} suffix="mm" onChange={(value) => update('tag', 'heightMm', value)} />
+                      <NumberField label="Width (0 = layout size)" value={settings.tag.widthMm} min={0} max={MAX_PRINT_ELEMENT_SIZE} step={0.1} suffix="mm" onChange={(value) => update('tag', 'widthMm', value)} />
+                      <NumberField label="Height (0 = layout size)" value={settings.tag.heightMm} min={0} max={MAX_PRINT_ELEMENT_SIZE} step={0.1} suffix="mm" onChange={(value) => update('tag', 'heightMm', value)} />
                     </>
                   )}
                   <Field label="Tag background">
                     <output>White · fixed</output>
                   </Field>
                   <ColorField label="Border color" value={settings.tag.borderColor} onChange={(value) => update('tag', 'borderColor', value)} />
-                  <NumberField label="Border thickness" value={settings.tag.borderWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('tag', 'borderWidthMm', value)} />
-                  <NumberField label="Internal padding" value={settings.tag.paddingMm} min={0} max={10} step={0.5} suffix="mm" onChange={(value) => update('tag', 'paddingMm', value)} />
-                  <NumberField label="Element spacing" value={settings.tag.spacingMm} min={0} max={8} step={0.5} suffix="mm" onChange={(value) => update('tag', 'spacingMm', value)} />
+                  <NumberField label="Border thickness" value={settings.tag.borderWidthMm} min={0.1} max={MAX_PRINT_ELEMENT_SIZE} step={0.1} suffix="mm" onChange={(value) => update('tag', 'borderWidthMm', value)} />
+                  <NumberField label="Internal padding" value={settings.tag.paddingMm} min={0} max={MAX_PRINT_ELEMENT_SIZE} step={0.5} suffix="mm" onChange={(value) => update('tag', 'paddingMm', value)} />
+                  <NumberField label="Element spacing" value={settings.tag.spacingMm} min={0} max={MAX_PRINT_ELEMENT_SIZE} step={0.5} suffix="mm" onChange={(value) => update('tag', 'spacingMm', value)} />
                   <NumberField label="Left section" value={settings.tag.leftPercent} min={20} max={80} suffix="%" onChange={(value) => update('tag', 'leftPercent', value)} />
                   <Field label="Right section"><output>{100 - settings.tag.leftPercent}%</output></Field>
                   {settings.templateId === 'nmMart' && (
                     <>
                       <ColorField label="Typography color" value={settings.nmMart.textColor} onChange={(value) => update('nmMart', 'textColor', value)} />
                       <ColorField label="Divider color" value={settings.nmMart.dividerColor} onChange={(value) => update('nmMart', 'dividerColor', value)} />
-                      <NumberField label="Divider thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
+                      <NumberField label="Divider thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={MAX_PRINT_ELEMENT_SIZE} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
                     </>
                   )}
                 </div>
@@ -1735,19 +1753,19 @@ export default function MRPStripDesignSettings({
                           line.id === selectedCustomLine.id ? { ...line, color: value } : line
                         )))}
                       />
-                      <NumberField label="Length" value={selectedCustomLine.lengthMm} min={5} max={200} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                      <NumberField label="Length" value={selectedCustomLine.lengthMm} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
                         line.id === selectedCustomLine.id ? { ...line, lengthMm: value } : line
                       )))} />
-                      <NumberField label="Thickness" value={selectedCustomLine.widthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                      <NumberField label="Thickness" value={selectedCustomLine.widthMm} min={0.1} max={MAX_PRINT_ELEMENT_SIZE} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
                         line.id === selectedCustomLine.id ? { ...line, widthMm: value } : line
                       )))} />
                       <NumberField label="Angle" value={selectedCustomLine.rotationDeg} min={-180} max={180} suffix="°" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
                         line.id === selectedCustomLine.id ? { ...line, rotationDeg: value } : line
                       )))} />
-                      <NumberField label="Position X" value={selectedCustomLine.xMm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                      <NumberField label="Position X" value={selectedCustomLine.xMm} min={-dividerPositionLimits.x} max={dividerPositionLimits.x} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
                         line.id === selectedCustomLine.id ? { ...line, xMm: value } : line
                       )))} />
-                      <NumberField label="Position Y" value={selectedCustomLine.yMm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
+                      <NumberField label="Position Y" value={selectedCustomLine.yMm} min={-dividerPositionLimits.y} max={dividerPositionLimits.y} step={0.1} suffix="mm" onChange={(value) => patchCustomLines((lines) => lines.map((line) => (
                         line.id === selectedCustomLine.id ? { ...line, yMm: value } : line
                       )))} />
                       <div className="mrp-line-rotation-actions">
@@ -1782,11 +1800,11 @@ export default function MRPStripDesignSettings({
                   </label>
                   <details open>
                     <summary>Edit top divider</summary>
-                    <NumberField label="Top length" value={settings.nmMart.headerDividerLengthMm} min={5} max={200} suffix="%" onChange={(value) => update('nmMart', 'headerDividerLengthMm', value)} />
-                    <NumberField label="Thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
+                    <NumberField label="Top length" value={settings.nmMart.headerDividerLengthMm} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="%" onChange={(value) => update('nmMart', 'headerDividerLengthMm', value)} />
+                    <NumberField label="Thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={MAX_PRINT_ELEMENT_SIZE} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
                     <NumberField label="Top angle" value={settings.nmMart.headerDividerRotationDeg} min={-180} max={180} suffix="°" onChange={(value) => update('nmMart', 'headerDividerRotationDeg', value)} />
-                    <NumberField label="Position X" value={settings.nmMart.headerDividerXmm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'headerDividerXmm', value)} />
-                    <NumberField label="Position Y" value={settings.nmMart.headerDividerYmm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'headerDividerYmm', value)} />
+                    <NumberField label="Position X" value={settings.nmMart.headerDividerXmm} min={-dividerPositionLimits.x} max={dividerPositionLimits.x} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'headerDividerXmm', value)} />
+                    <NumberField label="Position Y" value={settings.nmMart.headerDividerYmm} min={-dividerPositionLimits.y} max={dividerPositionLimits.y} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'headerDividerYmm', value)} />
                     <div className="mrp-line-rotation-actions">
                       <button type="button" onClick={() => update('nmMart', 'headerDividerRotationDeg', Math.max(-180, settings.nmMart.headerDividerRotationDeg - 15))}><RotateCcw size={14} /> Left</button>
                       <button type="button" onClick={() => update('nmMart', 'headerDividerRotationDeg', Math.min(180, settings.nmMart.headerDividerRotationDeg + 15))}>Right</button>
@@ -1806,11 +1824,11 @@ export default function MRPStripDesignSettings({
                   </label>
                   <details open>
                     <summary>Edit bottom divider</summary>
-                    <NumberField label="Bottom length" value={settings.nmMart.footerDividerLengthMm} min={5} max={200} suffix="%" onChange={(value) => update('nmMart', 'footerDividerLengthMm', value)} />
-                    <NumberField label="Thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={2} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
+                    <NumberField label="Bottom length" value={settings.nmMart.footerDividerLengthMm} min={1} max={MAX_PRINT_ELEMENT_SIZE} suffix="%" onChange={(value) => update('nmMart', 'footerDividerLengthMm', value)} />
+                    <NumberField label="Thickness" value={settings.nmMart.dividerWidthMm} min={0.1} max={MAX_PRINT_ELEMENT_SIZE} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'dividerWidthMm', value)} />
                     <NumberField label="Bottom angle" value={settings.nmMart.footerDividerRotationDeg} min={-180} max={180} suffix="°" onChange={(value) => update('nmMart', 'footerDividerRotationDeg', value)} />
-                    <NumberField label="Position X" value={settings.nmMart.footerDividerXmm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'footerDividerXmm', value)} />
-                    <NumberField label="Position Y" value={settings.nmMart.footerDividerYmm} min={-30} max={30} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'footerDividerYmm', value)} />
+                    <NumberField label="Position X" value={settings.nmMart.footerDividerXmm} min={-dividerPositionLimits.x} max={dividerPositionLimits.x} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'footerDividerXmm', value)} />
+                    <NumberField label="Position Y" value={settings.nmMart.footerDividerYmm} min={-dividerPositionLimits.y} max={dividerPositionLimits.y} step={0.1} suffix="mm" onChange={(value) => update('nmMart', 'footerDividerYmm', value)} />
                     <div className="mrp-line-rotation-actions">
                       <button type="button" onClick={() => update('nmMart', 'footerDividerRotationDeg', Math.max(-180, settings.nmMart.footerDividerRotationDeg - 15))}><RotateCcw size={14} /> Left</button>
                       <button type="button" onClick={() => update('nmMart', 'footerDividerRotationDeg', Math.min(180, settings.nmMart.footerDividerRotationDeg + 15))}>Right</button>

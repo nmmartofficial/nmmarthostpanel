@@ -2,6 +2,7 @@ export const PRINT_TAGS_PER_PAGE = 12;
 export const DESIGN_POSITION_NUDGE_MM = 0.1;
 export const PRINT_PAGE_MARGIN_MM = 5;
 export const CUSTOM_GRID_MIN_TAG_MM = 5;
+export const MAX_PRINT_ELEMENT_SIZE = 1000;
 export const PRINT_LAYOUTS = {
   legacy12: { id: 'legacy12', label: '12 tags · 2 × 6 · A4 landscape', columns: 2, rows: 6, tagsPerPage: 12, orientation: 'landscape', pageWidthMm: 297, pageHeightMm: 210, printableWidthMm: 287, printableHeightMm: 200, tagWidthMm: 143.5, tagHeightMm: 33.333333, horizontalGapMm: 0, verticalGapMm: 0 },
   compact24: { id: 'compact24', label: '24 tags · 3 × 8 · A4 portrait', columns: 3, rows: 8, tagsPerPage: 24, orientation: 'portrait', pageWidthMm: 210, pageHeightMm: 297, printableWidthMm: 200, printableHeightMm: 287, tagWidthMm: 66, tagHeightMm: 35, horizontalGapMm: 1, verticalGapMm: 1 },
@@ -47,6 +48,8 @@ export const createDefaultDesignSettings = () => ({
     pageSize: 'a4Portrait',
     pageWidthMm: 210,
     pageHeightMm: 297,
+    tableOffsetXmm: 0,
+    tableOffsetYmm: 0,
     rows: 1,
     columns: 2,
     rowHeightMm: 30,
@@ -361,9 +364,9 @@ const normalizeDesignSettingsBase = (value) => {
   const label = section('label');
   const disclaimer = section('disclaimer');
   const tag = section('tag');
-  const tagWidthMm = validateNumber(tag.widthMm, 'Tag width', 0, 250);
-  const tagHeightMm = validateNumber(tag.heightMm, 'Tag height', 0, 200);
-  const maximumDividerPositionLimits = getDividerPositionLimits(250, 200);
+  const tagWidthMm = validateNumber(tag.widthMm, 'Tag width', 0, MAX_PRINT_ELEMENT_SIZE);
+  const tagHeightMm = validateNumber(tag.heightMm, 'Tag height', 0, MAX_PRINT_ELEMENT_SIZE);
+  const maximumDividerPositionLimits = getDividerPositionLimits(MAX_PRINT_ELEMENT_SIZE, MAX_PRINT_ELEMENT_SIZE);
   const nmMart = section('nmMart');
   const templateId = value.templateId ?? defaults.templateId;
   const layers = section('layers');
@@ -386,8 +389,8 @@ const normalizeDesignSettingsBase = (value) => {
         return {
           id: typeof line.id === 'string' && line.id.trim() ? line.id : `line-${index + 1}`,
           color: validateColor(line.color ?? '#111111', 'Divider line color'),
-          widthMm: validateNumber(line.widthMm ?? 0.45, 'Divider line thickness', 0.1, 2),
-          lengthMm: validateNumber(line.lengthMm ?? 30, 'Divider line length', 5, 200),
+          widthMm: validateNumber(line.widthMm ?? 0.45, 'Divider line thickness', 0.1, MAX_PRINT_ELEMENT_SIZE),
+          lengthMm: validateNumber(line.lengthMm ?? 30, 'Divider line length', 1, MAX_PRINT_ELEMENT_SIZE),
           xMm: validateNumber(line.xMm ?? 0, 'Divider line X position', -maximumDividerPositionLimits.x, maximumDividerPositionLimits.x),
           yMm: validateNumber(line.yMm ?? 0, 'Divider line Y position', -maximumDividerPositionLimits.y, maximumDividerPositionLimits.y),
           rotationDeg: validateNumber(line.rotationDeg ?? 0, 'Divider line rotation', -180, 180)
@@ -400,13 +403,13 @@ const normalizeDesignSettingsBase = (value) => {
         return {
           id: typeof item.id === 'string' && item.id.trim() ? item.id : `text-${index + 1}`,
           text: validateText(item.text ?? 'Text', 'Custom text', 100),
-          fontSize: validateNumber(item.fontSize ?? 8, 'Custom text font size', 4, 30),
+          fontSize: validateNumber(item.fontSize ?? 8, 'Custom text font size', 1, MAX_PRINT_ELEMENT_SIZE),
           fontFamily: validateFontFamily(item.fontFamily ?? 'Arial', 'Custom text'),
           fontWeight: validateFontWeight(item.fontWeight ?? 700, 'Custom text'),
           color: validateColor(item.color ?? '#111111', 'Custom text color'),
           align: validateAlignment(item.align ?? 'center', 'Custom text'),
-          xMm: validateNumber(item.xMm ?? 0, 'Custom text X position', -30, 30),
-          yMm: validateNumber(item.yMm ?? 0, 'Custom text Y position', -30, 30),
+          xMm: validateNumber(item.xMm ?? 0, 'Custom text X position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
+          yMm: validateNumber(item.yMm ?? 0, 'Custom text Y position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
           rotationDeg: validateNumber(item.rotationDeg ?? 0, 'Custom text rotation', -180, 180),
           flipX: validateBoolean(item.flipX ?? false, 'Custom text horizontal flip'),
           flipY: validateBoolean(item.flipY ?? false, 'Custom text vertical flip'),
@@ -439,12 +442,12 @@ const normalizeDesignSettingsBase = (value) => {
       ])
     ),
     salePrice: {
-      fontSize: validateNumber(salePrice.fontSize, 'Sale price font size', 20, 144),
+      fontSize: validateNumber(salePrice.fontSize, 'Sale price font size', 1, MAX_PRINT_ELEMENT_SIZE),
       fontFamily: validateFontFamily(salePrice.fontFamily, 'Sale price'),
       fontWeight: validateFontWeight(salePrice.fontWeight, 'Sale price'),
       color: validateColor(salePrice.color, 'Sale price color'),
-      xMm: validateNumber(salePrice.xMm, 'Sale price X position', -30, 30),
-      yMm: validateNumber(salePrice.yMm, 'Sale price Y position', -30, 30),
+      xMm: validateNumber(salePrice.xMm, 'Sale price X position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
+      yMm: validateNumber(salePrice.yMm, 'Sale price Y position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
       align: validateAlignment(salePrice.align, 'Sale price'),
       letterSpacingPx: validateNumber(salePrice.letterSpacingPx, 'Sale price letter spacing', -10, 20),
       rotationDeg: validateNumber(salePrice.rotationDeg, 'Sale price rotation', -180, 180),
@@ -452,38 +455,38 @@ const normalizeDesignSettingsBase = (value) => {
       flipY: validateBoolean(salePrice.flipY, 'Sale price vertical flip')
     },
     discount: {
-      fontSize: validateNumber(discount.fontSize, 'Discount font size', 4, 30),
+      fontSize: validateNumber(discount.fontSize, 'Discount font size', 1, MAX_PRINT_ELEMENT_SIZE),
       fontFamily: validateFontFamily(discount.fontFamily, 'Discount'),
       fontWeight: validateFontWeight(discount.fontWeight, 'Discount'),
       color: validateColor(discount.color, 'Discount color'),
       align: validateAlignment(discount.align, 'Discount'),
-      xMm: validateNumber(discount.xMm, 'Discount X position', -30, 30),
-      yMm: validateNumber(discount.yMm, 'Discount Y position', -30, 30),
+      xMm: validateNumber(discount.xMm, 'Discount X position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
+      yMm: validateNumber(discount.yMm, 'Discount Y position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
       rotationDeg: validateNumber(discount.rotationDeg, 'Discount rotation', -180, 180),
       flipX: validateBoolean(discount.flipX, 'Discount horizontal flip'),
       flipY: validateBoolean(discount.flipY, 'Discount vertical flip')
     },
     productName: {
-      fontSize: validateNumber(productName.fontSize, 'Product name font size', 4, 30),
+      fontSize: validateNumber(productName.fontSize, 'Product name font size', 1, MAX_PRINT_ELEMENT_SIZE),
       fontFamily: validateFontFamily(productName.fontFamily, 'Product name'),
       fontWeight: validateFontWeight(productName.fontWeight, 'Product name'),
       color: validateColor(productName.color, 'Product name color'),
       align: validateAlignment(productName.align, 'Product name'),
-      xMm: validateNumber(productName.xMm, 'Product name X position', -30, 30),
-      yMm: validateNumber(productName.yMm, 'Product name Y position', -30, 30),
+      xMm: validateNumber(productName.xMm, 'Product name X position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
+      yMm: validateNumber(productName.yMm, 'Product name Y position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
       lineHeight: validateNumber(productName.lineHeight, 'Product name line spacing', 0.7, 2.5),
       rotationDeg: validateNumber(productName.rotationDeg, 'Product name rotation', -180, 180),
       flipX: validateBoolean(productName.flipX, 'Product name horizontal flip'),
       flipY: validateBoolean(productName.flipY, 'Product name vertical flip')
     },
     mrp: {
-      fontSize: validateNumber(mrp.fontSize, 'MRP font size', 4, 24),
+      fontSize: validateNumber(mrp.fontSize, 'MRP font size', 1, MAX_PRINT_ELEMENT_SIZE),
       fontFamily: validateFontFamily(mrp.fontFamily, 'MRP'),
       color: validateColor(mrp.color, 'MRP color'),
       fontWeight: validateFontWeight(mrp.fontWeight, 'MRP'),
       strikethrough: mrp.strikethrough,
-      xMm: validateNumber(mrp.xMm, 'MRP X position', -30, 30),
-      yMm: validateNumber(mrp.yMm, 'MRP Y position', -30, 30),
+      xMm: validateNumber(mrp.xMm, 'MRP X position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
+      yMm: validateNumber(mrp.yMm, 'MRP Y position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
       align: validateAlignment(mrp.align, 'MRP'),
       labelText: validateText(mrp.labelText, 'MRP label', 20),
       rotationDeg: validateNumber(mrp.rotationDeg, 'MRP rotation', -180, 180),
@@ -493,25 +496,25 @@ const normalizeDesignSettingsBase = (value) => {
     label: {
       backgroundColor: validateColor(label.backgroundColor, 'Label background color'),
       color: validateColor(label.color, 'Label text color'),
-      fontSize: validateNumber(label.fontSize, 'Label font size', 4, 18),
+      fontSize: validateNumber(label.fontSize, 'Label font size', 1, MAX_PRINT_ELEMENT_SIZE),
       fontFamily: validateFontFamily(label.fontFamily, 'Label'),
       fontWeight: validateFontWeight(label.fontWeight, 'Label'),
       widthPercent: validateNumber(label.widthPercent, 'Label width', 10, 100),
-      heightMm: validateNumber(label.heightMm, 'Label height', 1, 15),
-      xMm: validateNumber(label.xMm, 'Label X position', -30, 30),
-      yMm: validateNumber(label.yMm, 'Label Y position', -30, 30),
+      heightMm: validateNumber(label.heightMm, 'Label height', 0.1, MAX_PRINT_ELEMENT_SIZE),
+      xMm: validateNumber(label.xMm, 'Label X position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
+      yMm: validateNumber(label.yMm, 'Label Y position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
       text: validateText(label.text, 'Label text', 100),
       rotationDeg: validateNumber(label.rotationDeg, 'Label rotation', -180, 180),
       flipX: validateBoolean(label.flipX, 'Label horizontal flip'),
       flipY: validateBoolean(label.flipY, 'Label vertical flip')
     },
     disclaimer: {
-      fontSize: validateNumber(disclaimer.fontSize, 'Disclaimer font size', 4, 14),
+      fontSize: validateNumber(disclaimer.fontSize, 'Disclaimer font size', 1, MAX_PRINT_ELEMENT_SIZE),
       fontFamily: validateFontFamily(disclaimer.fontFamily, 'Disclaimer'),
       fontWeight: validateFontWeight(disclaimer.fontWeight, 'Disclaimer'),
       color: validateColor(disclaimer.color, 'Disclaimer color'),
-      xMm: validateNumber(disclaimer.xMm, 'Disclaimer X position', -30, 30),
-      yMm: validateNumber(disclaimer.yMm, 'Disclaimer Y position', -30, 30),
+      xMm: validateNumber(disclaimer.xMm, 'Disclaimer X position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
+      yMm: validateNumber(disclaimer.yMm, 'Disclaimer Y position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
       align: validateAlignment(disclaimer.align, 'Disclaimer'),
       text: validateText(disclaimer.text, 'Disclaimer text', 100),
       rotationDeg: validateNumber(disclaimer.rotationDeg, 'Disclaimer rotation', -180, 180),
@@ -520,9 +523,9 @@ const normalizeDesignSettingsBase = (value) => {
     },
     tag: {
       borderColor: validateColor(tag.borderColor, 'Tag border color'),
-      borderWidthMm: validateNumber(tag.borderWidthMm, 'Tag border thickness', 0.1, 2),
-      paddingMm: validateNumber(tag.paddingMm, 'Tag internal padding', 0, 10),
-      spacingMm: validateNumber(tag.spacingMm, 'Tag element spacing', 0, 8),
+      borderWidthMm: validateNumber(tag.borderWidthMm, 'Tag border thickness', 0.1, MAX_PRINT_ELEMENT_SIZE),
+      paddingMm: validateNumber(tag.paddingMm, 'Tag internal padding', 0, MAX_PRINT_ELEMENT_SIZE),
+      spacingMm: validateNumber(tag.spacingMm, 'Tag element spacing', 0, MAX_PRINT_ELEMENT_SIZE),
       leftPercent: validateNumber(tag.leftPercent, 'Left section proportion', 20, 80),
       backgroundColor: '#FFFFFF',
       widthMm: tagWidthMm,
@@ -532,61 +535,61 @@ const normalizeDesignSettingsBase = (value) => {
       backgroundColor: '#FFFFFF',
       textColor: validateColor(nmMart.textColor, 'NM MART text color'),
       dividerColor: validateColor(nmMart.dividerColor, 'NM MART divider color'),
-      dividerWidthMm: validateNumber(nmMart.dividerWidthMm, 'Divider thickness', 0.1, 2),
+      dividerWidthMm: validateNumber(nmMart.dividerWidthMm, 'Divider thickness', 0.1, MAX_PRINT_ELEMENT_SIZE),
       headerDividerVisible: validateBoolean(nmMart.headerDividerVisible, 'Top divider visibility'),
       footerDividerVisible: validateBoolean(nmMart.footerDividerVisible, 'Bottom divider visibility'),
-      headerDividerLengthMm: validateNumber(nmMart.headerDividerLengthMm, 'Top divider length', 5, 200),
+      headerDividerLengthMm: validateNumber(nmMart.headerDividerLengthMm, 'Top divider length', 1, MAX_PRINT_ELEMENT_SIZE),
       headerDividerRotationDeg: validateNumber(nmMart.headerDividerRotationDeg, 'Top divider rotation', -180, 180),
       headerDividerXmm: validateNumber(nmMart.headerDividerXmm, 'Top divider X position', -maximumDividerPositionLimits.x, maximumDividerPositionLimits.x),
       headerDividerYmm: validateNumber(nmMart.headerDividerYmm, 'Top divider Y position', -maximumDividerPositionLimits.y, maximumDividerPositionLimits.y),
-      footerDividerLengthMm: validateNumber(nmMart.footerDividerLengthMm, 'Bottom divider length', 5, 200),
+      footerDividerLengthMm: validateNumber(nmMart.footerDividerLengthMm, 'Bottom divider length', 1, MAX_PRINT_ELEMENT_SIZE),
       footerDividerRotationDeg: validateNumber(nmMart.footerDividerRotationDeg, 'Bottom divider rotation', -180, 180),
       footerDividerXmm: validateNumber(nmMart.footerDividerXmm, 'Bottom divider X position', -maximumDividerPositionLimits.x, maximumDividerPositionLimits.x),
       footerDividerYmm: validateNumber(nmMart.footerDividerYmm, 'Bottom divider Y position', -maximumDividerPositionLimits.y, maximumDividerPositionLimits.y),
       brandText: validateText(nmMart.brandText, 'Brand heading', 60),
       brandColor: validateColor(nmMart.brandColor, 'Brand heading color'),
-      brandFontSize: validateNumber(nmMart.brandFontSize, 'Brand heading font size', 4, 30),
+      brandFontSize: validateNumber(nmMart.brandFontSize, 'Brand heading font size', 1, MAX_PRINT_ELEMENT_SIZE),
       brandFontWeight: validateFontWeight(nmMart.brandFontWeight, 'Brand heading'),
       brandFontFamily: validateFontFamily(nmMart.brandFontFamily, 'Brand heading'),
       brandRotationDeg: validateNumber(nmMart.brandRotationDeg, 'Brand heading rotation', -180, 180),
       brandFlipX: validateBoolean(nmMart.brandFlipX, 'Brand heading horizontal flip'),
       brandFlipY: validateBoolean(nmMart.brandFlipY, 'Brand heading vertical flip'),
-      brandXmm: validateNumber(nmMart.brandXmm, 'Brand heading X position', -30, 30),
-      brandYmm: validateNumber(nmMart.brandYmm, 'Brand heading Y position', -30, 30),
+      brandXmm: validateNumber(nmMart.brandXmm, 'Brand heading X position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
+      brandYmm: validateNumber(nmMart.brandYmm, 'Brand heading Y position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
       barcodeColor: validateColor(nmMart.barcodeColor, 'Barcode text color'),
-      barcodeFontSize: validateNumber(nmMart.barcodeFontSize, 'Barcode text font size', 4, 30),
+      barcodeFontSize: validateNumber(nmMart.barcodeFontSize, 'Barcode text font size', 1, MAX_PRINT_ELEMENT_SIZE),
       barcodeFontWeight: validateFontWeight(nmMart.barcodeFontWeight, 'Barcode text'),
       barcodeFontFamily: validateFontFamily(nmMart.barcodeFontFamily, 'Barcode text'),
       barcodeRotationDeg: validateNumber(nmMart.barcodeRotationDeg, 'Barcode rotation', -180, 180),
       barcodeFlipX: validateBoolean(nmMart.barcodeFlipX, 'Barcode horizontal flip'),
       barcodeFlipY: validateBoolean(nmMart.barcodeFlipY, 'Barcode vertical flip'),
-      barcodeXmm: validateNumber(nmMart.barcodeXmm, 'Barcode X position', -30, 30),
-      barcodeYmm: validateNumber(nmMart.barcodeYmm, 'Barcode Y position', -30, 30),
-      qrSizeMm: validateNumber(nmMart.qrSizeMm, 'QR code size', 3, 20),
+      barcodeXmm: validateNumber(nmMart.barcodeXmm, 'Barcode X position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
+      barcodeYmm: validateNumber(nmMart.barcodeYmm, 'Barcode Y position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
+      qrSizeMm: validateNumber(nmMart.qrSizeMm, 'QR code size', 1, MAX_PRINT_ELEMENT_SIZE),
       qrRotationDeg: validateNumber(nmMart.qrRotationDeg, 'QR code rotation', -180, 180),
       qrFlipX: validateBoolean(nmMart.qrFlipX, 'QR code horizontal flip'),
       qrFlipY: validateBoolean(nmMart.qrFlipY, 'QR code vertical flip'),
-      qrXmm: validateNumber(nmMart.qrXmm, 'QR X position', -30, 30),
-      qrYmm: validateNumber(nmMart.qrYmm, 'QR Y position', -30, 30),
+      qrXmm: validateNumber(nmMart.qrXmm, 'QR X position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
+      qrYmm: validateNumber(nmMart.qrYmm, 'QR Y position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
       packColor: validateColor(nmMart.packColor, 'Pack size color'),
-      packFontSize: validateNumber(nmMart.packFontSize, 'Pack size font size', 4, 30),
+      packFontSize: validateNumber(nmMart.packFontSize, 'Pack size font size', 1, MAX_PRINT_ELEMENT_SIZE),
       packFontWeight: validateFontWeight(nmMart.packFontWeight, 'Pack size'),
       packFontFamily: validateFontFamily(nmMart.packFontFamily, 'Pack size'),
       packRotationDeg: validateNumber(nmMart.packRotationDeg, 'Pack size rotation', -180, 180),
       packFlipX: validateBoolean(nmMart.packFlipX, 'Pack size horizontal flip'),
       packFlipY: validateBoolean(nmMart.packFlipY, 'Pack size vertical flip'),
-      packXmm: validateNumber(nmMart.packXmm, 'Pack size X position', -30, 30),
-      packYmm: validateNumber(nmMart.packYmm, 'Pack size Y position', -30, 30),
+      packXmm: validateNumber(nmMart.packXmm, 'Pack size X position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
+      packYmm: validateNumber(nmMart.packYmm, 'Pack size Y position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
       savingLabel: validateText(nmMart.savingLabel, 'Saving label', 20),
       savingColor: validateColor(nmMart.savingColor, 'Saving amount color'),
-      savingFontSize: validateNumber(nmMart.savingFontSize, 'Saving amount font size', 4, 30),
+      savingFontSize: validateNumber(nmMart.savingFontSize, 'Saving amount font size', 1, MAX_PRINT_ELEMENT_SIZE),
       savingFontWeight: validateFontWeight(nmMart.savingFontWeight, 'Saving amount'),
       savingFontFamily: validateFontFamily(nmMart.savingFontFamily, 'Saving amount'),
       savingRotationDeg: validateNumber(nmMart.savingRotationDeg, 'Saving amount rotation', -180, 180),
       savingFlipX: validateBoolean(nmMart.savingFlipX, 'Saving amount horizontal flip'),
       savingFlipY: validateBoolean(nmMart.savingFlipY, 'Saving amount vertical flip'),
-      savingXmm: validateNumber(nmMart.savingXmm, 'Saving X position', -30, 30),
-      savingYmm: validateNumber(nmMart.savingYmm, 'Saving Y position', -30, 30)
+      savingXmm: validateNumber(nmMart.savingXmm, 'Saving X position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2),
+      savingYmm: validateNumber(nmMart.savingYmm, 'Saving Y position', -MAX_PRINT_ELEMENT_SIZE / 2, MAX_PRINT_ELEMENT_SIZE / 2)
     },
     visibility: Object.fromEntries(
       Object.keys(defaults.visibility).map((field) => [field, visibility[field]])
@@ -604,12 +607,12 @@ const normalizeCustomGridSettings = (value, defaults = createDefaultDesignSettin
     ? 210
     : pageSize === 'a4Landscape'
       ? 297
-      : validateNumber(value.pageWidthMm ?? defaults.pageWidthMm, 'Custom page width', 50, 1000);
+      : validateNumber(value.pageWidthMm ?? defaults.pageWidthMm, 'Custom page width', 50, MAX_PRINT_ELEMENT_SIZE);
   const pageHeightMm = pageSize === 'a4Portrait'
     ? 297
     : pageSize === 'a4Landscape'
       ? 210
-      : validateNumber(value.pageHeightMm ?? defaults.pageHeightMm, 'Custom page height', 50, 1000);
+      : validateNumber(value.pageHeightMm ?? defaults.pageHeightMm, 'Custom page height', 50, MAX_PRINT_ELEMENT_SIZE);
   const printableWidthMm = pageWidthMm - PRINT_PAGE_MARGIN_MM * 2;
   const printableHeightMm = pageHeightMm - PRINT_PAGE_MARGIN_MM * 2;
   const rows = validateNumber(value.rows ?? defaults.rows, 'Grid rows', 1, Math.floor(printableHeightMm / CUSTOM_GRID_MIN_TAG_MM));
@@ -632,16 +635,30 @@ const normalizeCustomGridSettings = (value, defaults = createDefaultDesignSettin
   if (!['left', 'center', 'right'].includes(alignment)) {
     throw new TypeError('Table alignment must be left, center, or right.');
   }
+  const tableOffsetXmm = validateNumber(
+    value.tableOffsetXmm ?? defaults.tableOffsetXmm,
+    'Table horizontal position',
+    -pageWidthMm,
+    pageWidthMm
+  );
+  const tableOffsetYmm = validateNumber(
+    value.tableOffsetYmm ?? defaults.tableOffsetYmm,
+    'Table vertical position',
+    -pageHeightMm,
+    pageHeightMm
+  );
   return {
     pageSize,
     pageWidthMm,
     pageHeightMm,
+    tableOffsetXmm,
+    tableOffsetYmm,
     rows,
     columns,
-    rowHeightMm: validateNumber(value.rowHeightMm ?? defaults.rowHeightMm, 'Tag height', CUSTOM_GRID_MIN_TAG_MM, 1000),
-    columnWidthMm: validateNumber(value.columnWidthMm ?? defaults.columnWidthMm, 'Tag width', CUSTOM_GRID_MIN_TAG_MM, 1000),
-    horizontalGapMm: validateNumber(value.horizontalGapMm ?? defaults.horizontalGapMm, 'Horizontal tag gap', 0, Math.min(20, printableWidthMm)),
-    verticalGapMm: validateNumber(value.verticalGapMm ?? defaults.verticalGapMm, 'Vertical tag gap', 0, Math.min(20, printableHeightMm)),
+    rowHeightMm: validateNumber(value.rowHeightMm ?? defaults.rowHeightMm, 'Tag height', 1, MAX_PRINT_ELEMENT_SIZE),
+    columnWidthMm: validateNumber(value.columnWidthMm ?? defaults.columnWidthMm, 'Tag width', 1, MAX_PRINT_ELEMENT_SIZE),
+    horizontalGapMm: validateNumber(value.horizontalGapMm ?? defaults.horizontalGapMm, 'Horizontal tag gap', 0, MAX_PRINT_ELEMENT_SIZE),
+    verticalGapMm: validateNumber(value.verticalGapMm ?? defaults.verticalGapMm, 'Vertical tag gap', 0, MAX_PRINT_ELEMENT_SIZE),
     alignment,
     cellDesigns: normalizedCellDesigns
   };
@@ -781,8 +798,23 @@ export const getPrintLayoutInfo = (layoutId = DEFAULT_PRINT_LAYOUT, customGrid =
   const printableHeightMm = grid.pageHeightMm - PRINT_PAGE_MARGIN_MM * 2;
   const tableWidthMm = grid.columns * grid.columnWidthMm + (grid.columns - 1) * grid.horizontalGapMm;
   const tableHeightMm = grid.rows * grid.rowHeightMm + (grid.rows - 1) * grid.verticalGapMm;
-  const overflowWidthMm = Math.max(0, tableWidthMm - printableWidthMm);
-  const overflowHeightMm = Math.max(0, tableHeightMm - printableHeightMm);
+  const alignedTableLeftMm = grid.alignment === 'left'
+    ? 0
+    : grid.alignment === 'right'
+      ? printableWidthMm - tableWidthMm
+      : (printableWidthMm - tableWidthMm) / 2;
+  const tableLeftMm = alignedTableLeftMm + grid.tableOffsetXmm;
+  const tableOffsetYmm = grid.tableOffsetYmm;
+  const overflowWidthMm = Math.max(
+    0,
+    -tableLeftMm,
+    tableLeftMm + tableWidthMm - printableWidthMm
+  );
+  const overflowHeightMm = Math.max(
+    0,
+    -tableOffsetYmm,
+    tableOffsetYmm + tableHeightMm - printableHeightMm
+  );
   const pageName = grid.pageSize === 'custom'
     ? `Custom ${grid.pageWidthMm} × ${grid.pageHeightMm} mm`
     : `A4 ${orientation}`;
@@ -803,6 +835,8 @@ export const getPrintLayoutInfo = (layoutId = DEFAULT_PRINT_LAYOUT, customGrid =
     verticalGapMm: grid.verticalGapMm,
     tableWidthMm,
     tableHeightMm,
+    tableOffsetXmm: grid.tableOffsetXmm,
+    tableOffsetYmm,
     fits: overflowWidthMm === 0 && overflowHeightMm === 0,
     overflowWidthMm,
     overflowHeightMm,
