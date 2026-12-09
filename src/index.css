@@ -684,7 +684,7 @@ input[type="number"] {
   min-width: 0;
   min-height: 0;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .nm-tag-header {
@@ -751,7 +751,7 @@ input[type="number"] {
   justify-content: center;
   gap: .5mm;
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .nm-tag-sale {
@@ -776,7 +776,7 @@ input[type="number"] {
   gap: 1.5mm;
   width: 100%;
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
   font-size: var(--mrp-name-font-size, 7pt);
   font-weight: var(--mrp-name-font-weight, 800);
   line-height: 1;
