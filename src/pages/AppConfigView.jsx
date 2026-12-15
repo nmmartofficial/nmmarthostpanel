@@ -16,6 +16,23 @@ const getCurrentBrowserName = () => {
   return 'Unknown';
 };
 
+const ALLOWED_PUSH_ROLES = new Set(['super_admin', 'admin', 'manager']);
+
+const isValidPushAdminProfile = (adminProfile, authUserId) => {
+  const role = String(adminProfile?.role || '').trim().toLowerCase();
+  const profileStatus = String(adminProfile?.status || '').trim().toLowerCase();
+
+  return Boolean(
+    adminProfile &&
+    adminProfile.auth_user_id === authUserId &&
+    ALLOWED_PUSH_ROLES.has(role) &&
+    adminProfile.is_active === true &&
+    profileStatus === 'active' &&
+    adminProfile.tenant_id != null &&
+    adminProfile.company_code
+  );
+};
+
 export default function AppConfigView({
   appConfig,
   appConfigRows = [],
@@ -32,9 +49,101 @@ export default function AppConfigView({
   const [logoFile, setLogoFile] = useState(null);
   const [isGeneratingFcmToken, setIsGeneratingFcmToken] = useState(false);
   const [fcmTokenStatus, setFcmTokenStatus] = useState('');
+  const [isFcmTokenEnabled, setIsFcmTokenEnabled] = useState(false);
+  const [isCheckingFcmToken, setIsCheckingFcmToken] = useState(true);
+
+  useEffect(() => {
+    let isActive = true;
+
+    const checkFcmTokenRegistration = async () => {
+      if (!isAuthenticated) {
+        setIsCheckingFcmToken(false);
+        return;
+      }
+
+      if (
+        typeof Notification === 'undefined' ||
+        !window.isSecureContext ||
+        !navigator.serviceWorker
+      ) {
+        setFcmTokenStatus('This browser or connection does not support FCM Web Push.');
+        setIsCheckingFcmToken(false);
+        return;
+      }
+
+      if (Notification.permission !== 'granted') {
+        setFcmTokenStatus(Notification.permission === 'denied'
+          ? 'Notifications are blocked in this browser.'
+          : 'Not enabled yet. Enable order alerts once on this device.');
+        setIsCheckingFcmToken(false);
+        return;
+      }
+
+      setIsCheckingFcmToken(true);
+      let registrationToken = '';
+      try {
+        const { data: authData, error: authError } = await supabase.auth.getUser();
+        if (authError) throw authError;
+        const authUser = authData?.user;
+        if (!authUser?.id) throw new Error('An authenticated Supabase user is required.');
+
+        const { data: adminProfile, error: profileError } = await supabase
+          .from('admin_users')
+          .select('auth_user_id, role, tenant_id, company_code, is_active, status')
+          .eq('auth_user_id', authUser.id)
+          .maybeSingle();
+        if (profileError) throw profileError;
+        if (!isValidPushAdminProfile(adminProfile, authUser.id)) {
+          throw new Error('An active authorized admin profile is required.');
+        }
+
+        const { requestAdminFcmToken } = await import('../utils/firebaseMessaging.js');
+        const response = await requestAdminFcmToken();
+        registrationToken = typeof response?.token === 'string' ? response.token : '';
+        if (response?.status !== 'granted' || !registrationToken) {
+          throw new Error("Could not verify this device's notification token.");
+        }
+
+        const { data: registration, error: registrationError } = await supabase
+          .from('admin_device_tokens')
+          .select('id')
+          .eq('auth_user_id', authUser.id)
+          .eq('tenant_id', adminProfile.tenant_id)
+          .eq('company_code', adminProfile.company_code)
+          .eq('device_token', registrationToken)
+          .eq('platform', 'web')
+          .eq('is_active', true)
+          .maybeSingle();
+        if (registrationError) throw registrationError;
+
+        if (!isActive) return;
+        const isEnabled = Boolean(registration?.id);
+        setIsFcmTokenEnabled(isEnabled);
+        setFcmTokenStatus(isEnabled
+          ? 'Browser push is enabled on this device.'
+          : 'This device is not registered for order alerts yet. Enable it once below.');
+      } catch (error) {
+        if (isActive) {
+          const message = String(error?.message || 'Unknown verification error.');
+          const safeMessage = registrationToken
+            ? message.replaceAll(registrationToken, '[redacted]')
+            : message;
+          setIsFcmTokenEnabled(false);
+          setFcmTokenStatus(`Could not verify saved order alerts: ${safeMessage}`);
+        }
+      } finally {
+        registrationToken = '';
+        if (isActive) setIsCheckingFcmToken(false);
+      }
+    };
+
+    checkFcmTokenRegistration();
+    return () => {
+      isActive = false;
+    };
+  }, [isAuthenticated]);
 
   const handleGenerateFcmToken = async () => {
-    const allowedRoles = new Set(['super_admin', 'admin', 'manager']);
     setIsGeneratingFcmToken(true);
     setFcmTokenStatus('');
 
@@ -99,20 +208,10 @@ export default function AppConfigView({
       diagnostics.tenant_id = adminProfile?.tenant_id ?? null;
       diagnostics.company_code = adminProfile?.company_code ?? null;
 
-      const role = String(adminProfile?.role || '').trim().toLowerCase();
-      const profileStatus = String(adminProfile?.status || '').trim().toLowerCase();
       const tenantId = adminProfile?.tenant_id;
       const companyCode = adminProfile?.company_code;
 
-      if (
-        !adminProfile ||
-        adminProfile.auth_user_id !== authUser.id ||
-        !allowedRoles.has(role) ||
-        adminProfile.is_active !== true ||
-        profileStatus !== 'active' ||
-        tenantId == null ||
-        !companyCode
-      ) {
+      if (!isValidPushAdminProfile(adminProfile, authUser.id)) {
         throw new Error('An active authorized admin profile with tenant and company scope is required.');
       }
 
@@ -170,6 +269,7 @@ export default function AppConfigView({
         throw new Error('Supabase did not confirm the browser device registration.');
       }
       diagnostics.registrationSuccess = true;
+      setIsFcmTokenEnabled(true);
       setFcmTokenStatus('Browser push enabled successfully.');
     } catch (error) {
       const message = String(error?.message || 'FCM token registration failed.');
@@ -380,16 +480,22 @@ export default function AppConfigView({
               <div>
                 <h4 className="text-xs font-black text-neutral-800 uppercase tracking-widest">New Order Alerts</h4>
                 <p className="mt-1 text-xs text-neutral-500">
-                  Enable notifications on this browser or installed dashboard app. Repeat on each device that should receive order alerts.
+                  Enable once per browser or installed dashboard app. This device's saved status is checked automatically when you return.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleGenerateFcmToken}
-                disabled={isGeneratingFcmToken}
+                disabled={isGeneratingFcmToken || isCheckingFcmToken || isFcmTokenEnabled}
                 className="bg-primary-600 text-white px-4 py-2.5 rounded-lg text-xs font-bold disabled:opacity-50"
               >
-                {isGeneratingFcmToken ? 'Enabling order alerts...' : 'Enable order alerts on this device'}
+                {isCheckingFcmToken
+                  ? 'Checking order alerts...'
+                  : isGeneratingFcmToken
+                    ? 'Enabling order alerts...'
+                    : isFcmTokenEnabled
+                      ? 'Order alerts enabled on this device'
+                      : 'Enable order alerts on this device'}
               </button>
               {fcmTokenStatus && <p role="status" className="text-xs text-neutral-600">{fcmTokenStatus}</p>}
             </section>
