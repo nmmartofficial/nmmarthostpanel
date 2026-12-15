@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   validateEmail, secureStorage, LoginRateLimiter, sanitizeText
 } from '../utils/security';
@@ -21,6 +21,7 @@ const loginUiDebug = (message) => {
 
 export default function LoginView({ isTenantMode = false }) {
   const { login, sessionExpiryWarning, refreshSession, sessionExpired } = useAuthContext();
+  const location = useLocation();
   const navigate = useNavigate();
   const { companySlug } = useParams();
   const [email, setEmail] = useState('');
@@ -103,8 +104,14 @@ export default function LoginView({ isTenantMode = false }) {
       const dashboardPath = isTenantMode && companySlug
         ? `/${companySlug}/dashboard`
         : '/dashboard';
-      
-      navigate(dashboardPath, { replace: true });
+      const requestedPath = location.state?.from;
+      const requestedDestination = typeof requestedPath?.pathname === 'string' &&
+        requestedPath.pathname.startsWith('/') &&
+        !requestedPath.pathname.startsWith('//')
+        ? `${requestedPath.pathname}${requestedPath.search || ''}${requestedPath.hash || ''}`
+        : dashboardPath;
+
+      navigate(requestedDestination, { replace: true });
     } catch (err) {
       loginRateLimiter.recordAttempt(false);
       setLoginError(err.message || 'Login failed. Please try again.');

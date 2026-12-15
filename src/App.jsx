@@ -77,6 +77,21 @@ const DEFAULT_NAVIGATION_CONFIG = {
 };
 
 const DEFAULT_APP_CONFIG = {};
+const INACTIVITY_TIMEOUT_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_WARNING_MS = 60 * 1000;
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+const scheduleLongTimeout = (timeoutRef, delayMs, callback) => {
+  const deadline = Date.now() + delayMs;
+  const scheduleNext = () => {
+    const remainingMs = deadline - Date.now();
+    timeoutRef.current = window.setTimeout(
+      remainingMs <= 0 ? callback : scheduleNext,
+      Math.min(Math.max(remainingMs, 0), MAX_TIMEOUT_MS)
+    );
+  };
+  scheduleNext();
+};
 
 const normalizeAppConfigRows = (rows) => {
   const settings = Object.fromEntries((Array.isArray(rows) ? rows : [])
@@ -529,15 +544,10 @@ export default function App({ company, isTenantMode, companySlug }) {
     if (sessionTimeoutRef.current) clearTimeout(sessionTimeoutRef.current);
     if (warningTimeoutRef.current) clearTimeout(warningTimeoutRef.current);
 
-    // Warn user 1 minute before timeout (30 min session timeout by default)
-    const timeoutMinutes = 30;
-    warningTimeoutRef.current = setTimeout(() => {
+    scheduleLongTimeout(warningTimeoutRef, INACTIVITY_TIMEOUT_MS - SESSION_WARNING_MS, () => {
       setShowTimeoutWarning(true);
-    }, (timeoutMinutes - 1) * 60 * 1000);
-
-    sessionTimeoutRef.current = setTimeout(() => {
-      handleLogout();
-    }, timeoutMinutes * 60 * 1000);
+    });
+    scheduleLongTimeout(sessionTimeoutRef, INACTIVITY_TIMEOUT_MS, handleLogout);
   }, [isAuthorized, handleLogout]);
 
   const extendSession = useCallback(() => {
