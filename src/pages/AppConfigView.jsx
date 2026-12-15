@@ -376,23 +376,23 @@ export default function AppConfigView({
                 No supported configuration values are stored for this company. No defaults will be written automatically.
               </div>
             )}
-            {import.meta.env.DEV && (
-              <section className="border border-neutral-200 rounded-xl p-5 space-y-3">
-                <div>
-                  <h4 className="text-xs font-black text-neutral-800 uppercase tracking-widest">Browser Push Test</h4>
-                  <p className="mt-1 text-xs text-neutral-500">Generate a local FCM token. It will not be saved to the database.</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleGenerateFcmToken}
-                  disabled={isGeneratingFcmToken}
-                  className="bg-primary-600 text-white px-4 py-2.5 rounded-lg text-xs font-bold disabled:opacity-50"
-                >
-                  {isGeneratingFcmToken ? 'Generating token...' : 'Request permission and generate token'}
-                </button>
-                {fcmTokenStatus && <p role="status" className="text-xs text-neutral-600">{fcmTokenStatus}</p>}
-              </section>
-            )}
+            <section className="border border-neutral-200 rounded-xl p-5 space-y-3">
+              <div>
+                <h4 className="text-xs font-black text-neutral-800 uppercase tracking-widest">New Order Alerts</h4>
+                <p className="mt-1 text-xs text-neutral-500">
+                  Enable notifications on this browser or installed dashboard app. Repeat on each device that should receive order alerts.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleGenerateFcmToken}
+                disabled={isGeneratingFcmToken}
+                className="bg-primary-600 text-white px-4 py-2.5 rounded-lg text-xs font-bold disabled:opacity-50"
+              >
+                {isGeneratingFcmToken ? 'Enabling order alerts...' : 'Enable order alerts on this device'}
+              </button>
+              {fcmTokenStatus && <p role="status" className="text-xs text-neutral-600">{fcmTokenStatus}</p>}
+            </section>
             {/* Store & Branding */}
             {(brandingFields.length > 0 || existingFields.includes('logo_url')) && (
               <div className="border border-neutral-100 rounded-2xl overflow-hidden shadow-sm">
