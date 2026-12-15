@@ -481,15 +481,6 @@ export default function App({ company, isTenantMode, companySlug }) {
       return { presentation, soundAlreadyPlayed, customSoundPlayed };
     };
 
-    const handleServiceWorkerMessage = (event) => {
-      if (event.data?.type !== 'NM_MART_NEW_ORDER_SOUND') return;
-
-      const soundResult = playOrderNotificationSound(event.data.payload);
-      event.ports?.[0]?.postMessage({ played: Boolean(soundResult?.customSoundPlayed) });
-    };
-
-    navigator.serviceWorker?.addEventListener('message', handleServiceWorkerMessage);
-
     const subscribeToForegroundMessages = async () => {
       try {
         const [{ firebaseApp }, { getMessaging, isSupported, onMessage }] = await Promise.all([
@@ -521,7 +512,6 @@ export default function App({ company, isTenantMode, companySlug }) {
     return () => {
       isActive = false;
       unsubscribe();
-      navigator.serviceWorker?.removeEventListener('message', handleServiceWorkerMessage);
     };
   }, [isAuthenticated, currentUser?.role]);
 
