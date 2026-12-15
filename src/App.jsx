@@ -504,19 +504,23 @@ export default function App({ company, isTenantMode, companySlug }) {
         ]);
         if (!isActive || !(await isSupported())) return;
 
-        unsubscribe = onMessage(getMessaging(firebaseApp), (payload) => {
+        unsubscribe = onMessage(getMessaging(firebaseApp), async (payload) => {
           const soundResult = playOrderNotificationSound(payload);
           if (!soundResult) return;
 
-          const notification = new Notification(soundResult.presentation.title, {
-            ...soundResult.presentation.options,
-            silent: soundResult.soundAlreadyPlayed || soundResult.customSoundPlayed
-          });
-          notification.onclick = () => {
-            window.focus();
-            setActiveTab('Orders');
-            notification.close();
-          };
+          try {
+            const registration = await navigator.serviceWorker.getRegistration('/firebase-messaging/');
+            if (!registration || typeof registration.showNotification !== 'function') {
+              throw new Error('Firebase messaging service worker is unavailable.');
+            }
+
+            await registration.showNotification(soundResult.presentation.title, {
+              ...soundResult.presentation.options,
+              silent: soundResult.soundAlreadyPlayed || soundResult.customSoundPlayed
+            });
+          } catch (error) {
+            console.error('Unable to show foreground new-order notification:', error);
+          }
         });
       } catch {
         // Push initialization failures must not affect the Admin Panel.
