@@ -1,12 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { 
   MessageSquare, User, Clock, CheckCircle2, 
-  Trash2, X, RefreshCw, Send, Phone, MapPin 
+  X, RefreshCw, Send
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { handleERPAction, ACTION_TYPES } from '../erpController';
-import { dbSync } from '../dbSync';
-import { DB_SCHEMA } from '../dbSchema';
+import { supabase } from '../supabase';
 import { cn } from '../utils/helpers';
 
 export default function SupportTicketsView() {
@@ -16,58 +13,63 @@ export default function SupportTicketsView() {
   const [reply, setReply] = useState('');
   const [isSending, setIsSending] = useState(false);
 
+  const [messages, setMessages] = useState([]);
+  const [listError, setListError] = useState(false);
+  const [threadState, setThreadState] = useState('loading');
+  const [reload, setReload] = useState(0);
+  const fetchTickets = () => setReload(n => n + 1);
+
   useEffect(() => {
-    fetchTickets();
-  }, []);
-
-  const fetchTickets = async () => {
+    let current = true;
     setLoading(true);
-    try {
-      const data = await dbSync.fetch(DB_SCHEMA.SUPPORT_TICKETS.table, {
-        order: { column: 'created_at', ascending: false }
-      });
-      setTickets(data || []);
-    } catch (e) { console.error(e); }
-    finally { setLoading(false); }
-  };
+    setListError(false);
+    (async () => {
+      const { data, error } = await supabase.from('support_tickets')
+        .select('id, ticket_number, user_id, category, subject, description, status, created_at, updated_at')
+        .order('updated_at', { ascending: false }).order('id', { ascending: false });
+      if (error) throw error;
+      if (current) {
+        setTickets(data || []);
+        setSelectedTicket(old => (data || []).find(t => t.id === old?.id) || null);
+      }
+    })().catch(() => { if (current) setListError(true); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [reload]);
 
-  const updateStatus = async (id, status) => {
-    try {
-      await handleERPAction(DB_SCHEMA.SUPPORT_TICKETS.table, ACTION_TYPES.UPDATE, { id, status });
-      fetchTickets();
-      if (selectedTicket?.id === id) setSelectedTicket({ ...selectedTicket, status });
-    } catch (e) { alert(e.message); }
-  };
+  useEffect(() => {
+    if (!selectedTicket) return;
+    let current = true;
+    setThreadState('loading');
+    setMessages([]);
+    (async () => {
+      const { data, error } = await supabase.from('support_ticket_messages')
+        .select('id, sender_role, message, created_at').eq('ticket_id', selectedTicket.id)
+        .order('created_at').order('id');
+      if (error) throw error;
+      if (current) { setMessages(data || []); setThreadState('ready'); }
+    })().catch(() => { if (current) setThreadState('error'); });
+    return () => { current = false; };
+  }, [selectedTicket, reload]);
 
-  const handleSendReply = async (e) => {
-    e.preventDefault();
-    if (!reply.trim()) return;
-    
+  const resolveTicket = async message => {
+    if (isSending || !selectedTicket || threadState !== 'ready' || loading || listError) return;
     setIsSending(true);
     try {
-      // 1. Mark as Resolved
-      await updateStatus(selectedTicket.id, 'resolved');
-
-      // 2. Persist a notification to user so there's an auditable record
-      try {
-        await handleERPAction(DB_SCHEMA.NOTIFICATIONS.table, ACTION_TYPES.INSERT, {
-          title: `Reply: ${selectedTicket.subject || 'Support'}`,
-          message: reply,
-          type: 'support_reply',
-          reference_id: selectedTicket.id,
-          user_id: selectedTicket.user_mobile || selectedTicket.user_email || null,
-          is_read: false,
-          created_at: new Date().toISOString()
-        });
-      } catch (e) {
-        console.warn('Failed to persist support reply as notification', e);
-      }
-
-      alert('Reply sent to user and ticket marked as resolved!');
+      const { data, error } = await supabase.rpc('nm_resolve_ticket', {
+        p_ticket_id: selectedTicket.id, p_reply: message,
+      });
+      if (error || data !== true) throw new Error();
       setReply('');
       setSelectedTicket(null);
-    } catch (e) { alert(e.message); }
-    finally { setIsSending(false); }
+      fetchTickets();
+    } catch {
+      alert('Could not confirm resolution. Refresh the ticket before trying again.');
+    } finally { setIsSending(false); }
+  };
+  const handleSendReply = event => {
+    event.preventDefault();
+    if (reply.trim()) resolveTicket(reply.trim());
   };
 
   return (
@@ -83,7 +85,7 @@ export default function SupportTicketsView() {
           </div>
         </div>
         <button 
-          onClick={fetchTickets}
+          disabled={isSending} onClick={fetchTickets}
           className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all"
         >
           <RefreshCw size={18} className={loading ? "animate-spin" : ""} />
@@ -99,12 +101,12 @@ export default function SupportTicketsView() {
           <div className="flex-1 overflow-y-auto divide-y divide-slate-50 custom-scrollbar">
             {loading ? (
               <div className="p-8 text-center"><RefreshCw className="animate-spin mx-auto text-slate-300" /></div>
-            ) : tickets.length === 0 ? (
+            ) : listError ? (<p role="alert" className="p-4">Unable to load tickets. Refresh to retry.</p>) : tickets.length === 0 ? (
               <div className="p-8 text-center text-[10px] font-black text-slate-400 uppercase">No tickets found</div>
             ) : tickets.map(ticket => (
               <button 
                 key={ticket.id}
-                onClick={() => setSelectedTicket(ticket)}
+                disabled={isSending} onClick={() => { if (selectedTicket?.id !== ticket.id) { setReply(''); setMessages([]); setThreadState('loading'); setSelectedTicket(ticket); } }}
                 className={cn(
                   "w-full p-4 text-left hover:bg-slate-50 transition-all group",
                   selectedTicket?.id === ticket.id ? "bg-blue-50/50 border-r-4 border-blue-600" : ""
@@ -117,9 +119,9 @@ export default function SupportTicketsView() {
                     ticket.status === 'resolved' ? "bg-emerald-100 text-emerald-600" : "bg-orange-100 text-orange-600"
                   )}>{ticket.status || 'open'}</span>
                 </div>
-                <p className="text-[9px] text-slate-500 line-clamp-1 mb-2">{ticket.message}</p>
+                <p className="text-[9px] text-slate-500 line-clamp-1 mb-2">{ticket.description}</p>
                 <div className="flex justify-between items-center text-[8px] font-bold text-slate-400">
-                  <span className="flex items-center gap-1"><User size={10} /> {ticket.user_name || ticket.user_mobile}</span>
+                  <span className="flex items-center gap-1"><User size={10} /> {ticket.ticket_number || ticket.id}</span>
                   <span className="flex items-center gap-1"><Clock size={10} /> {new Date(ticket.created_at).toLocaleDateString()}</span>
                 </div>
               </button>
@@ -137,23 +139,23 @@ export default function SupportTicketsView() {
                     <User size={24} />
                   </div>
                   <div>
-                    <h3 className="text-sm font-black text-slate-800 uppercase">{selectedTicket.user_name || 'Walk-in User'}</h3>
+                    <h3 className="text-sm font-black text-slate-800 uppercase">{selectedTicket.subject}</h3>
                     <div className="flex gap-3 mt-1">
-                      <span className="text-[9px] font-bold text-slate-400 flex items-center gap-1"><Phone size={10} /> {selectedTicket.user_mobile}</span>
-                      <span className="text-[9px] font-bold text-slate-400 flex items-center gap-1"><MapPin size={10} /> {selectedTicket.user_id}</span>
+                      <span className="text-[9px] font-bold text-slate-400 flex items-center gap-1">{selectedTicket.ticket_number}</span>
+                      <span className="text-[9px] font-bold text-slate-400 flex items-center gap-1">{selectedTicket.category}</span>
                     </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
                   {selectedTicket.status !== 'resolved' && (
                     <button 
-                      onClick={() => updateStatus(selectedTicket.id, 'resolved')}
+                      disabled={isSending || threadState !== 'ready' || loading || listError} onClick={() => resolveTicket(null)}
                       className="px-3 py-1.5 bg-emerald-50 text-emerald-600 rounded-lg text-[9px] font-black uppercase flex items-center gap-1 hover:bg-emerald-100"
                     >
                       <CheckCircle2 size={12} /> Mark Resolved
                     </button>
                   )}
-                  <button onClick={() => setSelectedTicket(null)} className="p-2 hover:bg-slate-100 rounded-lg text-slate-400"><X size={18} /></button>
+                  <button disabled={isSending} onClick={() => setSelectedTicket(null)} className="p-2 hover:bg-slate-100 rounded-lg text-slate-400"><X size={18} /></button>
                 </div>
               </div>
 
@@ -161,25 +163,31 @@ export default function SupportTicketsView() {
                 <div className="space-y-2">
                   <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Inquiry Message</h4>
                   <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 text-slate-700 text-xs leading-relaxed">
-                    {selectedTicket.message}
+                    {selectedTicket.description}
                   </div>
                   <span className="text-[8px] text-slate-400 font-bold block text-right italic">
                     Sent on {new Date(selectedTicket.created_at).toLocaleString()}
                   </span>
                 </div>
 
-                {selectedTicket.status !== 'resolved' && (
+                {threadState === 'loading' && <p>Loading conversation…</p>}
+                {threadState === 'error' && <p role="alert">Unable to load replies. Refresh to retry.</p>}
+                {messages.map(m => <article key={m.id} className="rounded-xl bg-slate-50 p-3 text-sm">
+                  <strong>{m.sender_role === 'customer' ? 'Customer' : 'Support'}</strong>
+                  <p className="whitespace-pre-wrap break-words">{m.message}</p>
+                </article>)}
+                {selectedTicket.status !== 'resolved' && threadState === 'ready' && !listError && (
                   <form onSubmit={handleSendReply} className="space-y-3 pb-4">
                     <h4 className="text-[10px] font-black text-blue-600 uppercase tracking-widest">Quick Reply</h4>
                     <textarea 
                       placeholder="Type your response to the user..."
                       className="w-full bg-white border-2 border-slate-100 rounded-2xl p-4 text-xs font-bold outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-50 h-32 resize-none transition-all"
-                      value={reply}
+                      maxLength={4000} value={reply}
                       onChange={e => setReply(e.target.value)}
                     />
                     <button 
                       type="submit"
-                      disabled={isSending || !reply.trim()}
+                      disabled={isSending || loading || !reply.trim()}
                       className="w-full bg-blue-700 text-white font-black py-4 rounded-xl uppercase tracking-widest text-[10px] shadow-lg shadow-blue-200 flex items-center justify-center gap-2 hover:translate-y-[-1px] transition-all disabled:opacity-50"
                     >
                       {isSending ? <RefreshCw className="animate-spin" size={16} /> : <Send size={16} />}
