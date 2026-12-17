@@ -85,6 +85,19 @@ const escapePrintHtml = (value) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 
+const getOrderStatus = (order) =>
+  String(order?.order_status ?? order?.status ?? 'pending').toLowerCase();
+
+const getOrderStatusStyle = (status) => {
+  const normalized = String(status).toLowerCase();
+  if (normalized === 'delivered') return 'bg-emerald-100 text-emerald-700 border-emerald-200';
+  if (normalized === 'cancelled' || normalized === 'returned') return 'bg-red-100 text-red-700 border-red-200';
+  if (normalized === 'out_for_delivery') return 'bg-violet-100 text-violet-700 border-violet-200';
+  if (normalized === 'packed') return 'bg-amber-100 text-amber-700 border-amber-200';
+  if (normalized === 'confirmed') return 'bg-blue-100 text-blue-700 border-blue-200';
+  return 'bg-orange-100 text-orange-700 border-orange-200';
+};
+
 export default function OrdersView({
   orders,
   filter,
@@ -102,6 +115,7 @@ export default function OrdersView({
   const [searchTerm, setSearchTerm] = useState('');
   const [dateFilter, setDateFilter] = useState('Today');
   const [paymentFilter, setPaymentFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
 
   const [isEditing, setIsEditing] = useState(false);
   const [editFormData, setEditFormData] = useState({});
@@ -209,6 +223,17 @@ export default function OrdersView({
       });
     }
 
+    if (statusFilter !== 'All') {
+      result = result.filter((order) => {
+        const status = String(
+          order?.order_status ??
+          order?.status ??
+          'pending'
+        ).toLowerCase();
+        return status === statusFilter.toLowerCase();
+      });
+    }
+
     const now = new Date();
 
     if (dateFilter === 'Today') {
@@ -293,6 +318,7 @@ export default function OrdersView({
     filter,
     dateFilter,
     paymentFilter,
+    statusFilter,
     searchTerm
   ]);
 
@@ -1737,10 +1763,38 @@ return {
             </button>
           ))}
         </div>
+
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto custom-scrollbar sm:col-span-2 xl:col-span-3">
+          <span className="text-[9px] sm:text-[10px] font-black text-slate-400 uppercase tracking-widest">
+            Status:
+          </span>
+          {[
+            ['All', 'All'],
+            ['Pending', 'pending'],
+            ['Confirmed', 'confirmed'],
+            ['Packed', 'packed'],
+            ['Out', 'out_for_delivery'],
+            ['Delivered', 'delivered'],
+            ['Cancelled', 'cancelled']
+          ].map(([label, value]) => (
+            <button
+              key={value}
+              onClick={() => setStatusFilter(value)}
+              className={cn(
+                'px-2.5 sm:px-3 py-1.5 rounded-lg text-[8px] sm:text-[9px] font-black uppercase whitespace-nowrap transition-all border',
+                statusFilter === value
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-600 border-slate-200'
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* ORDER TABLE */}
-      <div className="flex-1 min-h-[10rem] bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm flex flex-col">
+      <div className="hidden md:flex flex-1 min-h-[10rem] bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm flex-col">
         <div className="flex-1 min-h-0 overflow-auto custom-scrollbar">
 
           <table className="w-full min-w-[640px] table-fixed text-left border-collapse">
@@ -1915,6 +1969,78 @@ return {
           </table>
 
         </div>
+      </div>
+
+      {/* MOBILE ORDER LIST */}
+      <div className="md:hidden flex-1 min-h-0 overflow-y-auto space-y-3 pb-3 custom-scrollbar">
+        {filteredOrders.length > 0 ? filteredOrders.map((order, index) => {
+          const status = getOrderStatus(order);
+          const orderNumber = order.order_number || order.order_no || order.id || index + 1;
+          const mobile = order.user_mobile || order.customer_phone || order.customer_mobile || 'No mobile';
+          const items = orderItemSummaries[order.id] || 'No item details';
+          const amount = Number(order.total_amount || order.total || 0);
+
+          return (
+            <article
+              key={order.id}
+              className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrder(order)}
+                  className="min-w-0 text-left"
+                >
+                  <p className="text-[10px] font-black uppercase tracking-widest text-blue-600">
+                    #{orderNumber}
+                  </p>
+                  <h3 className="mt-1 text-base font-black text-slate-900 truncate">
+                    {mobile}
+                  </h3>
+                  <p className="text-xs font-bold text-slate-500 truncate">
+                    {order.customer_name || 'Walk-in'}
+                  </p>
+                </button>
+                <span className={cn(
+                  'shrink-0 rounded-full border px-2.5 py-1 text-[9px] font-black uppercase tracking-wider',
+                  getOrderStatusStyle(status)
+                )}>
+                  {status.replaceAll('_', ' ')}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedOrder(order)}
+                className="mt-3 w-full rounded-xl bg-slate-50 px-3 py-2.5 text-left"
+              >
+                <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Order items</p>
+                <p className="mt-1 line-clamp-2 text-xs font-bold leading-5 text-slate-700">{items}</p>
+              </button>
+
+              <div className="mt-3 flex items-center justify-between">
+                <div>
+                  <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Amount</p>
+                  <p className="mt-0.5 text-lg font-black text-slate-900">₹{amount.toLocaleString()}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrder(order)}
+                  className="rounded-xl bg-blue-600 px-4 py-2.5 text-[10px] font-black uppercase tracking-widest text-white"
+                >
+                  View / Update
+                </button>
+              </div>
+            </article>
+          );
+        }) : (
+          <div className="rounded-2xl border border-slate-200 bg-white py-16 text-center">
+            <Package className="mx-auto text-slate-300" size={32} />
+            <p className="mt-3 text-[10px] font-black uppercase tracking-widest text-slate-400">
+              No orders found
+            </p>
+          </div>
+        )}
       </div>
 
       {/* ORDER DETAIL MODAL */}

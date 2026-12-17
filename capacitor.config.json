@@ -1,0 +1,13 @@
+{
+  "appId": "in.nmmart.orders",
+  "appName": "NM MART Orders",
+  "webDir": "dist",
+  "server": {
+    "url": "https://admin.nmmart.in/orders?mode=app",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#ffffff"
+  }
+}

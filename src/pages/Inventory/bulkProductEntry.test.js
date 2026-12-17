@@ -44,6 +44,26 @@ test('Current Stock and Purchase Rate fields are editable numeric inputs', () =>
   assert.match(bulkCode, /handleItemFieldChange\(\s*item\.id,\s*'purchase_rate',\s*e\.target\s*\.value\s*\)/);
 });
 
+test('Current stock reads prefer the canonical stock column over stale opening stock', () => {
+  const productsCode = read('src/pages/Inventory/ProductsView.jsx');
+  const bulkCode = read('src/pages/Inventory/BulkProductEntry.jsx');
+  assert.match(productsCode, /product\?\.stock\s*\?\?\s*product\?\.opstock/);
+  assert.match(bulkCode, /product\.stock\s*\?\?\s*product\.opstock/);
+  assert.match(bulkCode, /currentProduct\.stock\s*\?\?\s*currentProduct\.opstock/);
+  assert.match(bulkCode, /stock:\s*backendStock/);
+  assert.match(bulkCode, /_original:\s*\{\s*\.\.\.existingItem\._original,\s*stock:\s*backendStock/);
+});
+
+test('Bulk entry can create brand, category, and subcategory masters', () => {
+  const bulkCode = read('src/pages/Inventory/BulkProductEntry.jsx');
+  assert.match(bulkCode, /openMasterCreation\('brand'\)/);
+  assert.match(bulkCode, /openMasterCreation\('category'\)/);
+  assert.match(bulkCode, /openMasterCreation\('subcategory'\)/);
+  assert.match(bulkCode, /DB_SCHEMA\.BRANDS\.table/);
+  assert.match(bulkCode, /DB_SCHEMA\.CATEGORIES\.table/);
+  assert.match(bulkCode, /DB_SCHEMA\.SUBCATEGORIES\.table/);
+});
+
 test('Subcategory dropdown options load using normalized category ID resolution', () => {
   const bulkCode = read('src/pages/Inventory/BulkProductEntry.jsx');
   assert.match(bulkCode, /resolveCatId/);

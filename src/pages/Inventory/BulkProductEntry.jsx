@@ -5,6 +5,7 @@ import {
   Search,
   Barcode,
   Zap,
+  Plus,
   RefreshCw,
   Save,
   Trash2,
@@ -101,6 +102,15 @@ export default function BulkProductEntry({
   const [bulkBrandId, setBulkBrandId] = useState('');
   const [bulkCategoryId, setBulkCategoryId] = useState('');
   const [bulkSubcategoryId, setBulkSubcategoryId] = useState('');
+  const [createdMasterRecords, setCreatedMasterRecords] = useState({
+    brand: [],
+    category: [],
+    subcategory: []
+  });
+  const [masterCreationType, setMasterCreationType] = useState('');
+  const [masterCreationName, setMasterCreationName] = useState('');
+  const [masterCreationCategoryId, setMasterCreationCategoryId] = useState('');
+  const [isCreatingMaster, setIsCreatingMaster] = useState(false);
 
   const [unmatchedImages, setUnmatchedImages] = useState([]);
   const [highlightedBarcodes, setHighlightedBarcodes] = useState(new Set());
@@ -132,7 +142,7 @@ export default function BulkProductEntry({
   const bulkBrands = useMemo(() => {
     const seen = new Set();
 
-    return (Array.isArray(brands) ? brands : [])
+    return [...(Array.isArray(brands) ? brands : []), ...createdMasterRecords.brand]
       .map((brand) => {
         if (!brand || brand.id == null) return null;
 
@@ -164,7 +174,7 @@ export default function BulkProductEntry({
       .sort((a, b) =>
         String(a.name).localeCompare(String(b.name))
       );
-  }, [brands]);
+  }, [brands, createdMasterRecords.brand]);
 
   // =========================================================
   // CATEGORIES
@@ -173,7 +183,7 @@ export default function BulkProductEntry({
   const bulkCategories = useMemo(() => {
     const seen = new Set();
 
-    return (Array.isArray(categories) ? categories : [])
+    return [...(Array.isArray(categories) ? categories : []), ...createdMasterRecords.category]
       .map((category) => {
         if (!category || category.id == null) return null;
 
@@ -204,7 +214,7 @@ export default function BulkProductEntry({
       .sort((a, b) =>
         String(a.name).localeCompare(String(b.name))
       );
-  }, [categories]);
+  }, [categories, createdMasterRecords.category]);
 
   // =========================================================
   // SUBCATEGORIES
@@ -217,7 +227,7 @@ export default function BulkProductEntry({
   const bulkSubcategories = useMemo(() => {
     const seen = new Set();
 
-    return (Array.isArray(subcategories) ? subcategories : [])
+    return [...(Array.isArray(subcategories) ? subcategories : []), ...createdMasterRecords.subcategory]
       .map((subcategory) => {
         if (!subcategory || subcategory.id == null) return null;
 
@@ -257,7 +267,7 @@ export default function BulkProductEntry({
       .sort((a, b) =>
         String(a.name).localeCompare(String(b.name))
       );
-  }, [subcategories]);
+  }, [subcategories, createdMasterRecords.subcategory]);
 
   // =========================================================
   // CATEGORY ID RESOLUTION
@@ -329,6 +339,40 @@ export default function BulkProductEntry({
       );
     }
   }, [sessionItems]);
+
+  useEffect(() => {
+    if (!products.length) return;
+
+    setSessionItems((previous) => previous.map((item) => {
+      const currentProduct = products.find((product) =>
+        String(product.id) === String(item.id) ||
+        (
+          item.barcode &&
+          String(product.barcode || '').trim() === String(item.barcode).trim()
+        )
+      );
+      if (!currentProduct) return item;
+
+      const backendStock = Number(currentProduct.stock ?? currentProduct.opstock ?? 0);
+      if (!Number.isFinite(backendStock)) return item;
+
+      const originalStock = item._original?.stock;
+      const sessionStock = Number(item.stock ?? 0);
+      const stockWasEdited = originalStock != null &&
+        sessionStock !== Number(originalStock);
+      if (stockWasEdited || sessionStock === backendStock) return item;
+
+      return {
+        ...item,
+        stock: backendStock,
+        opstock: backendStock,
+        _original: {
+          ...item._original,
+          stock: backendStock
+        }
+      };
+    }));
+  }, [products]);
 
   useEffect(() => {
     try {
@@ -508,14 +552,25 @@ export default function BulkProductEntry({
           if (!incrementDuplicate) return prev;
 
           const updated = [...prev];
-
-          const currentCount =
-            updated[existingIdx].scan_count || 1;
+          const existingItem = updated[existingIdx];
+          const currentCount = existingItem.scan_count || 1;
+          const backendStock = Number(product.stock ?? product.opstock ?? 0);
+          const originalStock = existingItem._original?.stock;
+          const sessionStock = Number(existingItem.stock ?? 0);
+          const stockWasEdited = originalStock != null &&
+            sessionStock !== Number(originalStock);
 
           updated[existingIdx] = {
-            ...updated[existingIdx],
-            scan_count:
-              currentCount + 1
+            ...existingItem,
+            scan_count: currentCount + 1,
+            ...(!stockWasEdited && Number.isFinite(backendStock) ? {
+              stock: backendStock,
+              opstock: backendStock,
+              _original: {
+                ...existingItem._original,
+                stock: backendStock
+              }
+            } : {})
           };
 
           setHighlightedBarcodes(
@@ -573,8 +628,8 @@ export default function BulkProductEntry({
 
         const stock =
           parseFloat(
-            product.opstock ??
-            product.stock
+            product.stock ??
+            product.opstock
           ) || 0;
 
         const rawImg = String(
@@ -2585,6 +2640,130 @@ const resolveSubcategoryName = () => {
     );
   };
 
+  const openMasterCreation = (type) => {
+    setMasterCreationType(type);
+    setMasterCreationName('');
+    setMasterCreationCategoryId(bulkCategoryId);
+  };
+
+  const handleCreateMaster = async (event) => {
+    event.preventDefault();
+    const name = masterCreationName.trim();
+    if (!name) {
+      toast.error('Name is required');
+      return;
+    }
+
+    const type = masterCreationType;
+    const table = {
+      brand: DB_SCHEMA.BRANDS.table,
+      category: DB_SCHEMA.CATEGORIES.table,
+      subcategory: DB_SCHEMA.SUBCATEGORIES.table
+    }[type];
+    if (!table) return;
+
+    const options = type === 'brand'
+      ? bulkBrands
+      : type === 'category'
+        ? bulkCategories
+        : bulkSubcategories;
+    const parentCategoryId = String(masterCreationCategoryId || '');
+    const duplicate = options.some((option) =>
+      String(option.name).trim().toLowerCase() === name.toLowerCase() &&
+      (
+        type !== 'subcategory' ||
+        String(option.category_id || '') === parentCategoryId
+      )
+    );
+    if (duplicate) {
+      toast.error(`${type === 'subcategory' ? 'Subcategory' : type} already exists`);
+      return;
+    }
+
+    const parentCategory = bulkCategories.find(
+      (category) => String(category.id) === parentCategoryId
+    );
+    if (type === 'subcategory' && !parentCategory) {
+      toast.error('Select a category for this subcategory');
+      return;
+    }
+
+    const payload = {
+      name,
+      is_active: true,
+      is_deleted: false,
+      ...(type === 'subcategory' ? { category_id: parentCategory.id } : {})
+    };
+
+    setIsCreatingMaster(true);
+    try {
+      const result = await handleERPAction(table, ACTION_TYPES.INSERT, payload);
+      if (!result?.success) {
+        throw new Error(result?.error || `Could not create ${type}`);
+      }
+
+      const savedRecord = Array.isArray(result.data) ? result.data[0] : result.data;
+      if (savedRecord?.id == null) {
+        throw new Error(`The database did not return the new ${type} ID`);
+      }
+
+      const record = {
+        ...payload,
+        ...savedRecord,
+        name: savedRecord.name || name
+      };
+      setCreatedMasterRecords((previous) => ({
+        ...previous,
+        [type]: [...previous[type], record]
+      }));
+
+      if (type === 'brand') {
+        setBulkBrandId(String(record.id));
+        setSessionItems((previous) => previous.map((item) => ({
+          ...item,
+          brand_id: String(record.id),
+          brand_name: record.name
+        })));
+      } else if (type === 'category') {
+        setBulkCategoryId(String(record.id));
+        setBulkSubcategoryId('');
+        setSessionItems((previous) => previous.map((item) => ({
+          ...item,
+          category_id: String(record.id),
+          category_name: record.name,
+          subcategory_id: '',
+          subcategory_name: ''
+        })));
+      } else {
+        setBulkCategoryId(parentCategoryId);
+        setBulkSubcategoryId(String(record.id));
+        setSessionItems((previous) => previous.map((item) => ({
+          ...item,
+          category_id: parentCategoryId,
+          category_name: parentCategory.name,
+          subcategory_id: String(record.id),
+          subcategory_name: record.name
+        })));
+      }
+
+      setMasterCreationType('');
+      setMasterCreationName('');
+      try {
+        await fetchInitialData?.(true, true);
+      } catch (refreshError) {
+        console.error('New master saved but refresh failed:', refreshError);
+        toast.error(`${type} created, but the master list could not refresh: ${refreshError.message}`);
+        return;
+      }
+      toast.success(`${type} created and applied to ${sessionItems.length} session items`);
+    } catch (error) {
+      console.error(`Could not create ${type}:`, error);
+      toast.error(error?.message || `Could not create ${type}`);
+    } finally {
+      setIsCreatingMaster(false);
+    }
+  };
+
   // =========================================================
   // RENDER
   // =========================================================
@@ -2956,8 +3135,8 @@ const resolveSubcategoryName = () => {
                           <p className="text-[9px] font-bold text-slate-500">
                             Stock:{' '}
                             {
-                              p.opstock ??
                               p.stock ??
+                              p.opstock ??
                               0
                             }
                           </p>
@@ -3145,9 +3324,19 @@ const resolveSubcategoryName = () => {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest">
-            Brand
+          <div className="text-[9px] font-black text-slate-500 uppercase tracking-widest">
+            <div className="flex items-center justify-between">
+              <label htmlFor="bulk-brand-select">Brand</label>
+              <button
+                type="button"
+                onClick={() => openMasterCreation('brand')}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-blue-700 hover:bg-blue-50"
+              >
+                <Plus size={12} /> Add
+              </button>
+            </div>
             <select
+              id="bulk-brand-select"
               value={bulkBrandId}
               disabled={sessionItems.length === 0}
               onChange={(e) => {
@@ -3169,11 +3358,21 @@ const resolveSubcategoryName = () => {
                 </option>
               ))}
             </select>
-          </label>
+          </div>
 
-          <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest">
-            Category
+          <div className="text-[9px] font-black text-slate-500 uppercase tracking-widest">
+            <div className="flex items-center justify-between">
+              <label htmlFor="bulk-category-select">Category</label>
+              <button
+                type="button"
+                onClick={() => openMasterCreation('category')}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-blue-700 hover:bg-blue-50"
+              >
+                <Plus size={12} /> Add
+              </button>
+            </div>
             <select
+              id="bulk-category-select"
               value={bulkCategoryId}
               disabled={sessionItems.length === 0}
               onChange={(e) => {
@@ -3195,11 +3394,21 @@ const resolveSubcategoryName = () => {
                 </option>
               ))}
             </select>
-          </label>
+          </div>
 
-          <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest">
-            Subcategory
+          <div className="text-[9px] font-black text-slate-500 uppercase tracking-widest">
+            <div className="flex items-center justify-between">
+              <label htmlFor="bulk-subcategory-select">Subcategory</label>
+              <button
+                type="button"
+                onClick={() => openMasterCreation('subcategory')}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-blue-700 hover:bg-blue-50"
+              >
+                <Plus size={12} /> Add
+              </button>
+            </div>
             <select
+              id="bulk-subcategory-select"
               value={bulkSubcategoryId}
               disabled={sessionItems.length === 0}
               onChange={(e) => {
@@ -3221,7 +3430,7 @@ const resolveSubcategoryName = () => {
                 </option>
               ))}
             </select>
-          </label>
+          </div>
         </div>
       </div>
 
@@ -5377,6 +5586,101 @@ const resolveSubcategoryName = () => {
               </div>
             </motion.div>
           </div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {masterCreationType && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[800] flex items-center justify-center bg-slate-950/50 p-4"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget && !isCreatingMaster) {
+                setMasterCreationType('');
+              }
+            }}
+          >
+            <motion.form
+              initial={{ opacity: 0, y: 12, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.98 }}
+              onSubmit={handleCreateMaster}
+              className="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-black uppercase tracking-widest text-slate-900">
+                    Add {masterCreationType}
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Save to the master list and apply to this bulk-entry session.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMasterCreationType('')}
+                  disabled={isCreatingMaster}
+                  className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  aria-label="Close"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {masterCreationType === 'subcategory' && (
+                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500">
+                  Parent Category
+                  <select
+                    value={masterCreationCategoryId}
+                    onChange={(event) => setMasterCreationCategoryId(event.target.value)}
+                    required
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm font-bold normal-case tracking-normal text-slate-800 outline-none focus:border-blue-500"
+                  >
+                    <option value="">Select category</option>
+                    {bulkCategories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500">
+                {masterCreationType} Name
+                <input
+                  autoFocus
+                  value={masterCreationName}
+                  onChange={(event) => setMasterCreationName(event.target.value)}
+                  maxLength={100}
+                  required
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm font-bold normal-case tracking-normal text-slate-800 outline-none focus:border-blue-500"
+                  placeholder={`Enter ${masterCreationType} name`}
+                />
+              </label>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setMasterCreationType('')}
+                  disabled={isCreatingMaster}
+                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-black uppercase tracking-widest text-slate-600 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreatingMaster}
+                  className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-black uppercase tracking-widest text-white disabled:opacity-50"
+                >
+                  {isCreatingMaster && <RefreshCw size={14} className="animate-spin" />}
+                  {isCreatingMaster ? 'Saving' : 'Save'}
+                </button>
+              </div>
+            </motion.form>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>

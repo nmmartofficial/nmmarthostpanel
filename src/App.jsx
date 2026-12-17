@@ -1789,6 +1789,13 @@ export default function App({ company, isTenantMode, companySlug }) {
     : smartSyncStatus.state === 'offline' || smartSyncStatus.state === 'error'
       ? 'text-amber-400'
       : 'text-blue-400';
+  const orderAppMode =
+    activeTab === 'Orders' &&
+    (
+      new URLSearchParams(window.location.search).get('mode') === 'app' ||
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.matchMedia('(display-mode: fullscreen)').matches
+    );
 
   return (
     customerMode ? (
@@ -1817,6 +1824,7 @@ export default function App({ company, isTenantMode, companySlug }) {
     ) : (
       <div className={cn("h-screen flex flex-col font-sans antialiased transition-colors duration-200 overflow-hidden", darkMode ? "bg-neutral-950" : "bg-neutral-50")}>
       {/* --- Top Navigation Bar --- */}
+      {!orderAppMode && (
       <header className={cn("border-b z-[100] shadow-sm select-none flex-shrink-0", darkMode ? "bg-neutral-900 border-neutral-800" : "bg-white border-neutral-200")}>
         <div className="max-w-full mx-auto px-3 md:px-4 h-14 md:h-12 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -2059,6 +2067,7 @@ export default function App({ company, isTenantMode, companySlug }) {
           </div>
         </div>
       </header>
+      )}
 
       {/* Mobile navigation drawer: overlays the page from the left without pushing dashboard content down */}
       <AnimatePresence initial={false}>
@@ -2347,8 +2356,33 @@ export default function App({ company, isTenantMode, companySlug }) {
       </AnimatePresence>
 
       {/* --- Main Dashboard Area --- */}
-      <main className="flex-1 p-3 md:p-4 max-w-full mx-auto w-full flex flex-col overflow-y-auto custom-scrollbar min-h-0">
+      {orderAppMode && (
+        <header className="z-[100] flex h-14 flex-shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 shadow-sm">
+          <div className="flex items-center gap-2">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white shadow-md">
+              <ShoppingBag size={18} />
+            </div>
+            <div>
+              <p className="text-[9px] font-black uppercase tracking-[0.18em] text-blue-600">NM MART</p>
+              <h1 className="text-base font-black text-slate-900">Orders</h1>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600"
+            aria-label="Refresh orders"
+          >
+            <RefreshCw size={16} />
+          </button>
+        </header>
+      )}
+      <main className={cn(
+        "flex-1 max-w-full mx-auto w-full flex flex-col overflow-y-auto custom-scrollbar min-h-0",
+        orderAppMode ? "p-2" : "p-3 md:p-4"
+      )}>
         {/* Breadcrumb / Page Title */}
+        {!orderAppMode && (
         <div className="mb-4 flex items-center justify-between bg-white px-4 py-2 rounded-lg border border-slate-200 shadow-sm flex-shrink-0">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-black text-slate-800 uppercase tracking-tighter flex items-center gap-2">
@@ -2363,6 +2397,7 @@ export default function App({ company, isTenantMode, companySlug }) {
             <span className="text-blue-700 font-black">{activeTab}</span>
           </div>
         </div>
+        )}
 
         {/* Tab Content Rendering */}
         <AnimatePresence mode="wait">
@@ -2394,6 +2429,7 @@ export default function App({ company, isTenantMode, companySlug }) {
       </main>
 
       {/* --- Footer Status Bar --- */}
+      {!orderAppMode && (
       <footer className="bg-slate-800 text-white px-4 py-1 flex justify-between items-center text-[9px] font-black uppercase tracking-widest shadow-inner">
         <div className="flex items-center gap-5">
           <span className="flex items-center gap-1.5">
@@ -2413,6 +2449,7 @@ export default function App({ company, isTenantMode, companySlug }) {
           <span className="bg-blue-600 px-2 py-0.5 rounded text-[8px]">LICENSE: ACTIVE</span>
         </div>
       </footer>
+      )}
       </div>
     )
   );

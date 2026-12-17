@@ -51,6 +51,11 @@ const normalizeProductStatus = (rawValue) => {
   return { statusText: 'Active', isActive: true };
 };
 
+const getCurrentStock = (product) => {
+  const stock = Number(product?.stock ?? product?.opstock ?? 0);
+  return Number.isFinite(stock) ? stock : 0;
+};
+
 const resolveProductImageUrl = (rawValue) => {
   const imageName = String(rawValue || '').trim();
   if (!imageName || /(?:^|\/)null(?:$|\/)/i.test(imageName) || /products\/null/i.test(imageName)) return null;
@@ -455,7 +460,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
     }
 
     if (filter === 'low_stock') {
-      list = list.filter(p => (p.opstock ?? p.stock) <= 5);
+      list = list.filter(p => getCurrentStock(p) <= 5);
     }
 
     // Category Filter (only apply to products that have category_id)
@@ -649,8 +654,8 @@ export default function ProductsView({ products = [], categories = [], brands = 
         onlinerate: formData.onlinerate || formData.sale_rate || 0,
         purchase_rate: formData.purcrate || formData.purchase_rate || 0,
         purcrate: formData.purcrate || formData.purchase_rate || 0,
-        stock: formData.opstock || formData.stock,
-        opstock: formData.opstock || formData.stock,
+        stock: formData.stock ?? formData.opstock ?? 0,
+        opstock: formData.stock ?? formData.opstock ?? 0,
         discount_pct: formData.discperc || formData.discount_pct || 0,
         discount_percent: formData.discperc || formData.discount_percent || 0,
         discount: formData.discperc || formData.discount || 0,
@@ -723,8 +728,8 @@ export default function ProductsView({ products = [], categories = [], brands = 
 
       if (editingProduct) {
         // Bariki: Stock update must be atomic via RPC if it changed
-        const oldStock = parseFloat(editingProduct.opstock ?? editingProduct.stock ?? 0);
-        const newStock = parseFloat(finalData.opstock ?? finalData.stock ?? 0);
+        const oldStock = getCurrentStock(editingProduct);
+        const newStock = getCurrentStock(finalData);
 
         // Update product master data (excluding stock from direct update)
         const masterUpdateData = { ...finalData };
@@ -758,7 +763,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
         // Inventory log for new product happens automatically if opstock > 0 and we used an atomic path?
         // Wait, for NEW products, we just INSERT. We should probably adjust stock atomically if opstock > 0?
         // Actually, the initial INSERT is fine for a new row. But to be safe and consistent with audit logs:
-        const initialStock = parseFloat(finalData.opstock ?? finalData.stock ?? 0);
+        const initialStock = getCurrentStock(finalData);
         if (insertedProduct && insertedProduct.id && initialStock > 0) {
           try {
             // Log the initial opening stock
@@ -1078,9 +1083,9 @@ export default function ProductsView({ products = [], categories = [], brands = 
                     <div className="flex flex-col items-center">
                       <span className={cn(
                         "text-[11px] font-black",
-                        (getVal('opstock', 'stock') || 0) <= 5 ? "text-red-600" : "text-green-600"
+                        getCurrentStock(product) <= 5 ? "text-red-600" : "text-green-600"
                       )}>
-                        Stock: {getVal('opstock', 'stock') || 0}
+                        Stock: {getCurrentStock(product)}
                       </span>
                       <span className="text-[9px] font-bold text-slate-400 uppercase">
                         {product.size ? `Size: ${product.size}` : ''} {product.color ? `| ${product.color}` : ''}
@@ -1169,6 +1174,8 @@ export default function ProductsView({ products = [], categories = [], brands = 
                               // Pre-fill form data with proper category/subcategory/brand fields
                               let prefilledData = {
                                 ...product,
+                                stock: getCurrentStock(product),
+                                opstock: getCurrentStock(product),
                                 category: product.itc || product.category_name || product.category || '',
                                 subcategory: product.subcategory_name || product.subcategory || '',
                                 brand: resolveBrandName(product),
@@ -1474,7 +1481,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
                     {/* Row 4 */}
                     <div className="md:col-span-2 space-y-1.5">
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Opening Stock</label>
-                      <input type="number" value={formData.opstock || formData.stock || 0} onChange={(e) => setFormData({ ...formData, opstock: e.target.value, stock: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none" />
+                      <input type="number" value={formData.stock ?? formData.opstock ?? 0} onChange={(e) => setFormData({ ...formData, opstock: e.target.value, stock: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none" />
                     </div>
                     <div className="md:col-span-2 space-y-1.5">
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Is favourite</label>

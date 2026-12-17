@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NM MART Orders</string>
+    <string name="title_activity_main">NM MART Orders</string>
+    <string name="package_name">in.nmmart.orders</string>
+    <string name="custom_url_scheme">in.nmmart.orders</string>
+</resources>

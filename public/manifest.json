@@ -1,8 +1,8 @@
 {
-  "name": "NM MART Admin ERP",
-  "short_name": "NM MART",
-  "description": "Enterprise Retail Management System for NM MART",
-  "start_url": "/orders",
+  "name": "NM MART Orders",
+  "short_name": "Orders",
+  "description": "NM MART order status and updates",
+  "start_url": "/orders?mode=app",
   "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
