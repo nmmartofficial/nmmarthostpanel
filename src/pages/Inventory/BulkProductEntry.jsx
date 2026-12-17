@@ -1,3 +1,4 @@
+import { validSaleRate } from './validSaleRate.js';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { Scanner } from '@yudiel/react-qr-scanner';
@@ -610,8 +611,8 @@ export default function BulkProductEntry({
 
         const saleRate =
           parseFloat(
-            product.onlinerate ??
-            product.sale_rate
+            product.sale_rate ??
+            product.onlinerate
           ) || 0;
 
         const discount =
@@ -1825,17 +1826,12 @@ image_url:
           }
 
           // Validation
-          if (
-            currentSale >
-              currentMrp &&
-            currentMrp > 0
-          ) {
+          if (!validSaleRate(item.sale_rate, item.mrp)) {
             validationErrors++;
           }
 
           if (
             currentMrp < 0 ||
-            currentSale < 0 ||
             currentPurc < 0 ||
             currentStock < 0 ||
             isNaN(currentStock)
@@ -1970,7 +1966,7 @@ image_url:
         0
       ) {
         alert(
-          `Cannot Save: ${sessionStats.validationErrors} product(s) have validation errors (e.g. Sale Rate > MRP, negative price, or negative stock). Please fix highlighted errors first.`
+          `Cannot Save: ${sessionStats.validationErrors} product(s) have validation errors (e.g. invalid Sale Rate, negative price, or negative stock). Please fix highlighted errors first.`
         );
 
         setShowSavePreview(
@@ -3118,8 +3114,8 @@ const resolveSubcategoryName = () => {
                           <p className="text-xs font-black text-blue-700">
                             Sale: ₹
                             {
-                              p.onlinerate ??
                               p.sale_rate ??
+                              p.onlinerate ??
                               0
                             }
                           </p>
@@ -3565,9 +3561,7 @@ const resolveSubcategoryName = () => {
                 );
 
               const hasRatesError =
-                item.sale_rate >
-                  item.mrp &&
-                item.mrp > 0;
+                !validSaleRate(item.sale_rate, item.mrp);
 
               const currentStockVal =
                 item.stock === ''
@@ -4016,7 +4010,7 @@ const resolveSubcategoryName = () => {
 
                       {hasRatesError && (
                         <p className="text-[8px] font-black text-red-600 uppercase mt-1">
-                          Sale Rate &gt; MRP
+                          Sale Rate must be positive and at most MRP
                         </p>
                       )}
                     </div>
@@ -4339,9 +4333,7 @@ const resolveSubcategoryName = () => {
                       );
 
                     const hasRatesError =
-                      item.sale_rate >
-                        item.mrp &&
-                      item.mrp > 0;
+                      !validSaleRate(item.sale_rate, item.mrp);
 
                     const currentStockVal =
                       item.stock ===
@@ -4741,7 +4733,7 @@ const resolveSubcategoryName = () => {
 
                           {hasRatesError && (
                             <p className="text-[7px] font-black text-red-600 uppercase mt-0.5">
-                              Sale Rate &gt; MRP
+                              Sale Rate must be positive and at most MRP
                             </p>
                           )}
                         </td>

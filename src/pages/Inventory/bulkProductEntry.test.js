@@ -188,3 +188,10 @@ test('Product Excel merge does not send blank cells as destructive updates', () 
   assert.match(bulkCode, /checked=\{replaceBlankExcelValues\}/);
   assert.match(bulkCode, /mrp:\s*getExcelMergeValue\(\s*parseExcelNumber\(row\.mrp\),\s*item\.mrp\s*,\s*replaceBlankExcelValues/);
 });
+
+import { validSaleRate } from './validSaleRate.js';
+test('sale rate compares numeric inputs against MRP', () => {
+  for (const rate of [0, '', -1, 'abc', '101', Infinity]) assert.equal(validSaleRate(rate, '100'), false);
+  for (const rate of ['9', 99.5, '100']) assert.equal(validSaleRate(rate, '100'), true);
+  assert.equal(validSaleRate(10, ''), false);
+});

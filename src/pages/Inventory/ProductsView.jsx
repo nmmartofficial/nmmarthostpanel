@@ -1,3 +1,4 @@
+import { validSaleRate } from './validSaleRate.js';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { 
@@ -160,8 +161,8 @@ const processProductImportData = async (parsedData, brands = []) => {
       retail_rate: parseFloat(item.restrate || item.retail_rate) || 0,
       dlvrate: parseFloat(item.dlvrate || item.delivery_rate) || 0,
       delivery_rate: parseFloat(item.dlvrate || item.delivery_rate) || 0,
-      onlinerate: parseFloat(item.onlinerate || item.sale_rate) || 0,
-      sale_rate: parseFloat(item.onlinerate || item.sale_rate) || 0,
+      onlinerate: parseFloat(item.sale_rate ?? item.onlinerate) || 0,
+      sale_rate: parseFloat(item.sale_rate ?? item.onlinerate) || 0,
       purcrate: parseFloat(item.purcrate || item.purchase_rate) || 0,
       purchase_rate: parseFloat(item.purcrate || item.purchase_rate) || 0,
       mrp: parseFloat(item.mrp) || 0,
@@ -549,6 +550,11 @@ export default function ProductsView({ products = [], categories = [], brands = 
       return;
     }
 
+    if (!validSaleRate(formData.sale_rate ?? formData.onlinerate, formData.mrp)) {
+      alert('Sale rate must be greater than zero and cannot exceed MRP.');
+      return;
+    }
+
     // Validate GST and CESS
     const gstValue = formData.gst || formData.gst_percent || 0;
     const cessValue = formData.cess || formData.cess_percent || 0;
@@ -649,9 +655,9 @@ export default function ProductsView({ products = [], categories = [], brands = 
         restrate: formData.restrate || formData.retail_rate || 0,
         delivery_rate: formData.dlvrate || formData.delivery_rate || 0,
         dlvrate: formData.dlvrate || formData.delivery_rate || 0,
-        online_rate: formData.onlinerate || formData.online_rate || 0,
-        sale_rate: formData.onlinerate || formData.sale_rate || 0,
-        onlinerate: formData.onlinerate || formData.sale_rate || 0,
+        online_rate: Number(formData.sale_rate ?? formData.onlinerate),
+        sale_rate: Number(formData.sale_rate ?? formData.onlinerate),
+        onlinerate: Number(formData.sale_rate ?? formData.onlinerate),
         purchase_rate: formData.purcrate || formData.purchase_rate || 0,
         purcrate: formData.purcrate || formData.purchase_rate || 0,
         stock: formData.stock ?? formData.opstock ?? 0,
@@ -1066,7 +1072,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
                   </td>
                   <td className="px-4 py-3 text-center">
                     <div className="flex flex-col items-center">
-                      <span className="text-[11px] font-black text-blue-700">Sale: ₹{getVal('onlinerate', 'sale_rate')}</span>
+                      <span className="text-[11px] font-black text-blue-700">Sale: ₹{getVal('sale_rate', 'onlinerate')}</span>
                       <span className="text-[9px] text-slate-400 line-through font-bold">MRP: ₹{product.mrp}</span>
                       <span className="text-[9px] text-slate-500 font-bold">Purc: ₹{getVal('purcrate', 'purchase_rate') || 0}</span>
                     </div>
@@ -1269,7 +1275,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
               <div className="space-y-1 border-l border-slate-800 pl-10">
                 <p className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Inventory Value (Sale)</p>
                 <p className="text-xl font-black text-blue-400">
-                  ₹{filteredProducts.reduce((sum, p) => sum + ((parseFloat(p.stock) || 0) * (parseFloat(p.onlinerate || p.sale_rate) || 0)), 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  ₹{filteredProducts.reduce((sum, p) => sum + ((parseFloat(p.stock) || 0) * (parseFloat(p.sale_rate ?? p.onlinerate) || 0)), 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
             </div>
@@ -1281,9 +1287,9 @@ export default function ProductsView({ products = [], categories = [], brands = 
                   'Stock': p.stock,
                   'Unit': p.unit_name,
                   'Purchase Rate': p.purcrate || p.purchase_rate,
-                  'Sale Rate': p.onlinerate || p.sale_rate,
+                  'Sale Rate': p.sale_rate ?? p.onlinerate,
                   'Purchase Value': (parseFloat(p.stock) || 0) * (parseFloat(p.purcrate || p.purchase_rate) || 0),
-                  'Sale Value': (parseFloat(p.stock) || 0) * (parseFloat(p.onlinerate || p.sale_rate) || 0)
+                  'Sale Value': (parseFloat(p.stock) || 0) * (parseFloat(p.sale_rate ?? p.onlinerate) || 0)
                 }));
                 import('../../erpController').then(m => m.exportToExcel(data, `Inventory_Valuation_${new Date().toISOString().split('T')[0]}`));
               }}
