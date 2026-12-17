@@ -6,6 +6,8 @@ import { processImageForUpload } from './utils/imageHandler';
 import { calcInvoiceGSTBreakdown, calcInvoiceItemRow } from './utils/pos/calculations';
 import { normalizeActiveFlag, filterActiveRecords } from './utils/activeFilter';
 
+const safeProjection = table => table === DB_SCHEMA.USERS.table ? 'id,tenant_id,company_code,name,email,phone,gender,dob,address,pincode,referral_code,referred_by_user_id,is_active,signup_source,created_at,updated_at' : '*';
+
 /**
  * NM MART - Table Synchronization Module
  * Unified CRUD logic for all 18 tables with Audit Logging.
@@ -570,7 +572,7 @@ export const dbSync = {
           applyCompanyFilter = true,
           applyTenantFilterFlag = true,
         } = opts;
-        let req = supabase.from(source).select(query.select || '*');
+        let req = supabase.from(source).select(query.select || safeProjection(source));
         if (applyTenantFilterFlag && applyCompanyFilter) {
           req = applyTenantFilter(req, source, schemaEntry, tenantId, companyCode);
         }
@@ -890,7 +892,7 @@ export const dbSync = {
             const r = await supabase
               .from(tableName)
               .upsert(rowsWithId, { onConflict: 'id', ignoreDuplicates: false })
-              .select();
+              .select(safeProjection(tableName));
             if (r.error) {
               console.error(`[dbSync.insert/products] id-upsert FAIL:`, r.error.code, r.error.message, r.error.details || '');
               if (!firstError) firstError = r.error;
@@ -946,7 +948,7 @@ export const dbSync = {
                 .from(tableName)
                 .update({ ...u.patch, updated_at: u.patch.updated_at || new Date().toISOString() })
                 .eq('id', u.id)
-                .select();
+                .select(safeProjection(tableName));
               if (r.error) {
                 console.error(`[dbSync.insert/products] barcode-update id=${u.id} FAIL:`, r.error.code, r.error.message);
                 if (!firstError) firstError = r.error;
@@ -961,7 +963,7 @@ export const dbSync = {
               const r = await supabase
                 .from(tableName)
                 .insert(insertedStripped)
-                .select();
+                .select(safeProjection(tableName));
               if (r.error) {
                 console.error(`[dbSync.insert/products] new-insert FAIL (${toInsert.length} rows):`, r.error.code, r.error.message, r.error.details || '');
                 if (!firstError) firstError = r.error;
@@ -986,8 +988,8 @@ export const dbSync = {
       // ============ DEFAULT (non-products) TABLES ============
       const conflictKey = CONFLICT_KEYS[tableName];
       let { data, error } = conflictKey
-        ? await supabase.from(tableName).upsert(preparedRecords, { onConflict: conflictKey }).select()
-        : await supabase.from(tableName).upsert(preparedRecords).select();
+        ? await supabase.from(tableName).upsert(preparedRecords, { onConflict: conflictKey }).select(safeProjection(tableName))
+        : await supabase.from(tableName).upsert(preparedRecords).select(safeProjection(tableName));
 
       if (error) {
         console.warn(`[dbSync.insert] upsert failed (${error.code}), trying plain insert`);
@@ -995,7 +997,7 @@ export const dbSync = {
           const { id, ...rest } = r || {};
           return id && String(id).startsWith?.('temp-') ? rest : r;
         });
-        const r2 = await supabase.from(tableName).insert(insertedStripped).select();
+        const r2 = await supabase.from(tableName).insert(insertedStripped).select(safeProjection(tableName));
         if (r2.error) {
           const e = new Error(`${tableName} insert failed: ${r2.error.message}${r2.error.details ? ' | ' + r2.error.details : ''}`);
           e.code = r2.error.code; e.details = r2.error.details; e.hint = r2.error.hint;
@@ -1052,7 +1054,7 @@ export const dbSync = {
 
       let data, error, status, statusText;
       try {
-        const res = await updateRequest.select();
+        const res = await updateRequest.select(safeProjection(tableName));
         data = res.data;
         error = res.error;
         status = res.status;
@@ -1075,7 +1077,7 @@ export const dbSync = {
           .from(tableName)
           .update(finalPayload)
           .eq(pkColumn, id)
-          .select();
+          .select(safeProjection(tableName));
 
         if (!fallbackRes.error && fallbackRes.data && fallbackRes.data.length > 0) {
           data = fallbackRes.data;
