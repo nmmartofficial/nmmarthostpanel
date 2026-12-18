@@ -1,4 +1,4 @@
-import { validSaleRate } from './validSaleRate.js';
+import { validSaleRate, appPrice, appDiscount } from './validSaleRate.js';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { 
@@ -168,8 +168,8 @@ const processProductImportData = async (parsedData, brands = []) => {
       mrp: parseFloat(item.mrp) || 0,
       opstock: stock,
       stock: stock,
-      discperc: parseFloat(item.discperc || item.discount_percent) || 0,
-      discount_percent: parseFloat(item.discperc || item.discount_percent) || 0,
+      discperc: appDiscount(item),
+      discount_percent: appDiscount(item),
       isfav: String(item.isfav || item.is_favourite || "No").trim() === 'true' || String(item.isfav || item.is_favourite || "No").trim().toLowerCase() === 'yes' || String(item.isfav || item.is_favourite || "No").trim() === '1',
       is_favourite: String(item.isfav || item.is_favourite || "No").trim() === 'true' || String(item.isfav || item.is_favourite || "No").trim().toLowerCase() === 'yes' || String(item.isfav || item.is_favourite || "No").trim() === '1',
       unitcode: String(item.unitcode || item.unit_name || "Nos").trim(),
@@ -662,10 +662,10 @@ export default function ProductsView({ products = [], categories = [], brands = 
         purcrate: formData.purcrate || formData.purchase_rate || 0,
         stock: formData.stock ?? formData.opstock ?? 0,
         opstock: formData.stock ?? formData.opstock ?? 0,
-        discount_pct: formData.discperc || formData.discount_pct || 0,
-        discount_percent: formData.discperc || formData.discount_percent || 0,
-        discount: formData.discperc || formData.discount || 0,
-        discperc: formData.discperc || formData.discount_percent || 0,
+        discount_pct: appDiscount(formData),
+        discount_percent: appDiscount(formData),
+        discount: appDiscount(formData),
+        discperc: appDiscount(formData),
         is_favourite: formData.isfav || formData.is_favourite || 'No',
         isfav: formData.isfav || formData.is_favourite || 'No',
         unit_name: formData.unitcode || formData.unit_name,
@@ -1072,7 +1072,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
                   </td>
                   <td className="px-4 py-3 text-center">
                     <div className="flex flex-col items-center">
-                      <span className="text-[11px] font-black text-blue-700">Sale: ₹{getVal('sale_rate', 'onlinerate')}</span>
+                      <span className="text-[11px] font-black text-blue-700">App: ₹{appPrice(product)}</span>
                       <span className="text-[9px] text-slate-400 line-through font-bold">MRP: ₹{product.mrp}</span>
                       <span className="text-[9px] text-slate-500 font-bold">Purc: ₹{getVal('purcrate', 'purchase_rate') || 0}</span>
                     </div>
@@ -1287,6 +1287,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
                   'Stock': p.stock,
                   'Unit': p.unit_name,
                   'Purchase Rate': p.purcrate || p.purchase_rate,
+                  'App Price': appPrice(p),
                   'Sale Rate': p.sale_rate ?? p.onlinerate,
                   'Purchase Value': (parseFloat(p.stock) || 0) * (parseFloat(p.purcrate || p.purchase_rate) || 0),
                   'Sale Value': (parseFloat(p.stock) || 0) * (parseFloat(p.sale_rate ?? p.onlinerate) || 0)
@@ -1450,7 +1451,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
 
                     {/* Row 3 */}
                     <div className="md:col-span-2 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Sale Rate</label>
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Sale Rate (App ₹{appPrice(formData)})</label>
                       <input type="number" value={formData.onlinerate || formData.sale_rate || 0} onChange={(e) => setFormData({ ...formData, onlinerate: e.target.value, sale_rate: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none" />
                     </div>
                     <div className="md:col-span-2 space-y-1.5">

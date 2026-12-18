@@ -1,4 +1,4 @@
-import { validSaleRate } from './validSaleRate.js';
+import { validSaleRate, appPrice, appDiscount } from './validSaleRate.js';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { Scanner } from '@yudiel/react-qr-scanner';
@@ -616,10 +616,7 @@ export default function BulkProductEntry({
           ) || 0;
 
         const discount =
-          parseFloat(
-            product.discperc ??
-            product.discount_percent
-          ) || 0;
+          appDiscount(product);
 
         const gst =
           parseFloat(
@@ -3114,9 +3111,7 @@ const resolveSubcategoryName = () => {
                           <p className="text-xs font-black text-blue-700">
                             Sale: ₹
                             {
-                              p.sale_rate ??
-                              p.onlinerate ??
-                              0
+                              appPrice(p)
                             }
                           </p>
 
@@ -4008,7 +4003,8 @@ const resolveSubcategoryName = () => {
                         )}
                       />
 
-                      {hasRatesError && (
+                      {!hasRatesError && <small className="block text-blue-700">App ₹{appPrice(item)}</small>}
+                          {hasRatesError && (
                         <p className="text-[8px] font-black text-red-600 uppercase mt-1">
                           Sale Rate must be positive and at most MRP
                         </p>
@@ -4731,6 +4727,7 @@ const resolveSubcategoryName = () => {
                             )}
                           />
 
+                          {!hasRatesError && <small className="block text-blue-700">App ₹{appPrice(item)}</small>}
                           {hasRatesError && (
                             <p className="text-[7px] font-black text-red-600 uppercase mt-0.5">
                               Sale Rate must be positive and at most MRP

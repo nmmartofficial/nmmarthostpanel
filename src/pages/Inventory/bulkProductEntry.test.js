@@ -189,9 +189,17 @@ test('Product Excel merge does not send blank cells as destructive updates', () 
   assert.match(bulkCode, /mrp:\s*getExcelMergeValue\(\s*parseExcelNumber\(row\.mrp\),\s*item\.mrp\s*,\s*replaceBlankExcelValues/);
 });
 
-import { validSaleRate } from './validSaleRate.js';
+import { validSaleRate, appPrice, appDiscount } from './validSaleRate.js';
 test('sale rate compares numeric inputs against MRP', () => {
   for (const rate of [0, '', -1, 'abc', '101', Infinity]) assert.equal(validSaleRate(rate, '100'), false);
   for (const rate of ['9', 99.5, '100']) assert.equal(validSaleRate(rate, '100'), true);
   assert.equal(validSaleRate(10, ''), false);
+});
+
+test('admin preview follows app discount priority and explicit selling price', () => {
+  const row = { mrp: '549', sale_rate: '549', discperc: 0, discount_percent: '47.17' };
+  assert.equal(appDiscount(row), 47.17);
+  assert.equal(appPrice(row), 290);
+  assert.equal(appPrice({ ...row, sale_rate: 280 }), 280);
+  assert.equal(appPrice({ ...row, discount_percent: 0, discperc: 47 }), 549);
 });
