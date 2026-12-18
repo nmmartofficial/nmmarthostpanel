@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { supabase } from '../supabase';
+
 import { DB_SCHEMA } from '../dbSchema';
 import { dbSync } from '../dbSync';
 import { secureStorage } from '../utils/security';
@@ -104,11 +104,7 @@ export const GlobalProvider = ({ children }) => {
   const [expenses, setExpenses] = useState([]);
   const [loyaltyPoints, setLoyaltyPoints] = useState([]);
   const [loyaltyTransactions, setLoyaltyTransactions] = useState([]);
-  const [loyaltyTiers, setLoyaltyTiers] = useState([
-    { id: '1', name: 'Bronze', minPoints: 0, maxPoints: 999, discount: 2, color: '#CD7F32' },
-    { id: '2', name: 'Silver', minPoints: 1000, maxPoints: 4999, discount: 5, color: '#C0C0C0' },
-    { id: '3', name: 'Gold', minPoints: 5000, maxPoints: 99999, discount: 10, color: '#FFD700' }
-  ]);
+  const [loyaltyTiers, setLoyaltyTiers] = useState([]);
   const [festivals, setFestivals] = useState(() => {
     const saved = secureStorage.getItem('nm_festivals');
     return Array.isArray(saved) ? saved : INITIAL_FESTIVALS;
@@ -137,7 +133,7 @@ export const GlobalProvider = ({ children }) => {
   }, []);
 
   // --- Fetch Logic ---
-  if (typeof window !== 'undefined') window.__NM_REFRESH_DATA__ = (s) => fetchInitialData(s);
+  if (typeof window !== 'undefined') window.__NM_REFRESH_DATA__ = (...args) => fetchInitialData(...args);
   const fetchInitialData = useCallback(async (force = false, silent = false, options = {}) => {
     if (isLocalPosTestMode && !isLocalPosReadOnlyMode) {
       setLoading(false);
@@ -207,7 +203,7 @@ export const GlobalProvider = ({ children }) => {
       const results = await Promise.allSettled([
         productsPromise,
         dbSync.fetch(DB_SCHEMA.CATEGORIES.table, { order: { column: 'name', ascending: true } }),
-        dbSync.fetch(DB_SCHEMA.ORDERS.table, { order: { column: 'created_at', ascending: false } }),
+        dbSync.fetch(DB_SCHEMA.ORDERS.table, { throwOnError:true, order: { column: 'created_at', ascending: false } }),
         dbSync.fetch(DB_SCHEMA.APP_CONFIG.table),
         dbSync.fetch(DB_SCHEMA.BANNERS.table),
         dbSync.fetch(DB_SCHEMA.SUBCATEGORIES.table, { order: { column: 'name', ascending: true } }),
@@ -232,14 +228,13 @@ export const GlobalProvider = ({ children }) => {
         dbSync.fetch(DB_SCHEMA.ACCOUNTS.table),
         dbSync.fetch(DB_SCHEMA.INVENTORY_LOGS.table, { order: { column: 'created_at', ascending: false }, limit: 100 }),
         dbSync.fetch(DB_SCHEMA.EXPENSES.table, { order: { column: 'date', ascending: false } }),
-        supabase.from(DB_SCHEMA.ORDER_ITEMS.table).select('*').gte('created_at', dateStr),
+        dbSync.fetch(DB_SCHEMA.ORDER_ITEMS.table,{gte:{column:'created_at',value:dateStr},throwOnError:true}),
         dbSync.fetch(DB_SCHEMA.USERS.table)
       ]);
 
       const getData = (index, fallback = []) => {
         if (!results[index]) return fallback;
         if (results[index].status === 'fulfilled') {
-          if (index === 27) return results[index].value.data || fallback;
           return results[index].value;
         }
         return fallback;
@@ -256,7 +251,7 @@ export const GlobalProvider = ({ children }) => {
         console.error('[GlobalContext] Inventory refresh failed; existing items were kept:', results[0]?.reason);
       }
       setCategories(getData(1));
-      setOrders(getData(2));
+      if (results[2].status === 'fulfilled') setOrders(getData(2));
 
       const appConfigData = getData(3, {});
       const loadedAppConfig = Array.isArray(appConfigData) ? appConfigData[0] : appConfigData;
@@ -287,15 +282,15 @@ export const GlobalProvider = ({ children }) => {
       setAccounts(getData(24));
       setInventoryLogs(getData(25));
       setExpenses(getData(26));
-      setOrderItems(getData(27));
+      if (results[27].status === 'fulfilled') setOrderItems(getData(27));
       setUsers(getData(28));
 
-      setStats({
+      setStats(previous=>({
         products: currentProducts.length,
         categories: getData(1).length,
-        orders: getData(2).length,
+        orders: results[2].status === 'fulfilled' ? getData(2).length : previous.orders,
         users: getData(28).length
-      });
+      }));
 
     } catch (error) {
       console.error("[GlobalContext] Fetching Failed:", error);

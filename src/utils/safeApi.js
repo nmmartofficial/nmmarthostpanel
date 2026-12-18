@@ -1,4 +1,4 @@
-import { debugWarn, debugError } from './debugLogger';
+import { debugWarn, debugError } from './debugLogger.js';
 
 export const safeAsync = async (fn, fallbackValue = null, context = 'safeAsync') => {
   try {

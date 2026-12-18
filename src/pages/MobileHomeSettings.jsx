@@ -20,6 +20,7 @@ function Editor({tenant,company}) {
   const [message,setMessage]=useState('');
   const [failed,setFailed]=useState(false);
   const dirty=layout && !sameLayout(layout,saved ?? initial);
+  const canSave=layout && (dirty || saved === null) && !busy && !failed;
   useEffect(()=>{
     let active=true;
     setBusy(true);
@@ -52,7 +53,7 @@ function Editor({tenant,company}) {
   }
 
   async function save(){
-    if (busy || !dirty) return;
+    if (!canSave) return;
     setBusy(true);
     setFailed(false);
     try {
@@ -103,7 +104,7 @@ function Editor({tenant,company}) {
           </aside>
         </div>
         <div className="mt-4 flex flex-wrap gap-3 text-sm font-semibold">
-          <button type="button" disabled={!dirty} onClick={save} className="rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-50">Save mobile layout</button>
+          <button type="button" disabled={!canSave} onClick={save} className="rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-50">Save mobile layout</button>
           <button type="button" onClick={()=>edit(saved ?? initial)}>Undo changes</button>
           <button type="button" onClick={()=>edit(initial)}>Preview defaults</button>
         </div>

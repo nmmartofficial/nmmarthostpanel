@@ -1,4 +1,5 @@
 import { toast } from 'sonner';
+import { smartSync } from './utils/smartSync';
 import { dbSync } from './dbSync';
 import { DB_SCHEMA, TABLE_COLUMN_MAPPINGS } from './dbSchema';
 import { secureStorage } from './utils/security';
@@ -167,7 +168,7 @@ const validateERPWriteAuthorization = (moduleName, actionType) => {
     .toLowerCase()
     .replace(/[\s-]+/g, '_');
   const role = ERP_ROLE_ALIASES[rawRole] || rawRole;
-  const protectedActions = new Set(['INSERT', 'UPDATE', 'DELETE', 'BULK_UPSERT']);
+  const protectedActions = new Set([ACTION_TYPES.INSERT, ACTION_TYPES.UPDATE, ACTION_TYPES.DELETE, ACTION_TYPES.BULK_UPSERT]);
 
   if (!protectedActions.has(actionType)) {
     return;
@@ -234,9 +235,9 @@ export const handleERPAction = async (moduleName, actionType, payload) => {
   const requestKey = `${moduleName}:${actionType}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
   window.__erpRequestKey = requestKey;
   
+  let toastId = null;
   try {
     let data = null;
-    let toastId = null;
 
     // Show loading for heavy operations
     if (['INSERT', 'UPDATE', 'DELETE', 'UPSERT'].includes(actionType)) {
@@ -280,7 +281,7 @@ export const handleERPAction = async (moduleName, actionType, payload) => {
 
       case ACTION_TYPES.BULK_UPSERT:
         // Bariki: Split huge datasets automatically in Controller
-        data = await dbSync.upsert(moduleName, payload);
+        data = await dbSync.saveBatch(moduleName, payload);
         break;
 
       case ACTION_TYPES.ATOMIC_ORDER:
@@ -307,17 +308,22 @@ export const handleERPAction = async (moduleName, actionType, payload) => {
         break;
 
       case ACTION_TYPES.MAINTENANCE_EXPORT:
-        data = await dbSync.maintenance.exportTableToExcel(moduleName, payload.fileName);
+        data = await dbSync.fetch(moduleName, {throwOnError:true});
+        await exportToExcel(data, moduleName === DB_SCHEMA.PRODUCTS.table ? 'Store_Products' : payload.fileName);
         break;
 
       case ACTION_TYPES.CLEAR_CACHE:
-        dbSync.maintenance.clearSystemCache();
+        if (typeof window.__NM_REFRESH_DATA__ !== 'function') throw Error('Refresh unavailable');
+        await window.__NM_REFRESH_DATA__(true,true,{fullRefresh:true});
         break;
 
       default:
         throw new Error(`Invalid Action: ${actionType}`);
     }
 
+    if ([ACTION_TYPES.INSERT,ACTION_TYPES.UPDATE,ACTION_TYPES.BULK_UPSERT,ACTION_TYPES.DELETE].includes(actionType)) {
+      smartSync.invalidateResource(moduleName);
+    }
     if (toastId && [DB_SCHEMA.CATEGORIES.table, DB_SCHEMA.SUBCATEGORIES.table].includes(moduleName)) {
       toast.dismiss(toastId);
     } else if (toastId) {
@@ -326,6 +332,7 @@ export const handleERPAction = async (moduleName, actionType, payload) => {
     return { success: true, data };
 
   } catch (error) {
+    if (toastId) toast.dismiss(toastId);
     console.error(`[Controller Logic Failure]`, error);
     const code = error?.code || error?.status || 'none';
     const details = error?.details || '';
@@ -567,14 +574,8 @@ export const uploadExcelForTable = async (
 
       console.log("DEBUG 9");
       
-      // Auto refresh Global Context / View data if available
-        if (typeof fetchInitialData === 'function') {
-          try { await fetchInitialData(true); } catch(e) {}
-        } else if (typeof window !== 'undefined' && window.__NM_REFRESH_DATA__) {
-          try { await window.__NM_REFRESH_DATA__(true); } catch(e) {}
-        }
-
-        const successMessage = `SUCCESS! ${processedData.length} records imported to ${tableKey}`;
+      smartSync.invalidateResource(tableInfo.table);
+      const successMessage = `SUCCESS! ${processedData.length} records imported to ${tableKey}`;
       if (import.meta.env.DEV) console.log(successMessage);
       if (onSuccess) onSuccess(processedData, successMessage);
       alert(successMessage);

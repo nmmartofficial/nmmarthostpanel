@@ -58,3 +58,18 @@ test('settings use the composite key and do not retry denied upserts as inserts'
   assert.equal(calls.find(c=>c[0]==='upsert')[2].onConflict,'tenant_id,key');
   assert.equal(calls.filter(c=>c[0]==='insert').length,0);
 });
+
+test('bulk status changes use scoped updates without inserting incomplete rows',async()=>{
+  const calls=setup({data:[{id:1}],error:null});
+  await dbSync.saveBatch('categories',[{id:1,is_active:false},{id:2,is_active:true}]);
+  assert.equal(calls.filter(c=>c[0]==='update').length,2);
+  assert.deepEqual(calls.filter(c=>c[0]==='eq'&&c[1]==='id').map(c=>c[2]),[1,2]);
+});
+test('order and payment deletion stops before any network request',async()=>{
+  const calls=setup();
+  for(const table of ['orders','order_items','payment_transactions']){
+    await assert.rejects(dbSync.delete(table,123),/archive/);
+    assert.equal((await dbSync.deleteAll(table)).success,false);
+  }
+  assert.equal(calls.length,0);
+});

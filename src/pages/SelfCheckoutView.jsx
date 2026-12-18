@@ -259,7 +259,7 @@ export default function SelfCheckoutView({ products, fetchInitialData, appConfig
     setCurrentStep(1);
     setLastOrder(null);
     setCheckoutSessionId(null);
-    setShowReceipt(false);
+    setReceiptCart([]);
     setTimeout(() => barcodeInputRef.current?.focus(), 100);
   };
 

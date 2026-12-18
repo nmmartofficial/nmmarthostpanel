@@ -396,6 +396,11 @@ const validatePayload = (tableName, payload) => {
   }
 };
 
+const protectHistory = table => {
+  if ([DB_SCHEMA.ORDERS.table,DB_SCHEMA.ORDER_ITEMS.table,DB_SCHEMA.PAYMENT_TRANSACTIONS.table].includes(table))
+    throw Error('Use the order archive instead of permanent deletion.');
+};
+
 export const dbSync = {
   getPkColumn: (tableName) => {
     const schemaEntry = Object.values(DB_SCHEMA).find((s) => s.table === tableName);
@@ -833,6 +838,20 @@ export const dbSync = {
     }
   },
 
+  saveBatch: async (tableName, rows) => {
+    if (!Array.isArray(rows) || !rows.length) throw Error('No records selected');
+    if (rows.every(row=>row.id==null)) return dbSync.insert(tableName, rows);
+    if (rows.some(row=>row.id==null)) throw Error('Separate new records and updates');
+    const saved=[];
+    for (const {id,...patch} of rows) {
+      try { saved.push(await dbSync.update(tableName,id,patch)); }
+      catch (error) {
+        throw Error('Confirmed '+saved.length+' of '+rows.length+' changes. Reload before retrying. '+error.message);
+      }
+    }
+    return saved;
+  },
+
   update: async (tableName, id, payload) => {
     if (isLocalPosTestMode && tableName === DB_SCHEMA.ORDERS?.table) {
       throw new Error('Local POS Test Mode - live writes are disabled.');
@@ -942,6 +961,7 @@ export const dbSync = {
   },
 
   delete: async (tableName, id, isHard = false) => {
+    protectHistory(tableName);
     try {
       const pkColumn = dbSync.getPkColumn(tableName);
       const { tenantId, companyCode } = await resolveTenantContext(tableName);
@@ -969,6 +989,7 @@ export const dbSync = {
 
   deleteAll: async (tableName) => {
     try {
+      protectHistory(tableName);
       const { tenantId, companyCode } = await resolveTenantContext(tableName);
       const schemaEntry = Object.values(DB_SCHEMA).find((s) => s.table === tableName);
       let delReq = supabase.from(tableName).delete();
