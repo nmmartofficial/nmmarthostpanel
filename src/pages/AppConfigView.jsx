@@ -1,3 +1,4 @@
+import MobileHomeSettings from './MobileHomeSettings';
 import React, { useState, useEffect } from 'react';
 import { Settings, Save, RefreshCw } from 'lucide-react';
 import { supabase } from '../supabase';
@@ -470,6 +471,7 @@ export default function AppConfigView({
       </div>
       <form onSubmit={handleSubmit} className="flex-1 overflow-hidden flex flex-col">
         <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar">
+          <MobileHomeSettings key={currentUser?.company_code} user={currentUser} />
           <div className="space-y-8">
             {existingFields.filter((field) => ALL_FIELDS[field]).length === 0 && (
               <div role="status" className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">
