@@ -1,10 +1,11 @@
+import { canArchive, statusOptions, isOnline } from './orderProtection.js';
 import { paymentRows } from './paymentRows.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   Eye,
   Printer,
-  Trash2,
+  Archive,
   X,
   Edit2,
   User,
@@ -116,6 +117,7 @@ export default function OrdersView({
   const [searchTerm, setSearchTerm] = useState('');
   const [dateFilter, setDateFilter] = useState('Today');
   const [paymentFilter, setPaymentFilter] = useState('All');
+  const [archived, setArchived] = useState(false);
   const [statusFilter, setStatusFilter] = useState('All');
 
   const [isEditing, setIsEditing] = useState(false);
@@ -193,7 +195,7 @@ export default function OrdersView({
    * ============================================================
    */
   const filteredOrders = useMemo(() => {
-    let result = [...safeOrders];
+    let result = safeOrders.filter(o => Boolean(o.admin_archived_at) === archived);
 
     if (filter) {
       result = result.filter(
@@ -210,6 +212,7 @@ export default function OrdersView({
           order?.payment_method ?? 'Cash'
         ).toLowerCase();
 
+        if (paymentFilter === 'Online') return isOnline(order);
         if (paymentFilter === 'Self-Checkout') {
           return (
             method.includes('self') ||
@@ -316,6 +319,7 @@ export default function OrdersView({
     return result;
   }, [
     safeOrders,
+    archived,
     filter,
     dateFilter,
     paymentFilter,
@@ -1341,6 +1345,7 @@ return {
     id,
     status
   ) => {
+    if (['cancelled','delivered'].includes(status) && !window.confirm('Confirm final status: ' + status + '?')) return;
     try {
       const { data: updatedOrder, error } = await supabase.rpc(
         'admin_update_order_status',
@@ -1453,53 +1458,20 @@ return {
 
   /*
    * ============================================================
-   * DELETE
-   * ============================================================
+   * ARCHIVE
    */
-  const deleteOrder = async (
-    order
-  ) => {
-    const confirmed = window.confirm(
-      'ARE YOU SURE? This will permanently delete this Bill History!'
-    );
-
-    if (!confirmed) {
-      return;
-    }
-
-    try {
-      const result =
-        await handleERPAction(
-          DB_SCHEMA.ORDERS.table,
-          ACTION_TYPES.DELETE,
-          {
-            id: order.id
-          }
-        );
-
-      if (
-        result &&
-        result.success === false
-      ) {
-        throw new Error(
-          result.error ||
-            'Delete failed'
-        );
-      }
-
-      await fetchInitialData?.();
-    } catch (error) {
-      console.error(
-        'Delete order error:',
-        error
-      );
-
-      alert(
-        'Delete failed: ' +
-          (error?.message || '')
-      );
-    }
-  };
+  const archiveButton = order => canArchive(order) && (
+    <button type="button" className="inline-flex items-center gap-1 text-xs text-blue-700"
+      onClick={async () => {
+        const archive = !order.admin_archived_at;
+        if (!window.confirm(archive ? 'Archive this closed order? Customer history will stay available.' : 'Restore this order to the list?')) return;
+        const {data,error} = await supabase.rpc('admin_archive_order', {p_order_id: order.id, p_archive: archive});
+        if (error || data !== true) return alert(error?.message || 'Archive action not confirmed.');
+        await fetchInitialData?.();
+      }}>
+      <Archive size={14} />{order.admin_archived_at ? 'Restore' : 'Archive'}
+    </button>
+  );
 
   /*
    * ============================================================
@@ -1687,6 +1659,14 @@ return {
         </div>
       </div>
 
+      <button type="button" className="self-start text-xs font-bold text-blue-700" onClick={() => {
+        setArchived(!archived);
+        setDateFilter('All');
+        setStatusFilter('All');
+        setPaymentFilter('All');
+        setSearchTerm('');
+      }}>{archived ? 'Back to orders' : 'View archived orders'}</button>
+
       {/* SEARCH / FILTER */}
       <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] xl:grid-cols-[minmax(220px,1fr)_auto_auto] gap-3 bg-white p-3 sm:p-3 rounded-xl border border-slate-200 shadow-sm flex-shrink-0">
 
@@ -1744,7 +1724,7 @@ return {
             'All',
             'Cash',
             'UPI',
-            'Self-Checkout'
+            'COD', 'Online', 'Self-Checkout'
           ].map((value) => (
             <button
               key={value}
@@ -1844,7 +1824,7 @@ return {
                         {order.order_number ||
                           order.order_no ||
                           order.id ||
-                          index + 1}
+                          index + 1} {isOnline(order) && '· Online'}
                       </td>
 
                       <td className="px-3 py-2">
@@ -1933,16 +1913,7 @@ return {
                           <Printer size={14} />
                         </button>
 
-                        <button
-                          onClick={() =>
-                            deleteOrder(
-                              order
-                            )
-                          }
-                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-all"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        {archiveButton(order)}
 
                       </td>
 
@@ -1991,7 +1962,7 @@ return {
                   className="min-w-0 text-left"
                 >
                   <p className="text-[10px] font-black uppercase tracking-widest text-blue-600">
-                    #{orderNumber}
+                    #{orderNumber} {isOnline(order) && '· Online'}
                   </p>
                   <h3 className="mt-1 text-base font-black text-slate-900 truncate">
                     {mobile}
@@ -2022,6 +1993,7 @@ return {
                   <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Amount</p>
                   <p className="mt-0.5 text-lg font-black text-slate-900">₹{amount.toLocaleString()}</p>
                 </div>
+                {archiveButton(order)}
                 <button
                   type="button"
                   onClick={() => setSelectedOrder(order)}
@@ -2414,33 +2386,9 @@ return {
                             }
                             className="w-full bg-white border border-blue-200 rounded-lg px-3 py-2 text-[10px] font-black uppercase tracking-widest text-blue-700"
                           >
-                            <option value="pending">
-                              Pending
-                            </option>
-
-                            <option value="confirmed">
-                              Confirmed
-                            </option>
-
-                            <option value="packed">
-                              Packed
-                            </option>
-
-                            <option value="out_for_delivery">
-                              Out for Delivery
-                            </option>
-
-                            <option value="delivered">
-                              Delivered
-                            </option>
-
-                            <option value="cancelled">
-                              Cancelled
-                            </option>
-
-                            <option value="returned">
-                              Returned
-                            </option>
+                            {statusOptions(selectedOrder).map(value => (
+                              <option key={value} value={value}>{value.replaceAll('_',' ')}</option>
+                            ))}
                           </select>
 
                         </div>
