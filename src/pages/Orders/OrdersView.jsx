@@ -1,3 +1,4 @@
+import { paymentRows } from './paymentRows.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
@@ -1235,12 +1236,10 @@ return {
               </strong>
             </div>
 
-            <div class="payment-row">
-              <span>Amount Paid</span>
-              <strong>
-                ₹${grandTotal.toFixed(2)}
-              </strong>
-            </div>
+            ${paymentRows(order).map(([label, value]) =>
+              '<div class="payment-row"><span>' + escapePrintHtml(label) +
+              '</span><strong>' + escapePrintHtml(value) + '</strong></div>'
+            ).join('')}
 
           </div>
 
@@ -2665,6 +2664,12 @@ return {
                           </span>
 
                         </div>
+
+                        {paymentRows(selectedOrder).map(([label, value]) => (
+                          <div key={label} className="flex justify-between text-xs font-bold">
+                            <span>{label}</span><span>{value}</span>
+                          </div>
+                        ))}
 
                       </div>
 
