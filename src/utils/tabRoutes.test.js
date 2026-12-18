@@ -74,3 +74,10 @@ test('recognizes every Tools page as an application route', () => {
     toolsTabs
   );
 });
+
+test('every registered tab has an explicit view before the dashboard fallback', async () => {
+  const {readFileSync} = await import('node:fs');
+  const app = readFileSync(new URL('../App.jsx',import.meta.url),'utf8');
+  const views=app.slice(app.lastIndexOf('switch (activeTab)'),app.lastIndexOf('default: return <DashboardView'));
+  for (const tab of APP_TAB_IDS) assert.ok(views.includes("case '"+tab+"':"), tab);
+});

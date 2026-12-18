@@ -10,10 +10,13 @@ const useMock = env.VITE_USE_MOCK === 'true' || env.VITE_USE_MOCK === '1';
 const createSilentMockClient = () => {
   const mockQueryBuilder = () => new Proxy({}, {
     get(_t, method) {
+      if (method === 'maybeSingle' || method === 'single') return async () => ({data:null,error:null});
+      if (method === 'on' || method === 'subscribe') return () => mockQueryBuilder();
+      if (method === 'unsubscribe') return async () => 'ok';
       if (['select', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in', 'ilike', 'like',
            'not', 'is', 'order', 'range', 'limit', 'offset', 'returns',
            'set', 'upsert', 'insert', 'update', 'delete',
-           'reference', 'onConflict', 'maybeSingle', 'single', 'csv',
+           'reference', 'onConflict', 'csv',
            'abortSignal', 'or', 'filter', 'match', 'gte', 'lte'].includes(String(method))) {
         return () => mockQueryBuilder();
       }

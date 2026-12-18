@@ -3,55 +3,21 @@ import {
   Trophy, Star, Coins, UserPlus, Plus, Trash2, Edit2, CheckCircle2, Search, X, Award 
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { cn } from '../utils/helpers';
-import { handleERPAction, ACTION_TYPES } from '../erpController';
-import { DB_SCHEMA } from '../dbSchema';
+import {supabase} from '../supabase';
+import {activeTiers,loyaltyRows,saveBalance} from '../utils/loyalty';
+import {toast} from 'sonner';
 
-// Loyalty Tiers Configuration
-const LOYALTY_TIERS = [
-  { name: 'Bronze', minPoints: 0, discount: 2, color: 'text-orange-600', bg: 'bg-orange-50', border: 'border-orange-200' },
-  { name: 'Silver', minPoints: 1000, discount: 5, color: 'text-gray-600', bg: 'bg-gray-50', border: 'border-gray-200' },
-  { name: 'Gold', minPoints: 5000, discount: 10, color: 'text-yellow-600', bg: 'bg-yellow-50', border: 'border-yellow-200' }
-];
-
-export default function LoyaltyManagementView({ orders, fetchInitialData }) {
-  const [loyaltyCustomers, setLoyaltyCustomers] = useState([]);
+export default function LoyaltyManagementView({orders,users,loyaltyPoints,loyaltyTiers,currentUser,fetchInitialData}) {
+  const LOYALTY_TIERS=useMemo(()=>activeTiers(loyaltyTiers),[loyaltyTiers]);
+  useEffect(()=>{void fetchInitialData(true,true)},[fetchInitialData]);
   const [searchTerm, setSearchTerm] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [formData, setFormData] = useState({ user_mobile: '', total_points: 0 });
   const [isLoading, setIsLoading] = useState(false);
 
-  // Process customer loyalty data
-  const processedCustomers = useMemo(() => {
-    // Aggregate data from orders
-    const customerAgg = {};
-    orders.forEach(order => {
-      const mobile = order.user_mobile || 'Guest';
-      if (!customerAgg[mobile]) {
-        customerAgg[mobile] = {
-          user_mobile: mobile,
-          customer_name: order.customer_name || 'Customer',
-          totalSpent: 0,
-          orderCount: 0
-        };
-      }
-      customerAgg[mobile].totalSpent += parseFloat(order.total_amount || 0);
-      customerAgg[mobile].orderCount += 1;
-    });
-
-    // Convert to array and calculate points (1 point per ₹100 spent)
-    return Object.values(customerAgg).map(customer => {
-      const points = Math.floor(customer.totalSpent / 100);
-      const tier = LOYALTY_TIERS.findLast(tier => points >= tier.minPoints) || LOYALTY_TIERS[0];
-      return {
-        ...customer,
-        total_points: points,
-        tier
-      };
-    }).sort((a, b) => b.totalSpent - a.totalSpent);
-  }, [orders]);
-
+  const processedCustomers=useMemo(()=>loyaltyRows(loyaltyPoints,users,orders,LOYALTY_TIERS),
+    [loyaltyPoints,users,orders,LOYALTY_TIERS]);
   const filteredCustomers = useMemo(() => {
     return processedCustomers.filter(customer =>
       customer.customer_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -60,37 +26,27 @@ export default function LoyaltyManagementView({ orders, fetchInitialData }) {
   }, [processedCustomers, searchTerm]);
 
   const handleSave = async () => {
-    if (!formData.user_mobile) return;
+    if (isLoading) return;
     setIsLoading(true);
     try {
-      if (editingCustomer) {
-        await handleERPAction(DB_SCHEMA.LOYALTY_POINTS.table, ACTION_TYPES.UPDATE, {
-          id: editingCustomer.id,
-          total_points: parseInt(formData.total_points) || 0
-        });
-      } else {
-        await handleERPAction(DB_SCHEMA.LOYALTY_POINTS.table, ACTION_TYPES.INSERT, {
-          id: crypto.randomUUID(),
-          user_mobile: formData.user_mobile,
-          total_points: parseInt(formData.total_points) || 0
-        });
-      }
-      fetchInitialData();
+      await saveBalance(supabase,currentUser,users,LOYALTY_TIERS,editingCustomer,formData);
+      toast.success('Balance saved');
+      await fetchInitialData(true,true);
       setShowForm(false);
       setEditingCustomer(null);
       setFormData({ user_mobile: '', total_points: 0 });
     } catch (e) {
-      console.error('Error saving loyalty customer:', e);
+      toast.error(e.message || 'Could not save this balance.');
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="h-[calc(100vh-12rem)] flex flex-col bg-gradient-to-br from-blue-50 to-indigo-50 p-4 md:p-6 gap-6 overflow-hidden">
-      <div className="flex items-center justify-between flex-shrink-0">
+    <div className="flex-1 min-h-0 flex flex-col bg-slate-50 p-2 md:p-4 gap-4 overflow-auto">
+      <div className="flex flex-wrap gap-3 items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-4">
-          <div className="w-14 h-14 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-2xl flex items-center justify-center text-white shadow-lg">
+          <div className="w-14 h-14 bg-gradient-to-br from-blue-600 to-blue-800 rounded-2xl flex items-center justify-center text-white shadow-lg">
             <Trophy size={28} />
           </div>
           <div>
@@ -100,14 +56,14 @@ export default function LoyaltyManagementView({ orders, fetchInitialData }) {
         </div>
         <button 
           onClick={() => { setShowForm(true); setEditingCustomer(null); setFormData({ user_mobile: '', total_points: 0 }); }}
-          className="flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-6 py-3 rounded-xl font-black text-sm shadow-lg hover:shadow-xl transition-all"
+          className="flex items-center gap-2 bg-gradient-to-r from-blue-700 to-blue-600 text-white px-6 py-3 rounded-xl font-black text-sm shadow-lg hover:shadow-xl transition-all"
         >
           <UserPlus size={18} />
           Add Customer
         </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 flex-shrink-0">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 flex-shrink-0">
         {LOYALTY_TIERS.map((tier) => (
           <div key={tier.name} className={`p-4 rounded-2xl border-2 ${tier.bg} ${tier.border} shadow-md`}>
             <div className="flex items-center justify-between mb-2">
@@ -115,7 +71,7 @@ export default function LoyaltyManagementView({ orders, fetchInitialData }) {
               <Trophy size={18} className={tier.color} />
             </div>
             <p className="text-[10px] font-bold text-slate-600">Min: {tier.minPoints} pts</p>
-            <p className="text-xl font-black text-slate-800 mt-1">{tier.discount}% OFF</p>
+            <p className="text-xl font-black text-slate-800 mt-1">{tier.discount}% cashback</p>
           </div>
         ))}
         <div className="p-4 rounded-2xl bg-gradient-to-br from-green-50 to-emerald-100 border-2 border-green-200 shadow-md">
@@ -140,7 +96,7 @@ export default function LoyaltyManagementView({ orders, fetchInitialData }) {
         </div>
       </div>
 
-      <div className="flex-1 bg-white rounded-2xl shadow-lg border border-slate-200 overflow-hidden flex flex-col min-h-0">
+      <div className="min-h-[240px] flex-1 bg-white rounded-2xl shadow-lg border border-slate-200 overflow-hidden flex flex-col">
         <div className="flex-1 overflow-auto">
           <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 z-10 bg-slate-50 shadow-sm">
@@ -149,17 +105,20 @@ export default function LoyaltyManagementView({ orders, fetchInitialData }) {
                 <th className="px-6 py-4 text-xs font-black text-slate-700 uppercase tracking-widest">Mobile</th>
                 <th className="px-6 py-4 text-xs font-black text-slate-700 uppercase tracking-widest">Tier</th>
                 <th className="px-6 py-4 text-xs font-black text-slate-700 uppercase tracking-widest text-center">Points</th>
-                <th className="px-6 py-4 text-xs font-black text-slate-700 uppercase tracking-widest text-center">Spent</th>
-                <th className="px-6 py-4 text-xs font-black text-slate-700 uppercase tracking-widest text-center">Orders</th>
+                <th className="px-6 py-4 text-xs font-black text-slate-700 uppercase tracking-widest text-center">Paid spend</th>
+                <th className="px-6 py-4 text-xs font-black text-slate-700 uppercase tracking-widest text-center">Paid orders</th>
                 <th className="px-6 py-4 text-xs font-black text-slate-700 uppercase tracking-widest">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
+              {filteredCustomers.length===0 && <tr><td className="p-8 text-center text-slate-600" colSpan={7}>
+                {searchTerm ? 'No matching members' : 'No saved loyalty balances to display'}
+              </td></tr>}
               {filteredCustomers.map((customer) => (
-                <motion.tr key={customer.user_mobile} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="hover:bg-slate-50 transition-colors">
+                <motion.tr key={customer.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="hover:bg-slate-50 transition-colors">
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-3">
-                      <div className={`w-10 h-10 rounded-full flex items-center justify-center font-black text-white ${customer.tier.bg}`}>
+                      <div className={`w-10 h-10 rounded-full flex items-center justify-center font-black text-blue-800 ${customer.tier.bg}`}>
                         {customer.customer_name[0]}
                       </div>
                       <div>
@@ -218,7 +177,7 @@ export default function LoyaltyManagementView({ orders, fetchInitialData }) {
                   <label className="text-xs font-black text-slate-700 uppercase tracking-widest">Mobile Number</label>
                   <input
                     type="text"
-                    value={formData.user_mobile}
+                    readOnly={Boolean(editingCustomer)} value={formData.user_mobile}
                     onChange={(e) => setFormData({ ...formData, user_mobile: e.target.value })}
                     className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 font-bold text-slate-800 focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 outline-none"
                     placeholder="Enter mobile number"
@@ -246,7 +205,7 @@ export default function LoyaltyManagementView({ orders, fetchInitialData }) {
                 <button 
                   onClick={handleSave} 
                   disabled={isLoading}
-                  className="flex-1 bg-gradient-to-r from-indigo-600 to-purple-600 text-white py-3 rounded-xl font-black text-sm uppercase shadow-lg hover:shadow-xl transition-all disabled:opacity-70"
+                  className="flex-1 bg-gradient-to-r from-blue-700 to-blue-600 text-white py-3 rounded-xl font-black text-sm uppercase shadow-lg hover:shadow-xl transition-all disabled:opacity-70"
                 >
                   {isLoading ? 'Saving...' : 'Save'}
                 </button>

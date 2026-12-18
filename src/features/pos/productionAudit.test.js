@@ -670,7 +670,8 @@ test('product unit selector uses active Unit Master entries and preserves inacti
   const dbSync = read('src/dbSync.js');
   const productsView = read('src/pages/Inventory/ProductsView.jsx');
 
-  assert.match(app, /dbSync\.fetch\(DB_SCHEMA\.UNITS\.table,\s*\{\s*includeDeleted:\s*true\s*\}\)/);
+  assert.match(app, /const readTable = .*dbSync\.fetch.*throwOnError:\s*true/);
+  assert.match(app, /readTable\(DB_SCHEMA\.UNITS\.table,\s*\{\s*includeDeleted:\s*true\s*\}\)/);
   assert.match(dbSync, /'unit_master'/);
   assert.match(productsView, /units = \[\]/);
   assert.match(productsView, /unit\.is_active !== false/);

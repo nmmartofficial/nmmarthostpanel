@@ -17,7 +17,7 @@ type Device = {
 const JSON_HEADERS = { "Content-Type": "application/json" };
 const FIREBASE_MESSAGING_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
-const ADMIN_ORDERS_URL = "https://nmmarthostpanel.vercel.app/orders";
+const ADMIN_ORDERS_URL = "https://nmmarthostpanel.vercel.app/nm-mart/orders";
 
 function jsonResponse(body: JsonObject, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
@@ -25,35 +25,6 @@ function jsonResponse(body: JsonObject, status = 200): Response {
 
 function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-const WEBHOOK_API_KEY_NAME = "orders_webhook";
-
-function getWebhookApiKey(): string | null {
-  const secretKeysJson = Deno.env.get("SUPABASE_SECRET_KEYS");
-  if (!secretKeysJson) return null;
-
-  try {
-    const secretKeys: unknown = JSON.parse(secretKeysJson);
-    if (!isObject(secretKeys)) return null;
-    const apiKey = secretKeys[WEBHOOK_API_KEY_NAME];
-    return typeof apiKey === "string" && apiKey.length > 0 ? apiKey : null;
-  } catch {
-    return null;
-  }
-}
-
-function securelyMatchesApiKey(provided: string, expected: string): boolean {
-  const providedBytes = new TextEncoder().encode(provided);
-  const expectedBytes = new TextEncoder().encode(expected);
-  let difference = providedBytes.length ^ expectedBytes.length;
-  const length = Math.max(providedBytes.length, expectedBytes.length);
-
-  for (let index = 0; index < length; index += 1) {
-    difference |= (providedBytes[index] ?? 0) ^ (expectedBytes[index] ?? 0);
-  }
-
-  return difference === 0;
 }
 
 function requiredString(value: unknown): string | null {
@@ -130,38 +101,23 @@ function isUnregisteredToken(errorBody: unknown): boolean {
 }
 
 Deno.serve(async (req) => {
-  const expectedApiKey = getWebhookApiKey();
-  if (!expectedApiKey) {
-    return jsonResponse({ success: false, error: "Webhook authentication is not configured." }, 500);
-  }
-
-  const providedApiKey = req.headers.get("apikey");
-  if (!providedApiKey || !securelyMatchesApiKey(providedApiKey, expectedApiKey)) {
-    return jsonResponse({ success: false, error: "Unauthorized." }, 401);
-  }
-
-  if (req.method !== "POST") {
-    return jsonResponse({ success: false, error: "Only POST requests are allowed." }, 405);
-  }
-
+  if (req.method !== 'POST') return jsonResponse({success:false},405);
+  const deny = () => jsonResponse({success:false},401);
   let payload: unknown;
-  try {
-    payload = await req.json();
-  } catch {
-    return jsonResponse({ success: false, error: "Malformed webhook JSON." }, 400);
-  }
-
-  if (
-    !isObject(payload) ||
-    payload.type !== "INSERT" ||
-    payload.table !== "orders" ||
-    payload.schema !== "public" ||
-    !isObject(payload.record)
-  ) {
-    return jsonResponse({ success: false, error: "Expected a public.orders INSERT webhook payload." }, 400);
-  }
-
-  const record = payload.record;
+  try { payload = await req.json(); } catch { return deny(); }
+  if (!isObject(payload)) return deny();
+  let record: JsonObject;
+  if (typeof payload.ticket === 'string' && /^[a-f0-9]{64}$/.test(payload.ticket)) {
+    const url = Deno.env.get('SUPABASE_URL');
+    const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    if (!url || !key) return jsonResponse({success:false},503);
+    const db = createClient(url,key,{ auth: { persistSession:false, autoRefreshToken:false } });
+    const {data,error} = await db.rpc('nm_claim_admin_push',{p_ticket:payload.ticket});
+    if (error) return jsonResponse({success:false},503);
+    if (!isObject(data)) return deny();
+    if (data.probe === true) return jsonResponse({probe:true},202);
+    record = data;
+  } else return deny();
   const orderId = requiredString(record.id);
   const orderNumber = requiredString(record.order_number);
   const totalAmount = requiredString(record.total_amount);

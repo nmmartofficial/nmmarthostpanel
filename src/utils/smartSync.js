@@ -9,10 +9,21 @@ export const createSmartSyncEngine = ({ batchMs = DEFAULT_BATCH_MS } = {}) => {
   let flushTimer = null;
   let retryTimer = null;
   let isOnline = true;
-  let status = { state: 'synced', lastSyncedAt: null, error: null };
+  let running = false;
+  let baseStatus = { state: 'synced', lastSyncedAt: null, error: null };
 
-  const publishStatus = (nextStatus) => {
-    status = { ...status, ...nextStatus };
+  let status = baseStatus;
+  const publishStatus = (nextStatus = {}) => {
+    baseStatus = { ...baseStatus, ...nextStatus };
+    const channels = [...watchers.values()];
+    const unavailable = channels.some(w => ['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(w.state));
+    const waiting = channels.some(w => w.state !== 'SUBSCRIBED');
+    status = { ...baseStatus };
+    if (!isOnline) status.state = 'offline';
+    else if (unavailable) {
+      status.state = 'error';
+      status.error = 'Realtime connection interrupted. Background refresh remains enabled.';
+    } else if (waiting && status.state === 'synced') status.state = 'pending';
     statusListeners.forEach((listener) => listener(status));
   };
 
@@ -32,17 +43,26 @@ export const createSmartSyncEngine = ({ batchMs = DEFAULT_BATCH_MS } = {}) => {
 
   const flush = async () => {
     flushTimer = null;
-    if (!isOnline) return;
+    if (!isOnline || running) return;
     const readyResources = [...pendingResources].filter((resource) => !pauseCounts.has(resource));
     if (!readyResources.length) return;
+    running = true;
     readyResources.forEach((resource) => pendingResources.delete(resource));
     publishStatus({ state: 'syncing', error: null });
 
-    const resourceResults = await Promise.all(readyResources.map(async (resource) => {
+    const responses = await Promise.all(readyResources.map(async (resource) => {
       const resourceRefreshers = [...(refreshers.get(resource) || [])];
-      const refreshResults = await Promise.allSettled(resourceRefreshers.map((refresh) => refresh()));
-      return { resource, refreshResults, data: refreshResults.find((result) => result.status === 'fulfilled')?.value };
+      const refreshResults = await Promise.allSettled(resourceRefreshers.map(async (refresh) => refresh()));
+      return { resource, resourceRefreshers, refreshResults, data: refreshResults.find((result) => result.status === 'fulfilled')?.value };
     }));
+    running = false;
+    const resourceResults = responses.filter(({resource, resourceRefreshers}) =>
+      resourceRefreshers.length && resourceRefreshers.every(handler => refreshers.get(resource)?.has(handler)));
+    if (!resourceResults.length) {
+      publishStatus({ state: pendingResources.size ? 'pending' : 'synced' });
+      scheduleFlush();
+      return;
+    }
     const results = resourceResults.flatMap(({ refreshResults }) => refreshResults);
     const failure = results.find((result) => result.status === 'rejected');
 
@@ -51,11 +71,13 @@ export const createSmartSyncEngine = ({ batchMs = DEFAULT_BATCH_MS } = {}) => {
         if (refreshResults.some((result) => result.status === 'rejected')) pendingResources.add(resource);
       });
       publishStatus({ state: 'error', error: failure.reason?.message || 'Background synchronization failed' });
+      if (retryTimer) clearTimeout(retryTimer);
       retryTimer = setTimeout(() => {
         retryTimer = null;
         scheduleFlush();
       }, 10_000);
     } else if (pendingResources.size) {
+      publishStatus({ state: 'pending' });
       scheduleFlush();
     } else {
       publishStatus({ state: 'synced', error: null, lastSyncedAt: Date.now() });
@@ -72,7 +94,7 @@ export const createSmartSyncEngine = ({ batchMs = DEFAULT_BATCH_MS } = {}) => {
 
   const scheduleFlush = () => {
     if (!isOnline) return;
-    if (flushTimer || ![...pendingResources].some((resource) => !pauseCounts.has(resource))) return;
+    if (running || flushTimer || ![...pendingResources].some((resource) => !pauseCounts.has(resource))) return;
     flushTimer = setTimeout(flush, batchMs);
   };
 
@@ -83,7 +105,7 @@ export const createSmartSyncEngine = ({ batchMs = DEFAULT_BATCH_MS } = {}) => {
     refreshers.set(resource, handlers);
     return () => {
       handlers.delete(refresh);
-      if (!handlers.size) refreshers.delete(resource);
+      if (!handlers.size && refreshers.get(resource) === handlers) { refreshers.delete(resource); pendingResources.delete(resource); }
     };
   };
 
@@ -118,6 +140,8 @@ export const createSmartSyncEngine = ({ batchMs = DEFAULT_BATCH_MS } = {}) => {
     let watcher = watchers.get(key);
     if (!watcher) {
       watcher = { handlers: new Set(), subscription: null };
+      watchers.set(key, watcher);
+      publishStatus();
       watcher.subscription = subscribe((payload) => {
         const record = payload?.new && Object.keys(payload.new).length
           ? payload.new
@@ -127,14 +151,12 @@ export const createSmartSyncEngine = ({ batchMs = DEFAULT_BATCH_MS } = {}) => {
           && String(record.company_code) !== String(companyCode)) return;
         watcher.handlers.forEach((handler) => handler(payload));
       }, (channelStatus) => {
-        if (channelStatus === 'SUBSCRIBED') publishStatus({ state: 'synced', error: null });
-        else if (channelStatus === 'CHANNEL_ERROR' || channelStatus === 'TIMED_OUT') {
-          publishStatus({ state: 'error', error: 'Realtime synchronization is temporarily unavailable' });
-        } else if (channelStatus === 'CLOSED') {
-          publishStatus({ state: 'pending' });
-        }
+        if (watchers.get(key) !== watcher) return;
+        const recover = ['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(watcher.state);
+        watcher.state = channelStatus;
+        if (recover && channelStatus === 'SUBSCRIBED' && invalidateResource(table)) return;
+        publishStatus();
       });
-      watchers.set(key, watcher);
     }
     watcher.handlers.add(onChange);
 
@@ -144,8 +166,9 @@ export const createSmartSyncEngine = ({ batchMs = DEFAULT_BATCH_MS } = {}) => {
       closed = true;
       watcher.handlers.delete(onChange);
       if (!watcher.handlers.size) {
-        watcher.subscription?.unsubscribe?.();
         watchers.delete(key);
+        watcher.subscription?.unsubscribe?.();
+        publishStatus();
       }
     };
   };

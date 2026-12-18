@@ -23,7 +23,7 @@ import { twMerge } from 'tailwind-merge';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getTabIdFromRouteSegment, getTabRouteSegment } from './utils/tabRoutes';
 import { dbSync } from './dbSync';
-import { DB_SCHEMA, USER_ROLES } from './dbSchema';
+import { DB_SCHEMA, roleForAdmin } from './dbSchema';
 import { handleERPAction, ERP_MODULES, ACTION_TYPES, parseERPCSV, exportToExcel } from './erpController';
 import { supabase, isSupabaseMock } from './supabase';
 import { toast } from 'sonner';
@@ -116,6 +116,8 @@ const fetchTenantAppConfig = async (currentUser) => {
   return data || [];
 };
 
+// Tables in the store's supabase_realtime publication. Other resources use refresh on focus and polling.
+const REALTIME_TABLES = new Set(['products','categories','subcategories','brands','orders','wallet_master','coupons','banners','notifications']);
 const GLOBAL_SYNC_RESOURCES = [
   DB_SCHEMA.PRODUCTS.table,
   DB_SCHEMA.ORDERS.table,
@@ -123,7 +125,7 @@ const GLOBAL_SYNC_RESOURCES = [
 ];
 
 const PAGE_SYNC_RESOURCES = {
-  Dashboard: [DB_SCHEMA.PRODUCTS.table, DB_SCHEMA.CATEGORIES.table, DB_SCHEMA.WALLET_MASTER.table],
+  Dashboard: [DB_SCHEMA.PRODUCTS.table, DB_SCHEMA.CATEGORIES.table, DB_SCHEMA.WALLET_MASTER.table, DB_SCHEMA.ORDER_ITEMS.table],
   Products: [DB_SCHEMA.PRODUCTS.table, DB_SCHEMA.CATEGORIES.table, DB_SCHEMA.SUBCATEGORIES.table, DB_SCHEMA.BRANDS.table],
   Orders: [DB_SCHEMA.ORDERS.table, DB_SCHEMA.ORDER_ITEMS.table, DB_SCHEMA.PAYMENT_TRANSACTIONS.table, DB_SCHEMA.USERS.table, DB_SCHEMA.WALLET_MASTER.table, DB_SCHEMA.WALLET_TRANSACTIONS.table],
   POS: [DB_SCHEMA.ORDERS.table, DB_SCHEMA.ORDER_ITEMS.table, DB_SCHEMA.PAYMENT_TRANSACTIONS.table, DB_SCHEMA.PRODUCTS.table, DB_SCHEMA.USERS.table, DB_SCHEMA.WALLET_MASTER.table, DB_SCHEMA.WALLET_TRANSACTIONS.table],
@@ -612,13 +614,7 @@ export default function App({ company, isTenantMode, companySlug }) {
   const [hsnMaster, setHsnMaster] = useState([]);
   const [loyaltyPoints, setLoyaltyPoints] = useState([]);
   const [loyaltyTransactions, setLoyaltyTransactions] = useState([]);
-  const [loyaltyTiers, setLoyaltyTiers] = useState(() => {
-    return [
-      { id: '1', name: 'Bronze', minPoints: 0, maxPoints: 999, discount: 2, color: '#CD7F32' },
-      { id: '2', name: 'Silver', minPoints: 1000, maxPoints: 4999, discount: 5, color: '#C0C0C0' },
-      { id: '3', name: 'Gold', minPoints: 5000, maxPoints: 99999, discount: 10, color: '#FFD700' }
-    ];
-  });
+  const [loyaltyTiers, setLoyaltyTiers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [inventoryError, setInventoryError] = useState('');
   const productsRef = useRef(products);
@@ -841,7 +837,12 @@ export default function App({ company, isTenantMode, companySlug }) {
     company
   }), [authUser, authCompany, company]);
 
+  const storeKey = isAuthorized && smartSyncScope
+    ? JSON.stringify([authUser?.id, smartSyncScope.tenantId, smartSyncScope.companyCode]) : null;
+  const currentStore = useRef(storeKey);
+  currentStore.current = storeKey;
   const commitInventoryRows = useCallback((rows) => {
+    if (!storeKey || storeKey !== currentStore.current) throw new Error('Store selection changed');
     const reconciledRows = reconcileInventoryRows(productsRef.current, rows);
     productsRef.current = reconciledRows;
     productsScopeRef.current = smartSyncScope
@@ -850,7 +851,7 @@ export default function App({ company, isTenantMode, companySlug }) {
     setProducts(reconciledRows);
     setInventoryError('');
     return reconciledRows;
-  }, [smartSyncScope]);
+  }, [smartSyncScope, storeKey]);
 
   const fetchInventoryRows = useCallback(async (query) => {
     while (inventoryFetchPromiseRef.current) {
@@ -909,7 +910,8 @@ export default function App({ company, isTenantMode, companySlug }) {
   ]), [activeTab]);
   const refreshSyncResource = useCallback(async (resource, options = {}) => {
     const fetchList = async (table, query) => {
-      const rows = await dbSync.fetch(table, query);
+      const rows = await dbSync.fetch(table, { ...query, throwOnError: true });
+      if (!storeKey || storeKey !== currentStore.current) throw new Error('Store selection changed');
       if (!Array.isArray(rows)) throw new Error(`Invalid ${table} refresh response`);
       return rows;
     };
@@ -971,13 +973,7 @@ export default function App({ company, isTenantMode, companySlug }) {
       case DB_SCHEMA.ORDER_ITEMS.table: {
         const thirtyDaysAgo = new Date();
         thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-        let request = supabase.from(resource).select('*')
-          .eq('tenant_id', currentUser?.tenant_id)
-          .gte('created_at', thirtyDaysAgo.toISOString());
-        if (currentUser?.company_code) request = request.eq('company_code', currentUser.company_code);
-        const { data, error } = await request;
-        if (error) throw error;
-        rows = data || [];
+        rows = await fetchList(resource, { gte: {column:'created_at', value:thirtyDaysAgo.toISOString()} });
         setOrderItems(rows);
         break;
       }
@@ -1028,6 +1024,7 @@ export default function App({ company, isTenantMode, companySlug }) {
         break;
       case DB_SCHEMA.APP_CONFIG.table: {
         const configRows = await fetchTenantAppConfig(currentUser);
+        if (!storeKey || storeKey !== currentStore.current) throw new Error('Store selection changed');
         setAppConfigRows(configRows);
         setAppConfig(normalizeAppConfigRows(configRows));
         setAppConfigLoadError('');
@@ -1099,7 +1096,7 @@ export default function App({ company, isTenantMode, companySlug }) {
         return null;
     }
     return rows;
-  }, [commitInventoryRows, currentUser?.company_code, currentUser?.tenant_id, fetchInventoryRows]);
+  }, [commitInventoryRows, currentUser?.company_code, currentUser?.tenant_id, fetchInventoryRows, storeKey]);
 
   const fetchInitialData = useCallback(async (force = false, silent = false, options = {}) => {
     if (isLocalPosTestMode && !isLocalPosReadOnlyMode) {
@@ -1175,47 +1172,48 @@ export default function App({ company, isTenantMode, companySlug }) {
         throwOnError: true
       };
 
+      const readTable = (name, query={}) => dbSync.fetch(name, {...query, throwOnError:true});
       const results = await Promise.allSettled([
         fetchInventoryRows(productsQuery),
-        dbSync.fetch(DB_SCHEMA.CATEGORIES.table, { order: { column: 'name', ascending: true } }),
-        dbSync.fetch(DB_SCHEMA.ORDERS.table, {
-        order: { column: 'created_at', ascending: false }
+        readTable(DB_SCHEMA.CATEGORIES.table, { order: { column: 'name', ascending: true } }),
+        readTable(DB_SCHEMA.ORDERS.table, {
+        throwOnError:true, order: { column: 'created_at', ascending: false }
         }),
         fetchTenantAppConfig(currentUser),
-        dbSync.fetch(DB_SCHEMA.BANNERS.table),
-        dbSync.fetch(DB_SCHEMA.SUBCATEGORIES.table, { order: { column: 'name', ascending: true } }),
-        dbSync.fetch(DB_SCHEMA.BRANDS.table, { order: { column: 'name', ascending: true } }),
-        dbSync.fetch(DB_SCHEMA.COUPONS.table),
-        dbSync.fetch(DB_SCHEMA.NOTIFICATIONS.table, { order: { column: 'created_at', ascending: false }, limit: 20 }),
-        dbSync.fetch(DB_SCHEMA.WALLET_MASTER.table),
-        dbSync.fetch(DB_SCHEMA.HOME_CONFIG.table),
-        dbSync.fetch(DB_SCHEMA.OFFERS.table),
-        dbSync.fetch(DB_SCHEMA.PINCODES.table),
-        dbSync.fetch(DB_SCHEMA.WALLET_TRANSACTIONS.table, { order: { column: 'created_at', ascending: false } }),
-        dbSync.fetch(DB_SCHEMA.ADDRESSES.table),
-        dbSync.fetch(DB_SCHEMA.CART.table),
-        dbSync.fetch(DB_SCHEMA.WISHLIST.table),
-        dbSync.fetch(DB_SCHEMA.ADMIN_USERS.table),
-        dbSync.fetch(DB_SCHEMA.CREDITS.table),
-        dbSync.fetch(DB_SCHEMA.DELIVERY_BOYS.table),
-        dbSync.fetch(DB_SCHEMA.DELIVERY_CUSTOMERS.table),
-        dbSync.fetch(DB_SCHEMA.PURCHASES.table),
-        dbSync.fetch(DB_SCHEMA.DEPARTMENTS.table),
-        dbSync.fetch(DB_SCHEMA.UNITS.table, { includeDeleted: true }),
-        dbSync.fetch(DB_SCHEMA.ACCOUNTS.table),
-        dbSync.fetch(DB_SCHEMA.INVENTORY_LOGS.table, { order: { column: 'created_at', ascending: false }, limit: 100 }),
-        dbSync.fetch(DB_SCHEMA.EXPENSES.table, { order: { column: 'date', ascending: false } }),
+        readTable(DB_SCHEMA.BANNERS.table),
+        readTable(DB_SCHEMA.SUBCATEGORIES.table, { order: { column: 'name', ascending: true } }),
+        readTable(DB_SCHEMA.BRANDS.table, { order: { column: 'name', ascending: true } }),
+        readTable(DB_SCHEMA.COUPONS.table),
+        readTable(DB_SCHEMA.NOTIFICATIONS.table, { order: { column: 'created_at', ascending: false }, limit: 20 }),
+        readTable(DB_SCHEMA.WALLET_MASTER.table),
+        readTable(DB_SCHEMA.HOME_CONFIG.table),
+        readTable(DB_SCHEMA.OFFERS.table),
+        readTable(DB_SCHEMA.PINCODES.table),
+        readTable(DB_SCHEMA.WALLET_TRANSACTIONS.table, { order: { column: 'created_at', ascending: false } }),
+        readTable(DB_SCHEMA.ADDRESSES.table),
+        readTable(DB_SCHEMA.CART.table),
+        readTable(DB_SCHEMA.WISHLIST.table),
+        readTable(DB_SCHEMA.ADMIN_USERS.table),
+        readTable(DB_SCHEMA.CREDITS.table),
+        readTable(DB_SCHEMA.DELIVERY_BOYS.table),
+        readTable(DB_SCHEMA.DELIVERY_CUSTOMERS.table),
+        readTable(DB_SCHEMA.PURCHASES.table),
+        readTable(DB_SCHEMA.DEPARTMENTS.table),
+        readTable(DB_SCHEMA.UNITS.table, { includeDeleted: true }),
+        readTable(DB_SCHEMA.ACCOUNTS.table),
+        readTable(DB_SCHEMA.INVENTORY_LOGS.table, { order: { column: 'created_at', ascending: false }, limit: 100 }),
+        readTable(DB_SCHEMA.EXPENSES.table, { order: { column: 'date', ascending: false } }),
         // Fetch last 30 days of order items
-        supabase.from(DB_SCHEMA.ORDER_ITEMS.table).select('*').gte('created_at', dateStr),
-        dbSync.fetch(DB_SCHEMA.USERS.table),
-        dbSync.fetch(DB_SCHEMA.HSN_MASTER.table)
+        readTable(DB_SCHEMA.ORDER_ITEMS.table, { gte: { column:'created_at', value:dateStr }, throwOnError:true }),
+        readTable(DB_SCHEMA.USERS.table),
+        readTable(DB_SCHEMA.HSN_MASTER.table)
       ]);
 
+      if (!storeKey || currentStore.current !== storeKey) return;
       const getData = (index, fallback = []) => {
         if (!results[index]) return fallback;
         if (results[index].status === 'fulfilled') {
           if (index === 3) return results[index].value || fallback;
-          if (index === 27) return results[index].value.data || fallback;
           return results[index].value;
         }
         return fallback;
@@ -1268,9 +1266,12 @@ export default function App({ company, isTenantMode, companySlug }) {
         console.error('[Inventory fetch] Initial inventory refresh failed:', results[0]?.reason);
         toast.error('Inventory could not be refreshed. Existing items were kept.');
       }
-      setCategories(categoriesData);
-      setOrders(ordersData);
-      setOrderItems(orderItemsData);
+      if (results[1].status === 'fulfilled') setCategories(categoriesData);
+      if (results[2].status === 'fulfilled') setOrders(ordersData);
+      if (results[27].status === 'fulfilled') setOrderItems(orderItemsData);
+      if (results[2].status === 'rejected' || results[27].status === 'rejected') {
+        toast.error('Order data could not fully refresh. Retry before acting on order totals.');
+      }
 
       const appConfigResult = results[3];
       if (appConfigResult.status === 'fulfilled') {
@@ -1283,70 +1284,70 @@ export default function App({ company, isTenantMode, companySlug }) {
         setAppConfigLoadError(message);
         toast.error('Configuration could not be loaded. Existing values were kept.');
       }
-      setBanners(bannersData);
-      setSubcategories(subcategoriesData);
-      setBrands(brandsData);
-      setCoupons(couponsData);
-      setNotifications(notificationsData);
-      setUsers(usersData);
-      setHomeConfig(homeConfigData);
-      setOffers(offersData);
-      setPincodes(pincodesData);
-      setWalletTx(walletTxData);
-      setWallets(walletData);
-      setAddresses(addressesData);
-      setCart(cartData);
-      setWishlist(wishlistData);
-      setAdminUsers(adminUsersData);
-      setCredits(creditsData);
-      setDeliveryBoys(deliveryBoysData);
-      setDeliveryCustomers(deliveryCustomersData);
-      setPurchases(purchasesData);
-      setDepartments(departmentsData);
-      setUnits(unitsData);
-      setAccounts(accountsData);
-      setInventoryLogs(inventoryLogsData);
-      setExpenses(expensesData);
-      setHsnMaster(hsnMasterData);
+      if (results[4].status === 'fulfilled') setBanners(bannersData);
+      if (results[5].status === 'fulfilled') setSubcategories(subcategoriesData);
+      if (results[6].status === 'fulfilled') setBrands(brandsData);
+      if (results[7].status === 'fulfilled') setCoupons(couponsData);
+      if (results[8].status === 'fulfilled') setNotifications(notificationsData);
+      if (results[28].status === 'fulfilled') setUsers(usersData);
+      if (results[10].status === 'fulfilled') setHomeConfig(homeConfigData);
+      if (results[11].status === 'fulfilled') setOffers(offersData);
+      if (results[12].status === 'fulfilled') setPincodes(pincodesData);
+      if (results[13].status === 'fulfilled') setWalletTx(walletTxData);
+      if (results[9].status === 'fulfilled') setWallets(walletData);
+      if (results[14].status === 'fulfilled') setAddresses(addressesData);
+      if (results[15].status === 'fulfilled') setCart(cartData);
+      if (results[16].status === 'fulfilled') setWishlist(wishlistData);
+      if (results[17].status === 'fulfilled') setAdminUsers(adminUsersData);
+      if (results[18].status === 'fulfilled') setCredits(creditsData);
+      if (results[19].status === 'fulfilled') setDeliveryBoys(deliveryBoysData);
+      if (results[20].status === 'fulfilled') setDeliveryCustomers(deliveryCustomersData);
+      if (results[21].status === 'fulfilled') setPurchases(purchasesData);
+      if (results[22].status === 'fulfilled') setDepartments(departmentsData);
+      if (results[23].status === 'fulfilled') setUnits(unitsData);
+      if (results[24].status === 'fulfilled') setAccounts(accountsData);
+      if (results[25].status === 'fulfilled') setInventoryLogs(inventoryLogsData);
+      if (results[26].status === 'fulfilled') setExpenses(expensesData);
+      if (results[29].status === 'fulfilled') setHsnMaster(hsnMasterData);
 
-      setStats({
+      setStats(previous => ({
         products: currentProducts.length,
-        categories: categoriesData.length,
-        orders: ordersData.length,
-        users: usersData.length
-      });
+        categories: results[1].status === 'fulfilled' ? categoriesData.length : previous.categories,
+        orders: results[2].status === 'fulfilled' ? ordersData.length : previous.orders,
+        users: results[28].status === 'fulfilled' ? usersData.length : previous.users
+      }));
       if (hasLoadedInitialDataRef.current) {
         smartSync.publishResourceUpdates({
           ...(results[0]?.status === 'fulfilled' ? { [DB_SCHEMA.PRODUCTS.table]: currentProducts } : {}),
-          [DB_SCHEMA.CATEGORIES.table]: categoriesData,
-          [DB_SCHEMA.ORDERS.table]: ordersData,
-          [DB_SCHEMA.APP_CONFIG.table]: Array.isArray(appConfigData) ? appConfigData : [appConfigData],
-          [DB_SCHEMA.BANNERS.table]: bannersData,
-          [DB_SCHEMA.SUBCATEGORIES.table]: subcategoriesData,
-          [DB_SCHEMA.BRANDS.table]: brandsData,
-          [DB_SCHEMA.COUPONS.table]: couponsData,
-          [DB_SCHEMA.NOTIFICATIONS.table]: notificationsData,
-          [DB_SCHEMA.WALLET_MASTER.table]: walletData,
-          [DB_SCHEMA.HOME_CONFIG.table]: homeConfigData,
-          [DB_SCHEMA.OFFERS.table]: offersData,
-          [DB_SCHEMA.PINCODES.table]: pincodesData,
-          [DB_SCHEMA.WALLET_TRANSACTIONS.table]: walletTxData,
-          [DB_SCHEMA.ADDRESSES.table]: addressesData,
-          [DB_SCHEMA.CART.table]: cartData,
-          [DB_SCHEMA.WISHLIST.table]: wishlistData,
-          [DB_SCHEMA.ADMIN_USERS.table]: adminUsersData,
-          [DB_SCHEMA.CREDITS.table]: creditsData,
-          [DB_SCHEMA.DELIVERY_BOYS.table]: deliveryBoysData,
-          [DB_SCHEMA.DELIVERY_CUSTOMERS.table]: deliveryCustomersData,
-          [DB_SCHEMA.PURCHASES.table]: purchasesData,
-          [DB_SCHEMA.DEPARTMENTS.table]: departmentsData,
-          [DB_SCHEMA.UNITS.table]: unitsData,
-          [DB_SCHEMA.ACCOUNTS.table]: accountsData,
-          [DB_SCHEMA.INVENTORY_LOGS.table]: inventoryLogsData,
-          [DB_SCHEMA.EXPENSES.table]: expensesData,
-          [DB_SCHEMA.ORDER_ITEMS.table]: orderItemsData,
-          [DB_SCHEMA.USERS.table]: usersData,
-          [DB_SCHEMA.HSN_MASTER.table]: hsnMasterData
+          ...(results[1].status === 'fulfilled' ? { [DB_SCHEMA.CATEGORIES.table]: categoriesData } : {}),
+          ...(results[2].status === 'fulfilled' ? { [DB_SCHEMA.ORDERS.table]: ordersData } : {}),
+          ...(results[3].status === 'fulfilled' ? { [DB_SCHEMA.APP_CONFIG.table]: appConfigData } : {}),
+          ...(results[4].status === 'fulfilled' ? { [DB_SCHEMA.BANNERS.table]: bannersData } : {}),
+          ...(results[5].status === 'fulfilled' ? { [DB_SCHEMA.SUBCATEGORIES.table]: subcategoriesData } : {}),
+          ...(results[6].status === 'fulfilled' ? { [DB_SCHEMA.BRANDS.table]: brandsData } : {}),
+          ...(results[7].status === 'fulfilled' ? { [DB_SCHEMA.COUPONS.table]: couponsData } : {}),
+          ...(results[8].status === 'fulfilled' ? { [DB_SCHEMA.NOTIFICATIONS.table]: notificationsData } : {}),
+          ...(results[9].status === 'fulfilled' ? { [DB_SCHEMA.WALLET_MASTER.table]: walletData } : {}),
+          ...(results[10].status === 'fulfilled' ? { [DB_SCHEMA.HOME_CONFIG.table]: homeConfigData } : {}),
+          ...(results[11].status === 'fulfilled' ? { [DB_SCHEMA.OFFERS.table]: offersData } : {}),
+          ...(results[12].status === 'fulfilled' ? { [DB_SCHEMA.PINCODES.table]: pincodesData } : {}),
+          ...(results[13].status === 'fulfilled' ? { [DB_SCHEMA.WALLET_TRANSACTIONS.table]: walletTxData } : {}),
+          ...(results[14].status === 'fulfilled' ? { [DB_SCHEMA.ADDRESSES.table]: addressesData } : {}),
+          ...(results[15].status === 'fulfilled' ? { [DB_SCHEMA.CART.table]: cartData } : {}),
+          ...(results[16].status === 'fulfilled' ? { [DB_SCHEMA.WISHLIST.table]: wishlistData } : {}),
+          ...(results[17].status === 'fulfilled' ? { [DB_SCHEMA.ADMIN_USERS.table]: adminUsersData } : {}),
+          ...(results[18].status === 'fulfilled' ? { [DB_SCHEMA.CREDITS.table]: creditsData } : {}),
+          ...(results[19].status === 'fulfilled' ? { [DB_SCHEMA.DELIVERY_BOYS.table]: deliveryBoysData } : {}),
+          ...(results[20].status === 'fulfilled' ? { [DB_SCHEMA.DELIVERY_CUSTOMERS.table]: deliveryCustomersData } : {}),
+          ...(results[21].status === 'fulfilled' ? { [DB_SCHEMA.PURCHASES.table]: purchasesData } : {}),
+          ...(results[22].status === 'fulfilled' ? { [DB_SCHEMA.DEPARTMENTS.table]: departmentsData } : {}),
+          ...(results[23].status === 'fulfilled' ? { [DB_SCHEMA.UNITS.table]: unitsData } : {}),
+          ...(results[24].status === 'fulfilled' ? { [DB_SCHEMA.ACCOUNTS.table]: accountsData } : {}),
+          ...(results[25].status === 'fulfilled' ? { [DB_SCHEMA.INVENTORY_LOGS.table]: inventoryLogsData } : {}),
+          ...(results[26].status === 'fulfilled' ? { [DB_SCHEMA.EXPENSES.table]: expensesData } : {}),
+          ...(results[27].status === 'fulfilled' ? { [DB_SCHEMA.ORDER_ITEMS.table]: orderItemsData } : {}),
+          ...(results[28].status === 'fulfilled' ? { [DB_SCHEMA.USERS.table]: usersData } : {}),
+          ...(results[29].status === 'fulfilled' ? { [DB_SCHEMA.HSN_MASTER.table]: hsnMasterData } : {}),
         });
       } else {
         hasLoadedInitialDataRef.current = true;
@@ -1356,12 +1357,16 @@ export default function App({ company, isTenantMode, companySlug }) {
         smartSync.invalidateResource(DB_SCHEMA.PRODUCTS.table);
       }
     } catch (error) {
-      // Error: Fetching failed
+      console.error('[Admin refresh]', error.message);
+      toast.error('Store refresh failed. Check your connection and try again.');
     } finally {
       setLoading(false);
       isFetchingRef.current = false;
+      if (currentStore.current && currentStore.current !== storeKey) {
+        fetchInitialDataRef.current?.(true, false);
+      }
     }
-  }, [commitInventoryRows, fetchInventoryRows, refreshSyncResource]);
+  }, [commitInventoryRows, fetchInventoryRows, refreshSyncResource, storeKey]);
   fetchInitialDataRef.current = fetchInitialData;
 
   // Apply theme colors from appConfig as CSS variables
@@ -1434,7 +1439,7 @@ export default function App({ company, isTenantMode, companySlug }) {
       releaseRegistrations.push(smartSync.registerResource(resource, () => refreshSyncResource(resource)));
     });
     const watchableResources = [...activeSyncResources].filter((resource) => (
-      resource !== DB_SCHEMA.CUSTOMER_AUTH_LINKS.table
+      REALTIME_TABLES.has(resource)
       && Object.values(DB_SCHEMA).some((entry) => entry.table === resource && entry.tenantColumn)
     ));
     manager.configure({
@@ -1522,14 +1527,14 @@ export default function App({ company, isTenantMode, companySlug }) {
       }
     });
 
-    if (!navigator.onLine) smartSync.setConnectionState(false);
+    smartSync.setConnectionState(navigator.onLine);
     window.addEventListener('offline', onWindowOffline);
     window.addEventListener('online', onWindowOnline);
     document.addEventListener('visibilitychange', onVisibilityChange);
     document.addEventListener('focusin', onFocusIn, true);
     document.addEventListener('focusout', onFocusOut, true);
     const reconciliationTimer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') refreshResources({ includeProducts: false });
+      if (document.visibilityState === 'visible' && navigator.onLine) refreshResources({ includeProducts: true });
     }, 10 * 60 * 1000);
 
     return () => {
@@ -1560,6 +1565,18 @@ export default function App({ company, isTenantMode, companySlug }) {
     ].join(':');
     if (!shouldLoadInitialDataForScope(scopeKey, initialDataScopeRef.current)) return;
     initialDataScopeRef.current = scopeKey;
+    // Do not retain another store's snapshot when the next request fails.
+    productsRef.current = [];
+    productsScopeRef.current = null;
+    hasLoadedInitialDataRef.current = false;
+    [setOrders,setOrderItems,setUsers,setProducts,setCategories,setSubcategories,setBrands,
+      setWallets,setWalletTx,setAdminUsers,setCoupons,setOffers,setPincodes,setCart,setWishlist,
+      setNotifications,setInventoryLogs,setExpenses,setLoyaltyPoints,setLoyaltyTransactions,
+      setLoyaltyTiers,setBanners,setCredits,setDeliveryBoys,setDeliveryCustomers,setPurchases,
+      setDepartments,setAccounts,setUnits,setHsnMaster,setHomeConfig,setAddresses,setAppConfigRows]
+      .forEach(reset=>reset([]));
+    setAppConfig(DEFAULT_APP_CONFIG);
+    setStats({products:0,categories:0,orders:0,users:0});
     fetchInitialDataRef.current?.(true, false);
   }, [
     authLoading,
@@ -1656,10 +1673,8 @@ export default function App({ company, isTenantMode, companySlug }) {
 
 
   // --- RBAC: Filter Navigation Items (Hooks must be before conditional return) ---
-  const userRole = currentUser?.role || 'super_admin';
-  const roleData = useMemo(() => {
-    return Object.values(USER_ROLES).find(r => r.id === userRole) || USER_ROLES.SUPER_ADMIN;
-  }, [userRole]);
+  const userRole = authUser?.role;
+  const roleData = useMemo(() => roleForAdmin(userRole), [userRole]);
 
   const isAllowed = useCallback((tabId) => {
     if (roleData.allowedTabs.includes('*')) return true;
@@ -1778,7 +1793,7 @@ export default function App({ company, isTenantMode, companySlug }) {
   );
 
   const syncStatusLabel = {
-    synced: 'Live',
+    synced: 'Connected',
     syncing: 'Syncing',
     pending: 'Pending',
     offline: 'Offline',
@@ -1789,6 +1804,11 @@ export default function App({ company, isTenantMode, companySlug }) {
     : smartSyncStatus.state === 'offline' || smartSyncStatus.state === 'error'
       ? 'text-amber-400'
       : 'text-blue-400';
+  const refreshActiveView = () => {
+    if (isSupabaseMock || !smartSyncScope || !navigator.onLine || loading) return;
+    activeSyncResources.forEach(resource => smartSync.invalidateResource(resource));
+  };
+  const tabLabel = activeTab.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').replace(/([a-z])([A-Z])/g, '$1 $2');
   const orderAppMode =
     activeTab === 'Orders' &&
     (
@@ -1826,36 +1846,36 @@ export default function App({ company, isTenantMode, companySlug }) {
       {/* --- Top Navigation Bar --- */}
       {!orderAppMode && (
       <header className={cn("border-b z-[100] shadow-sm select-none flex-shrink-0", darkMode ? "bg-neutral-900 border-neutral-800" : "bg-white border-neutral-200")}>
-        <div className="max-w-full mx-auto px-3 md:px-4 h-14 md:h-12 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="max-w-full mx-auto px-3 lg:px-4 min-h-14 py-1.5 flex items-center justify-between">
+          <div className="flex min-w-0 items-center gap-3">
             {/* Brand: desktop stays unchanged; mobile matches the reference header */}
             <div className="flex items-center gap-2">
-              <div className="hidden md:flex w-8 h-8 bg-blue-600 rounded-lg items-center justify-center shadow-md">
+              <div className="hidden lg:flex w-8 h-8 bg-blue-600 rounded-lg items-center justify-center shadow-md">
                 <ShoppingBag size={16} className="text-white" />
               </div>
               <button
                 type="button"
                 onClick={() => setActiveTab('Dashboard')}
                 aria-label="Go to dashboard"
-                className="md:hidden flex items-center gap-2 text-black"
+                className="lg:hidden flex items-center gap-2 text-blue-800 dark:text-white"
               >
                 <Home size={31} fill="currentColor" strokeWidth={2.5} />
                 <span className="text-[21px] font-medium tracking-tight">NM MART</span>
               </button>
-              <h1 className="hidden md:block text-sm font-black text-blue-900 uppercase tracking-tighter">{BRAND_NAME} ADMIN</h1>
+              <h1 className="hidden lg:block whitespace-nowrap text-sm font-black text-blue-900 uppercase tracking-tighter">{BRAND_NAME} ADMIN</h1>
             </div>
 
             {/* Home Button: desktop only; mobile home is beside the brand */}
             <button
               onClick={() => setActiveTab('Dashboard')}
-              className="hidden md:flex items-center gap-1.5 bg-blue-600 text-white px-3 py-1.5 rounded-md text-xs font-black uppercase tracking-tighter hover:bg-blue-700 transition-all shadow-md"
+              className="hidden lg:flex items-center gap-1.5 bg-blue-600 text-white px-3 py-1.5 rounded-md text-xs font-black uppercase tracking-tighter hover:bg-blue-700 transition-all shadow-md"
             >
               <Home size={14} />
               <span>Home</span>
             </button>
 
             {/* Desktop Navigation Menus (Hidden on Mobile) */}
-            <nav className="hidden md:flex items-center gap-0.5 ml-1">
+            <nav className="hidden lg:flex min-w-0 flex-wrap items-center gap-1 ml-1">
               {masterItems.length > 0 && (
                 <NavDropdown
                   label="Master"
@@ -2016,12 +2036,12 @@ export default function App({ company, isTenantMode, companySlug }) {
                 if (!showMobileMenu) setMobileExpandedGroup(null);
               }}
               aria-label={showMobileMenu ? "Close navigation menu" : "Open navigation menu"}
-              className="md:hidden p-3 text-slate-700 border border-slate-300 bg-slate-100 rounded-xl transition-all"
+              className="lg:hidden p-3 text-slate-700 border border-slate-300 bg-slate-100 rounded-xl transition-all"
             >
               <Menu size={28} />
             </button>
 
-            <div className="hidden md:flex items-center gap-1 border-r border-slate-200 pr-3 mr-1">
+            <div className="hidden lg:flex items-center gap-1 border-r border-slate-200 pr-3 mr-1">
               <button
                 onClick={() => setDarkMode(!darkMode)}
                 className="p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md transition-all"
@@ -2031,13 +2051,13 @@ export default function App({ company, isTenantMode, companySlug }) {
               </button>
               <button
                 onClick={toggleFullscreen}
-                className="p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md transition-all hidden md:flex"
+                className="p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md transition-all hidden lg:flex"
                 title="Toggle Fullscreen"
               >
                 <Maximize2 size={16} />
               </button>
               <button
-                onClick={() => setActiveTab('Notifications')}
+                aria-label="Notifications" onClick={() => setActiveTab('Notifications')}
                 className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-md transition-all relative"
               >
                 <Bell size={16} />
@@ -2052,13 +2072,13 @@ export default function App({ company, isTenantMode, companySlug }) {
             {/* Profile Section on Right */}
             <div
               onClick={() => setShowProfileOverlay(true)}
-              className="hidden md:flex items-center gap-2 group cursor-pointer pl-2"
+              className="hidden lg:flex shrink-0 items-center gap-2 group cursor-pointer pl-2"
             >
               <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center text-white shadow-md group-hover:scale-105 transition-transform ring-2 ring-blue-50">
                 <User size={16} fill="currentColor" />
               </div>
-              <div className="flex flex-col hidden md:flex">
-                <span className="text-xs font-black text-blue-900 uppercase tracking-tighter leading-none">{currentUser?.username || BRAND_NAME}</span>
+              <div className="flex flex-col hidden lg:flex">
+                <span className="max-w-32 truncate text-xs font-black text-blue-900 uppercase tracking-tighter leading-none">{currentUser?.username || BRAND_NAME}</span>
                 <span className="text-[8px] font-black text-slate-800 uppercase tracking-widest leading-tight">
                   {roleData.label}
                 </span>
@@ -2080,20 +2100,22 @@ export default function App({ company, isTenantMode, companySlug }) {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowMobileMenu(false)}
-              className="fixed inset-0 top-[72px] z-[900] bg-black/35 md:hidden"
+              className="fixed inset-0 top-14 z-[900] bg-black/35 lg:hidden"
             />
             <motion.nav
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'tween', duration: 0.22 }}
-              className="fixed left-0 top-[72px] bottom-0 z-[901] w-[min(82vw,320px)] overflow-y-auto overscroll-contain bg-[#e9edf1] border-r border-slate-300 shadow-2xl md:hidden"
+              className="fixed left-0 top-14 bottom-0 z-[901] w-[min(82vw,320px)] overflow-y-auto overscroll-contain bg-[#e9edf1] border-r border-slate-300 shadow-2xl lg:hidden"
               aria-label="Mobile main navigation"
             >
               <div className="py-1 pb-8">
                 {[
                   { key: 'Master', label: 'Master', icon: <Package size={24} />, items: masterItems },
                   { key: 'POS', label: 'Sale Entry', icon: <ShoppingBag size={24} />, direct: 'POS' },
+                  { key: 'SelfCheckout', label: 'Self checkout', icon: <ShoppingCart size={24} />, direct: 'SelfCheckout' },
+                  { key: 'Inventory', label: 'Inventory', icon: <Package size={24} />, items: inventoryItems },
                   { key: 'Purchase', label: 'Purchase', icon: <ShoppingCart size={24} />, direct: 'Purchase' },
                   { key: 'View', label: 'View', icon: <List size={24} />, items: viewItems },
                   { key: 'Report', label: 'Report', icon: <Flag size={24} />, items: reportItemsNav },
@@ -2103,7 +2125,7 @@ export default function App({ company, isTenantMode, companySlug }) {
                   ...(isAllowed('MRPStripPrinter')
                     ? [{ key: 'MRPStripPrinter', label: 'MRP STRIP', icon: <Printer size={24} />, direct: 'MRPStripPrinter' }]
                     : [])
-                ].map(group => (
+                ].filter(group => group.direct ? isAllowed(group.direct) : group.items?.length).map(group => (
                   <div key={group.key}>
                     <button
                       onClick={() => {
@@ -2369,8 +2391,9 @@ export default function App({ company, isTenantMode, companySlug }) {
           </div>
           <button
             type="button"
-            onClick={() => window.location.reload()}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600"
+            onClick={refreshActiveView}
+            disabled={loading || smartSyncStatus.state === "offline" || smartSyncStatus.state === "syncing"}
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 disabled:opacity-50"
             aria-label="Refresh orders"
           >
             <RefreshCw size={16} />
@@ -2383,18 +2406,22 @@ export default function App({ company, isTenantMode, companySlug }) {
       )}>
         {/* Breadcrumb / Page Title */}
         {!orderAppMode && (
-        <div className="mb-4 flex items-center justify-between bg-white px-4 py-2 rounded-lg border border-slate-200 shadow-sm flex-shrink-0">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-black text-slate-800 uppercase tracking-tighter flex items-center gap-2">
-              {activeTab}
-              {loading && <RefreshCw size={14} className="animate-spin text-blue-400" />}
-            </h2>
+        <div className="mb-3 flex shrink-0 items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-blue-800 via-blue-700 to-blue-600 px-4 py-2.5 text-white shadow-sm">
+          <div className="flex min-w-0 items-center gap-3">
+            <h2 className="truncate text-base font-bold tracking-tight">{tabLabel}</h2>
+            <span className="hidden border-l border-blue-400 pl-3 text-xs text-blue-100 sm:block">{smartSyncScope?.companyCode}</span>
           </div>
-          <div className="flex items-center gap-2 text-[9px] font-black text-slate-900 uppercase tracking-widest">
-            <Home size={10} />
-            <span>ERP</span>
-            <ChevronRight size={10} />
-            <span className="text-blue-700 font-black">{activeTab}</span>
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="flex items-center gap-1.5 text-xs font-semibold" role="status">
+              <span className={cn('h-2 w-2 rounded-full', smartSyncStatus.state==='synced' && !isSupabaseMock ? 'bg-emerald-300' : 'bg-amber-300')} />
+              {isSupabaseMock ? 'Demo' : syncStatusLabel}
+            </span>
+            <button type="button" aria-label="Refresh store data" title="Refresh store data"
+              className="inline-flex items-center gap-2 rounded-lg bg-white/15 p-2 text-xs font-semibold hover:bg-white/25 disabled:opacity-60"
+              onClick={refreshActiveView} disabled={isSupabaseMock || !smartSyncScope || loading || ['offline','syncing'].includes(smartSyncStatus.state)}>
+              <RefreshCw size={15} className={loading || smartSyncStatus.state==='syncing' ? 'animate-spin' : ''}/>
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
           </div>
         </div>
         )}
@@ -2430,24 +2457,16 @@ export default function App({ company, isTenantMode, companySlug }) {
 
       {/* --- Footer Status Bar --- */}
       {!orderAppMode && (
-      <footer className="bg-slate-800 text-white px-4 py-1 flex justify-between items-center text-[9px] font-black uppercase tracking-widest shadow-inner">
-        <div className="flex items-center gap-5">
-          <span className="flex items-center gap-1.5">
-            <Circle size={6} fill={isSupabaseMock ? "#EF4444" : "#10B981"} className={isSupabaseMock ? "text-red-400" : "text-emerald-400"} />
-            Server: {isSupabaseMock ? 'Disconnected (Using Mock DB)' : 'Online'}
-          </span>
-          <span className="flex items-center gap-1.5">
-            <Circle size={6} fill="#3B82F6" className="text-blue-400" />
-            DB: {isSupabaseMock ? '0 (MOCK)' : stats.products} Records
-          </span>
-          <span className={`flex items-center gap-1.5 ${syncStatusColor}`} title={smartSyncStatus.error || undefined}>
-            <Circle size={6} fill="currentColor" /> Sync: {syncStatusLabel}
-          </span>
-        </div>
-        <div className="flex items-center gap-4">
-          <span className="text-blue-300">{BRAND_NAME} ULTRA RETAIL ERP v1.0.2</span>
-          <span className="bg-blue-600 px-2 py-0.5 rounded text-[8px]">LICENSE: ACTIVE</span>
-        </div>
+      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-slate-900 px-4 py-2 text-xs font-medium text-slate-200">
+        <span className="flex items-center gap-2" title={smartSyncStatus.error || undefined}>
+          <Circle size={8} fill="currentColor" className={isSupabaseMock?'text-amber-400':syncStatusColor}/>
+          {isSupabaseMock ? 'Demo data' : 'Supabase · '+syncStatusLabel}
+          {!isSupabaseMock && smartSyncStatus.lastSyncedAt && <span className="hidden text-slate-300 md:inline">
+            Last refresh {new Date(smartSyncStatus.lastSyncedAt).toLocaleTimeString('en-IN')}
+          </span>}
+        </span>
+        <span>{Number(stats.products || 0).toLocaleString('en-IN')} products loaded</span>
+        <span className="hidden text-blue-200 sm:inline">{BRAND_NAME} · {smartSyncScope?.companyCode}</span>
       </footer>
       )}
       </div>
@@ -6098,6 +6117,7 @@ function LogbookView() {
     setLoading(true);
     try {
       const data = await dbSync.fetch(DB_SCHEMA.SYSTEM_LOGS.table, {
+        throwOnError:true,
         order: { column: 'created_at', ascending: false }
       });
 
@@ -6111,15 +6131,16 @@ function LogbookView() {
         return {
           id: log.id,
           timestamp: log.created_at || new Date().toISOString(),
-          module: parts[0] || 'System',
-          action: parts[1] || 'Activity',
-          raw: log.log_entry
+          module: log.table_name || parts[0] || 'System',
+          action: log.action_type || parts[1] || 'Activity',
+          raw: log.log_entry || [log.username, log.action_type, log.table_name, log.status].filter(Boolean).join(' · ')
         };
       });
 
       setLogs(filtered);
     } catch (error) {
       console.error("Log fetch failed", error);
+      toast.error("Could not refresh the audit log.");
     } finally {
       setLoading(false);
     }
@@ -8478,6 +8499,9 @@ function renderTabContent(activeTab, props) {
     return <div role="alert" className="m-4 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">You do not have permission to manage digital bills.</div>;
   }
 
+  if (!props.isAllowed?.(activeTab)) {
+    return <div role="alert" className="rounded-xl bg-amber-50 p-5 text-amber-900">Your role does not include this page.</div>;
+  }
   switch (activeTab) {
     // Essential admin-management views only
     case 'CompanyManagement': return <CompanyManagement />;
@@ -8499,7 +8523,7 @@ function renderTabContent(activeTab, props) {
     case 'CustomerAnalytics': return <CustomerAnalyticsView {...props} />;
     case 'POS': return <POSView orders={props.orders} {...props} />;
     case 'SelfCheckout': return <SelfCheckoutView orders={props.orders} products={props.products} fetchInitialData={props.fetchInitialData} appConfig={props.appConfig} customerMode={props.customerMode} setCustomerMode={props.setCustomerMode} />;
-    case 'LoyaltyManagement': return <LoyaltyManagementView orders={props.orders} fetchInitialData={props.fetchInitialData} />;
+    case 'LoyaltyManagement': return <LoyaltyManagementView {...props} />;
     case 'ProfitLoss': return <ProfitLossView orders={props.orders} purchases={props.purchases} expenses={props.expenses} currentUser={props.currentUser} />;
 
     // Inventory and master management

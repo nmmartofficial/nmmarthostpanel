@@ -12,26 +12,23 @@ export const normalizeAdminUserProfile = (user, fallbackEmail = '') => {
     email,
     username,
     name: user.full_name || user.name || username,
-    role: user.role || 'admin',
-    status: user.status || (user.is_active === false ? 'disabled' : 'active'),
+    role: String(user.role || '').trim().toLowerCase(),
+    status: user.is_active === false || String(user.status ?? 'active').toLowerCase() !== 'active' ? 'disabled' : 'active',
     company_code: user.company_code || user.companyCode || null
   };
 };
 
-export const buildFallbackAdminProfile = (sessionUser, fallbackEmail = '') => {
-  const email = sessionUser?.email || fallbackEmail || '';
-  const fullName = sessionUser?.user_metadata?.full_name || sessionUser?.user_metadata?.name || email;
+export function verifiedAdmin(profile, sessionUser) {
+  if (!sessionUser?.id || profile?.auth_user_id !== sessionUser.id || !profile.tenant_id || !profile.company_code || !profile.role?.trim()) return null;
+  const admin = normalizeAdminUserProfile(profile,sessionUser.email);
+  return admin.status === 'active' ? admin : null;
+}
 
-  return {
-    id: sessionUser?.id ?? null,
-    email,
-    username: email,
-    name: fullName,
-    role: 'super_admin',
-    status: 'active',
-    company_code: null
-  };
-};
+export function matchesAdminStore(admin, company) {
+  return Boolean(admin?.tenant_id && admin.company_code && company?.is_active !== false &&
+    String(company?.status ?? 'active').toLowerCase() === 'active' &&
+    String(company?.id) === String(admin.tenant_id) && company?.company_code === admin.company_code);
+}
 
 export const getAdminUserLookupValue = (emailOrUsername) => {
   const value = String(emailOrUsername || '').trim();

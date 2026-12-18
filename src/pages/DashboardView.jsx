@@ -59,7 +59,7 @@ const EmptyState = ({ children }) => (
 
 const DashboardSkeleton = () => (
   <div className="space-y-4 pb-4" aria-label="Loading dashboard">
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+    <div className="grid grid-cols-1 min-[370px]:grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
       {Array.from({ length: 5 }, (_, index) => <div key={index} className="h-28 animate-pulse rounded-xl border border-slate-200 bg-slate-100" />)}
     </div>
     <div className="h-24 animate-pulse rounded-xl bg-slate-200" />
@@ -254,26 +254,26 @@ export default function DashboardView(props) {
   }
 
   const kpis = [
-    { label: 'Inventory', value: safeProducts.length, detail: 'Scoped catalog rows loaded', icon: Package, tone: 'blue' },
-    { label: 'Orders', value: safeOrders.length, detail: 'Scoped order rows loaded', icon: ShoppingCart, tone: 'cyan' },
+    { label: 'Inventory', value: safeProducts.length, detail: 'Products loaded', icon: Package, tone: 'blue' },
+    { label: 'Orders', value: safeOrders.length, detail: 'Orders loaded', icon: ShoppingCart, tone: 'cyan' },
     { label: 'Customers', value: safeCustomers.length, detail: 'Customer records', icon: Users, tone: 'violet' },
-    { label: 'Today Sale', value: currency(totals.todaySales), detail: 'Paid sales · local date', icon: TrendingUp, tone: 'emerald' },
-    { label: 'Paid Revenue', value: currency(totals.totalRevenue), detail: 'Eligible paid orders loaded', icon: DollarSign, tone: 'amber' },
+    { label: 'Sales today', value: currency(totals.todaySales), detail: 'Paid sales · local date', icon: TrendingUp, tone: 'emerald' },
+    { label: 'Paid Revenue', value: currency(totals.totalRevenue), detail: 'From paid orders', icon: DollarSign, tone: 'amber' },
   ];
 
   return (
-    <div className="h-[calc(100vh-12rem)] overflow-y-auto pr-2 custom-scrollbar">
+    <div className="flex-1 min-h-0 overflow-y-auto pr-2 custom-scrollbar">
       <div className="space-y-4 pb-4">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <div className="grid grid-cols-1 min-[370px]:grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           {kpis.map(({ label, value, detail, icon: Icon, tone }) => (
-            <div key={label} className="min-h-[112px] rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</p>
-                  <p className="mt-3 truncate text-xl font-black tracking-tight text-slate-900">{value}</p>
-                  <p className="mt-1 text-[10px] font-semibold text-slate-400">{detail}</p>
+            <div key={label} className="min-h-[112px] min-w-0 rounded-2xl border border-slate-200 bg-white p-3 xl:p-4 shadow-sm transition-shadow hover:shadow-md">
+              <div className="relative">
+                <div className="min-w-0">
+                  <p className="pr-8 text-xs font-semibold text-slate-600">{label}</p>
+                  <p className="mt-4 break-words text-lg font-bold tabular-nums tracking-tight text-slate-900">{value}</p>
+                  <p className="mt-1 text-xs text-slate-500">{detail}</p>
                 </div>
-                <div className={cn('rounded-lg p-2', KPI_TONES[tone])}><Icon size={18} /></div>
+                <div className={cn('absolute -top-1 right-0 rounded-lg p-1.5', KPI_TONES[tone])}><Icon size={18} /></div>
               </div>
             </div>
           ))}
@@ -289,9 +289,9 @@ export default function DashboardView(props) {
               </div>
             </div>
             <div className="flex w-full flex-col gap-2 sm:flex-row md:w-auto">
-              <code className="min-w-0 rounded-lg bg-slate-800 px-3 py-2 text-xs text-blue-300">{storeUrl || 'Store link unavailable'}</code>
+              <code className="min-w-0 break-all rounded-lg bg-slate-800 px-3 py-2 text-xs text-blue-300">{storeUrl || 'Store link unavailable'}</code>
               <button onClick={copyStoreLink} disabled={!storeUrl} className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-black uppercase tracking-wider hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50">
-                <Copy size={14} /> Generate & Copy Link
+                <Copy size={14} /> Copy store link
               </button>
             </div>
           </div>

@@ -459,7 +459,7 @@ export default function AppConfigView({
   const settingsFields = getFieldsByCategory('settings');
 
   return (
-    <div className="h-[calc(100vh-12rem)] flex flex-col max-w-4xl bg-white rounded-2xl border border-neutral-200 shadow-enterprise overflow-hidden">
+    <div className="min-h-0 flex-1 w-full flex flex-col max-w-6xl mx-auto bg-white rounded-2xl border border-neutral-200 shadow-enterprise overflow-hidden">
       <div className="p-6 border-b border-neutral-100 flex items-center gap-4 bg-neutral-50/50 flex-shrink-0">
         <div className="p-2.5 bg-primary-600 rounded-xl text-white shadow-lg shadow-primary-600/20">
           <Settings size={22} />
@@ -470,7 +470,7 @@ export default function AppConfigView({
         </div>
       </div>
       <form onSubmit={handleSubmit} className="flex-1 overflow-hidden flex flex-col">
-        <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto p-3 md:p-6 space-y-6 custom-scrollbar">
           <MobileHomeSettings key={currentUser?.company_code} user={currentUser} />
           <div className="space-y-8">
             {existingFields.filter((field) => ALL_FIELDS[field]).length === 0 && (

@@ -36,3 +36,9 @@ scripts/
 
 # Supabase temp files (may contain connection strings, project refs)
 supabase/.temp/
+
+# Private Firebase credentials and local app packages
+*-firebase-adminsdk-*.json
+/nmmart-ca8f7-*.json
+/*.apk
+/*.aab

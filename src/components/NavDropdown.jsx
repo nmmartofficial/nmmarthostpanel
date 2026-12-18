@@ -5,6 +5,7 @@ import { cn } from '../utils/helpers';
 
 export default function NavDropdown({ label, icon, items, activeTab, setActiveTab }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [alignRight, setAlignRight] = useState(false);
   const dropdownRef = useRef(null);
 
   useEffect(() => {
@@ -22,7 +23,11 @@ export default function NavDropdown({ label, icon, items, activeTab, setActiveTa
   return (
     <div className="relative" ref={dropdownRef}>
       <button 
-        onClick={() => setIsOpen(!isOpen)}
+        aria-expanded={isOpen}
+        onClick={() => {
+          setAlignRight(dropdownRef.current.getBoundingClientRect().left + 272 > window.innerWidth);
+          setIsOpen(!isOpen);
+        }}
         className={cn(
           "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-black transition-all whitespace-nowrap uppercase tracking-tighter shadow-sm",
           isActive ? "text-white bg-blue-600 shadow-blue-200" : "text-slate-900 bg-white border border-slate-200 hover:bg-slate-50"
@@ -40,11 +45,12 @@ export default function NavDropdown({ label, icon, items, activeTab, setActiveTa
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 10 }}
             className={cn(
-              "absolute left-0 mt-2 bg-white rounded-xl shadow-[0_10px_40px_-10px_rgba(0,0,0,0.2)] border border-slate-200 py-2 z-[200] overflow-hidden w-64"
+              alignRight ? "right-0" : "left-0",
+              "absolute mt-2 bg-white rounded-xl shadow-[0_10px_40px_-10px_rgba(0,0,0,0.2)] border border-slate-200 py-2 z-[200] overflow-hidden w-64"
             )}
           >
             <div className={cn(
-              "grid divide-slate-100 max-h-[85vh] overflow-y-auto grid-cols-1 divide-y"
+              "grid divide-slate-100 max-h-[calc(100dvh-140px)] overflow-y-auto grid-cols-1 divide-y"
             )}>
               {items.map((item, idx) => (
                 <button

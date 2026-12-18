@@ -139,3 +139,35 @@ test('reports refresh failures without emitting successful resource data', async
   if (previousCustomEvent === undefined) delete globalThis.CustomEvent;
   else globalThis.CustomEvent = previousCustomEvent;
 });
+
+test('one subscribed table cannot conceal another failure or offline state', () => {
+  const engine = createSmartSyncEngine();
+  const statuses = {};
+  for (const table of ['products','orders']) engine.watchTable({
+    tenantId:1, companyCode:'A', table, onChange:()=>{},
+    subscribe:(_,notify)=>{ statuses[table]=notify; }
+  });
+  statuses.products('CHANNEL_ERROR');
+  statuses.orders('SUBSCRIBED');
+  assert.equal(engine.getStatus().state,'error');
+  engine.setConnectionState(false);
+  statuses.products('SUBSCRIBED');
+  assert.equal(engine.getStatus().state,'offline');
+  engine.dispose();
+});
+
+test('serializes invalidations while a refresh is running', async () => {
+  const engine = createSmartSyncEngine({batchMs:2});
+  let finish, calls=0;
+  const hold=new Promise(resolve=>{finish=resolve});
+  engine.registerResource('products', async()=>{calls++;await hold});
+  engine.invalidateResource('products');
+  await delay(15);
+  engine.invalidateResource('products');
+  await delay(15);
+  assert.equal(calls,1);
+  finish();
+  await delay(15);
+  assert.equal(calls,2);
+  engine.dispose();
+});

@@ -6,7 +6,9 @@ import { processImageForUpload } from './utils/imageHandler';
 import { calcInvoiceGSTBreakdown, calcInvoiceItemRow } from './utils/pos/calculations';
 import { normalizeActiveFlag, filterActiveRecords } from './utils/activeFilter';
 
-const safeProjection = table => table === DB_SCHEMA.USERS.table ? 'id,tenant_id,company_code,name,email,phone,gender,dob,address,pincode,referral_code,referred_by_user_id,is_active,signup_source,created_at,updated_at' : '*';
+const safeProjection = table => table === DB_SCHEMA.ADMIN_USERS.table
+  ? 'id,tenant_id,company_code,auth_user_id,username,name,email,phone,role,permissions,is_active,status,last_login_at,created_at,updated_at,full_name'
+  : table === DB_SCHEMA.USERS.table ? 'id,tenant_id,company_code,name,email,phone,gender,dob,address,pincode,referral_code,referred_by_user_id,is_active,signup_source,created_at,updated_at' : '*';
 
 /**
  * NM MART - Table Synchronization Module
@@ -74,13 +76,13 @@ const HARD_DELETE_TABLES = [
 const CONFLICT_KEYS = {
   'companies': 'company_code',
   'unit_master': 'id', // Better to use id if available, or omit for auto-resolve
-  'expense_categories': 'name',
-  'loyalty_tiers': 'name',
-  'coupons': 'code',
-  'app_config': 'key',
-  'admin_users': 'username',
+  'expense_categories': 'tenant_id,name',
+  'loyalty_tiers': 'tenant_id,name',
+  'coupons': 'tenant_id,code',
+  'app_config': 'tenant_id,key',
+  'admin_users': 'tenant_id,username',
   'orders': 'order_number',
-  'home_config': 'key',
+  'home_config': 'tenant_id,key',
   'hsn_master': 'hsn_code',
   'products': 'id'
 };
@@ -169,13 +171,9 @@ const compressImage = async (file, maxWidth = IMAGE_OPTIMIZATION.MAX_WIDTH, qual
   });
 };
 
-/**
- * HELPER: Unified 3-Layer Tenant Context Resolver
- * Reused by ALL CRUD operations to avoid copy-paste bugs.
- * Precedence: userData -> savedCompany -> auto-resolve from companies table.
- * Also persists resolved values back into storage for faster future lookups.
- */
-const resolveTenantContext = async () => {
+// Company management is global. Store operations require a selected company.
+const resolveTenantContext = async (tableName) => {
+  if (tableName === DB_SCHEMA.COMPANIES.table) return {};
   if (isLocalPosReadOnlyMode) {
     return { tenantId: 1, companyCode: 'NMM001' };
   }
@@ -190,36 +188,26 @@ const resolveTenantContext = async () => {
   let companyCode = userData?.company_code;
 
   if (savedCompany) {
+    if ((tenantId && savedCompany.id && String(tenantId)!==String(savedCompany.id)) ||
+        (companyCode && savedCompany.company_code && companyCode!==savedCompany.company_code))
+      throw new Error('Store selection changed. Sign in to the selected store again.');
     if (!tenantId && savedCompany.id) tenantId = savedCompany.id;
     if (!companyCode && savedCompany.company_code) companyCode = savedCompany.company_code;
   }
 
-  // GUARANTEED FALLBACK: Default directly to NM MART (tenantId: 1, companyCode: 'NMM001')
-  if (!tenantId) tenantId = 1;
-  if (!companyCode) companyCode = 'NMM001';
-
-  return { tenantId: Number(tenantId) || 1, companyCode: String(companyCode) };
+  const id = Number(tenantId);
+  if (!Number.isSafeInteger(id) || id <= 0 || !String(companyCode ?? '').trim()) {
+    throw new Error('Select a store before accessing store data.');
+  }
+  return { tenantId: id, companyCode: String(companyCode).trim() };
 };
 
 const applyTenantFilter = (request, tableName, schemaEntry, tenantId, companyCode) => {
   if (tableName === 'companies' || !schemaEntry?.tenantColumn) return request;
 
-  // NM MART LIVE FIX: If companyCode is 'NMM001' but DB has null/empty, we prioritize tenant_id = 1
-  // This connects the Admin Panel to the 524 products found in audit.
-  if (tenantId === 1 || String(companyCode) === 'NMM001') {
-    return request.eq('tenant_id', 1);
-  }
-
-  if (companyCode) {
-    return request.eq('company_code', companyCode);
-  }
-
-  // Agar string UUID/custom ID hai aur integer tenant table hai to mismatch se bachein
-  if (schemaEntry?.tenantColumn === 'tenant_id' && tenantId && !String(tenantId).startsWith('comp_')) {
-    return request.eq('tenant_id', tenantId);
-  }
-
-  return request;
+  if (!tenantId || !companyCode) throw new Error('Missing store scope');
+  const scoped = request.eq('company_code', companyCode);
+  return schemaEntry.tenantColumn === 'company_code' ? scoped : scoped.eq('tenant_id', tenantId);
 };
 
 /**
@@ -227,12 +215,12 @@ const applyTenantFilter = (request, tableName, schemaEntry, tenantId, companyCod
  * Safe: does not overwrite existing values. ALSO coerces boolean fields
  * (NULL/''/'false'/0 → false etc; undefined → DEFAULT true for is_active).
  */
-const injectTenantIntoRecord = (record, schemaEntry, tenantId, companyCode) => {
+const injectTenantIntoRecord = (record, schemaEntry, tenantId, companyCode, partial = false) => {
   const r = { ...record };
 
   // ------------ BOOLEAN COERCION FIRST ------------
   // Prevents NULL booleans in DB that escape frontend filters.
-  let currentBatchLimit = 1000; let to = 100; for(const field of BOOLEAN_FIELDS) {
+  for (const field of BOOLEAN_FIELDS) {
     if (field in r) {
       const v = r[field];
       if (v === null || v === undefined || v === '' || v === 'null' || v === 'NULL') {
@@ -253,28 +241,30 @@ const injectTenantIntoRecord = (record, schemaEntry, tenantId, companyCode) => {
   // The #1 reason 0 products show up is is_active=NULL rows in production DB.
   // For any table that supports is_active, ensure it is never NULL on write.
   const tableName = schemaEntry?.table;
-  if (tableName && TABLES_WITH_IS_ACTIVE.includes(tableName)) {
+  if (!partial && !r.id && tableName && TABLES_WITH_IS_ACTIVE.includes(tableName)) {
     if (r.is_active === null || r.is_active === undefined) {
       r.is_active = true;
     }
   }
 
-  // ------------ tenant_id integer fallback ------------
-  if (!r.tenant_id) {
-    const parsedId = parseInt(tenantId, 10);
-    r.tenant_id = (!isNaN(parsedId) && parsedId > 0) ? parsedId : 1;
-  }
-
-  // ------------ company_code fallback ------------
-  if (!r.company_code) {
-    r.company_code = companyCode || 'NMM001';
+  if (schemaEntry?.tenantColumn && tableName !== 'companies') {
+    if ((r.tenant_id != null && Number(r.tenant_id) !== tenantId) ||
+        (r.company_code && r.company_code !== companyCode)) throw new Error('Store mismatch');
+    if (partial) {
+      delete r.tenant_id;
+      delete r.company_code;
+    } else {
+      if (schemaEntry.tenantColumn === 'tenant_id') r.tenant_id = tenantId;
+      r.company_code = companyCode;
+    }
   }
 
   // ------------ Name and itname mutual sync (Prevents NOT NULL constraint crash) ------------
-  if (tableName === DB_SCHEMA.PRODUCTS.table) {
-    const resolvedName = r.name || r.itname || r.itnameprint || 'Unnamed Product';
-    if (!r.name) r.name = resolvedName;
-    if (!r.itname) r.itname = resolvedName;
+  if (tableName === DB_SCHEMA.PRODUCTS.table && (!partial || r.name || r.itname || r.itnameprint)) {
+    const resolvedName = r.name || r.itname || r.itnameprint;
+    if (!resolvedName && !r.id) throw new Error('Product name is required.');
+    if (resolvedName && !r.name) r.name = resolvedName;
+    if (resolvedName && !r.itname) r.itname = resolvedName;
   }
 
   // ------------ Rate mutual sync ------------
@@ -332,6 +322,7 @@ const checkLowStockAndNotify = async (productId, bufferLimit = DEFAULT_LOW_STOCK
           message: message,
           type: 'low_stock',
           reference_id: productId,
+          tenant_id: tenantId,
           company_code: finalCC,
           created_at: new Date().toISOString()
         }]);
@@ -362,10 +353,10 @@ const logTableAction = async (tableName, action, { oldData = null, newData = nul
   
   try {
     if (DB_SCHEMA.SYSTEM_LOGS) {
-      await supabase.from(DB_SCHEMA.SYSTEM_LOGS.table).insert([{
+      const {error} = await supabase.from(DB_SCHEMA.SYSTEM_LOGS.table).insert([{
         table_name: tableName,
         action_type: action,
-        username: user.username,
+        username: user.username || user.name || user.email,
         user_role: user.role,
         company_code: user.company_code,
         old_data: oldData ? JSON.stringify(redactForAudit(oldData)) : null,
@@ -373,6 +364,7 @@ const logTableAction = async (tableName, action, { oldData = null, newData = nul
         metadata: Object.keys(metadata || {}).length > 0 ? JSON.stringify(redactForAudit(metadata)) : null,
         created_at: timestamp
       }]);
+      if (error) throw error;
     }
     if (import.meta.env.DEV) {
       console.log(`[Audit Log] [${user.username}] ${action} on ${tableName} at ${timestamp}`, {
@@ -407,7 +399,7 @@ const validatePayload = (tableName, payload) => {
 export const dbSync = {
   getPkColumn: (tableName) => {
     const schemaEntry = Object.values(DB_SCHEMA).find((s) => s.table === tableName);
-    return schemaEntry?.primaryKey || 'id';
+    return schemaEntry?.pk || schemaEntry?.primaryKey || 'id';
   },
 
   subscribe: (tableName, callback, { tenantId, companyCode, onStatus } = {}) => {
@@ -449,6 +441,7 @@ export const dbSync = {
       };
     } catch (err) {
       console.warn('[dbSync.subscribe] failed for', tableName, err);
+      onStatus?.('CHANNEL_ERROR');
       return { unsubscribe: () => {} };
     }
   },
@@ -535,7 +528,7 @@ export const dbSync = {
       let hasMore = true;
       const limit = query.limit || Infinity;
       const includeDeleted = query.includeDeleted === true;
-      const { tenantId, companyCode } = await resolveTenantContext();
+      const { tenantId, companyCode } = await resolveTenantContext(tableName);
       const schemaEntry = Object.values(DB_SCHEMA).find((s) => s.table === tableName);
       let effectiveSource = tableName;
       let viewFailed = false;
@@ -569,13 +562,9 @@ export const dbSync = {
         const {
           source = effectiveSource,
           applyIsActive = !includeDeleted,
-          applyCompanyFilter = true,
-          applyTenantFilterFlag = true,
         } = opts;
         let req = supabase.from(source).select(query.select || safeProjection(source));
-        if (applyTenantFilterFlag && applyCompanyFilter) {
-          req = applyTenantFilter(req, source, schemaEntry, tenantId, companyCode);
-        }
+        req = applyTenantFilter(req, source, schemaEntry, tenantId, companyCode);
         if (applyIsActive && !isActiveFilterFailed && TABLES_WITH_IS_ACTIVE.includes(tableName)) {
           req = req.not('is_active', 'is', false);
         }
@@ -602,49 +591,9 @@ export const dbSync = {
         } else {
           req = req.order('created_at', { ascending: false });
         }
+        if (tableName === DB_SCHEMA.ORDERS.table || tableName === DB_SCHEMA.ORDER_ITEMS.table) req = req.order('id', { ascending: true });
         return req;
       };
-
-      const sanitizeNullIsActive = async () => {
-        if (tableName !== DB_SCHEMA.PRODUCTS?.table && tableName !== 'products') return;
-        try {
-          let probeReq = supabase.from(DB_SCHEMA.PRODUCTS.table).select('id,is_active');
-          probeReq = applyTenantFilter(probeReq, DB_SCHEMA.PRODUCTS.table, schemaEntry, tenantId, companyCode);
-          probeReq = probeReq.or('is_active.is.null,is_active.eq.false').limit(500);
-          const { data: probe, error: probeErr } = await probeReq;
-          if (probeErr || !probe || probe.length === 0) return;
-          const nullIds = probe.filter(p => p.is_active === null || p.is_active === undefined).map(p => p.id);
-          const falseIds = probe.filter(p => p.is_active === false).map(p => p.id);
-          const toFix = [...new Set([...nullIds, ...falseIds])];
-          if (toFix.length === 0) return;
-          console.log(
-            `%c[dbSync.fetch/preSanitize] 🚿 Probe found ${toFix.length} product(s) with is_active=NULL/false → Bulk UPDATE (background).`,
-            'background:#0f766e;color:#ccfbf1;padding:2px 6px;border-radius:4px;font-weight:bold',
-            toFix.slice(0, 10).join(','),
-            toFix.length > 10 ? `(+${toFix.length - 10} more)` : ''
-          );
-          void (async () => {
-            try {
-              const CHUNK = 200;
-              for (let c = 0; c < toFix.length; c += CHUNK) {
-                const chunk = toFix.slice(c, c + CHUNK);
-                const { error: updErr } = await supabase
-                  .from(DB_SCHEMA.PRODUCTS.table)
-                  .update({ is_active: true, updated_at: new Date().toISOString() })
-                  .in('id', chunk);
-                if (updErr) console.warn(`  ↳ chunk ${Math.floor(c/CHUNK)+1} failed:`, updErr.code, updErr.message);
-                else console.log(`  ↳ chunk ${Math.floor(c/CHUNK)+1}: ${chunk.length} row(s) sanitized`);
-              }
-            } catch (e) { console.warn('[dbSync.fetch/preSanitize] silent fail:', e); }
-          })();
-        } catch (e) { console.warn('[dbSync.fetch/preSanitize] probe failed:', e?.message); }
-      };
-
-      if (tableName === DB_SCHEMA.PRODUCTS?.table || tableName === 'products') {
-        void sanitizeNullIsActive();
-      }
-
-      const isProductsRead = tableName === DB_SCHEMA.PRODUCTS?.table || tableName === 'products';
 
       while (hasMore) {
         if (allData.length >= limit) { hasMore = false; break; }
@@ -697,141 +646,6 @@ export const dbSync = {
           }
         }
 
-        // ============== RETRY 3 (PRODUCTS ONLY): VIEW returned 0 rows (no error) → try raw table ==============
-        // Catch-22 breaker: readable_products VIEW has built-in WHERE is_active=true,
-        // so if is_active is FALSE or NULL on all rows, VIEW returns 0 rows and the
-        // is_active sanitization never runs (needs rows to scan for nulls). If we got
-        // 0 rows via VIEW for products only, immediately re-fetch via raw table once.
-        if (
-          isProductsRead &&
-          !viewFailed &&
-          !error &&
-          (!data || data.length === 0) &&
-          effectiveSource !== tableName &&
-          from === 0
-        ) {
-          console.warn(
-            `%c[dbSync.fetch] ⚠ VIEW "${effectiveSource}" returned 0 rows for products (no error). VIEW built-in filter may be hiding rows. Falling back to raw table "${tableName}".`,
-            'background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:4px;font-weight:bold'
-          );
-          viewFailed = true;
-          effectiveSource = tableName;
-          const retryReq = buildRequest({ source: tableName }).range(from, to);
-          const retry = await retryReq;
-          if (!retry.error) {
-            data = retry.data;
-            error = retry.error;
-          }
-        }
-
-        const activeFilterFallback = isProductsRead && !error && !includeDeleted && !isActiveFilterFailed &&
-          Array.isArray(data) && data.length === 0;
-
-        if (activeFilterFallback) {
-          console.warn(
-            `%c[dbSync.fetch] ⚠ Default is_active=false filter hid all live products. Retrying without the active-only filter to surface actual records.`,
-            'background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:4px;font-weight:bold'
-          );
-          isActiveFilterFailed = true;
-          const retryReq = buildRequest({ applyIsActive: false }).range(from, to);
-          const retry = await retryReq;
-          if (!retry.error && Array.isArray(retry.data)) {
-            data = retry.data;
-            error = retry.error;
-            if (data.length > 0) {
-              console.log('%c[dbSync.fetch] ✅ Live products loaded after removing the is_active exclusion filter.', 'color:#10b981;font-weight:bold');
-            }
-          }
-        }
-
-        const tenantFallback = !query.throwOnError
-          && isProductsRead && !error && Array.isArray(data) && data.length === 0;
-        if (tenantFallback) {
-          console.warn(
-            `%c[dbSync.fetch] ⚠ Tenant-scoped product fetch returned zero rows. Retrying without tenant/company filter so legacy rows can still be read and updated.`,
-            'background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:4px;font-weight:bold'
-          );
-          const retryReq = buildRequest({ applyTenantFilterFlag: false, applyCompanyFilter: false }).range(from, to);
-          const retry = await retryReq;
-          if (!retry.error && Array.isArray(retry.data)) {
-            data = retry.data;
-            error = retry.error;
-            if (data.length > 0) {
-              console.log('%c[dbSync.fetch] ✅ Products loaded after tenant filter fallback.', 'color:#10b981;font-weight:bold');
-            }
-          }
-        }
-
-        const demoTenantFallback = !query.throwOnError
-          && isProductsRead && !error && Array.isArray(data) && data.length === 0
-          && (
-            ['NMM001', 'DEMO001', 'DEMO-COMPANY', 'demo-company'].includes(String(companyCode || '').toUpperCase())
-            || String(companyCode || '').toLowerCase().includes('demo')
-          );
-
-        if (demoTenantFallback) {
-          console.warn(
-            `%c[dbSync.fetch] ⚠ Demo/synthetic tenant filter caused zero products. Retrying raw products without company_code filtering for validation mode.`,
-            'background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:4px;font-weight:bold'
-          );
-          const retryReq = buildRequest({ source: tableName, applyCompanyFilter: false }).range(from, to);
-          const retry = await retryReq;
-          if (!retry.error && Array.isArray(retry.data)) {
-            data = retry.data;
-            error = retry.error;
-            if (data.length > 0) {
-              console.log('%c[dbSync.fetch] ✅ Live products loaded without synthetic company filter.', 'color:#10b981;font-weight:bold');
-            }
-          }
-        }
-
-        if (isProductsRead) {
-            console.log('[DEBUG PRODUCTS FETCH]', {
-              effectiveSource,
-              tenantId,
-              companyCode,
-              range: [from, to],
-              returnedCount: data ? data.length : 0,
-              errorCode: error?.code || null,
-              errorMessage: error?.message || null,
-              filter_isActive: (includeDeleted ? 'includeDeleted=ON'
-                : (!isActiveFilterFailed && TABLES_WITH_IS_ACTIVE.includes(tableName) ? 'NOT(false)' : 'no-filter'))
-            });
-
-            if ((!error) && Array.isArray(data) && data.length > 0) {
-              const nullIds = [];
-              for (const p of data) {
-                if (p.is_active === null || p.is_active === undefined) nullIds.push(p.id);
-              }
-              if (nullIds.length > 0) {
-                console.log(
-                  `%c[dbSync.fetch/sanitize] 🚿 Found ${nullIds.length} product(s) with is_active=NULL → Bulk UPDATE to true (background).`,
-                  'background:#0f766e;color:#ccfbf1;padding:2px 6px;border-radius:4px;font-weight:bold',
-                  nullIds.slice(0, 10).join(','),
-                  nullIds.length > 10 ? `(+${nullIds.length - 10} more)` : ''
-                );
-                (async () => {
-                  try {
-                    const CHUNK = 200;
-                    for (let c = 0; c < nullIds.length; c += CHUNK) {
-                      const chunk = nullIds.slice(c, c + CHUNK);
-                      const { error: updErr } = await supabase
-                        .from(DB_SCHEMA.PRODUCTS.table)
-                        .update({ is_active: true, updated_at: new Date().toISOString() })
-                        .in('id', chunk);
-                      if (updErr) {
-                        console.warn(`  ↳ chunk ${Math.floor(c/CHUNK)+1} failed:`, updErr.code, updErr.message, updErr.details || '');
-                      } else {
-                        console.log(`  ↳ chunk ${Math.floor(c/CHUNK)+1}: ${chunk.length} row(s) sanitized`);
-                      }
-                    }
-                  } catch (e) {
-                    console.warn('[dbSync.fetch/sanitize] silent fail:', e);
-                  }
-                })();
-              }
-            }
-        }
         if (error) {
           console.error('[dbSync.fetch Error]', effectiveSource, error.message);
           if (query.throwOnError) throw error;
@@ -858,7 +672,7 @@ export const dbSync = {
 
     try {
       validatePayload(tableName, payload);
-      const { tenantId, companyCode } = await resolveTenantContext();
+      const { tenantId, companyCode } = await resolveTenantContext(tableName);
       const schemaEntry = Object.values(DB_SCHEMA).find((s) => s.table === tableName);
 
       const records = Array.isArray(payload) ? payload : [payload];
@@ -917,12 +731,16 @@ export const dbSync = {
                 .from(tableName)
                 .select('id,barcode,tenant_id')
                 .eq('tenant_id', tenantId)
+                .eq('company_code', companyCode)
                 .in('barcode', barcodes);
               if (lookup.error) {
-                console.warn(`[dbSync.insert/products] barcode lookup failed (${lookup.error.code}):`, lookup.error.message, '— proceeding with naive insert');
+                throw lookup.error;
               } else if (lookup.data) {
                 for (const row of lookup.data) {
-                  if (row.barcode) existingByBarcode.set(String(row.barcode).trim(), row);
+                  if (!row.barcode) continue;
+                  const barcode = String(row.barcode).trim();
+                  if (existingByBarcode.has(barcode)) throw new Error('Multiple products match this barcode. Select a product ID.');
+                  existingByBarcode.set(barcode, row);
                 }
                 console.log(`[dbSync.insert/products] found ${existingByBarcode.size} existing product(s) via barcode match`);
               }
@@ -948,6 +766,8 @@ export const dbSync = {
                 .from(tableName)
                 .update({ ...u.patch, updated_at: u.patch.updated_at || new Date().toISOString() })
                 .eq('id', u.id)
+                .eq('tenant_id', tenantId)
+                .eq('company_code', companyCode)
                 .select(safeProjection(tableName));
               if (r.error) {
                 console.error(`[dbSync.insert/products] barcode-update id=${u.id} FAIL:`, r.error.code, r.error.message);
@@ -975,7 +795,8 @@ export const dbSync = {
           }
         }
 
-        if (results.length === 0 && firstError) {
+        if (firstError || results.length !== preparedRecords.length) {
+          firstError ??= new Error('Only '+results.length+' of '+preparedRecords.length+' product writes were confirmed. Reload before retrying.');
           const e = new Error(`DB insert failed for ${tableName}: ${firstError.message}${firstError.details ? ' | ' + firstError.details : ''}`);
           e.code = firstError.code; e.details = firstError.details; e.hint = firstError.hint;
           throw e;
@@ -987,26 +808,18 @@ export const dbSync = {
 
       // ============ DEFAULT (non-products) TABLES ============
       const conflictKey = CONFLICT_KEYS[tableName];
-      let { data, error } = conflictKey
-        ? await supabase.from(tableName).upsert(preparedRecords, { onConflict: conflictKey }).select(safeProjection(tableName))
-        : await supabase.from(tableName).upsert(preparedRecords).select(safeProjection(tableName));
+      const rows = preparedRecords.map(row => {
+        if (!String(row.id ?? '').startsWith('temp-')) return row;
+        const {id, ...rest} = row;
+        return rest;
+      });
+      const request = supabase.from(tableName);
+      const {data,error} = await (conflictKey
+        ? request.upsert(rows, { onConflict: conflictKey })
+        : request.upsert(rows)).select(safeProjection(tableName));
+      if (error) throw error;
 
-      if (error) {
-        console.warn(`[dbSync.insert] upsert failed (${error.code}), trying plain insert`);
-        const insertedStripped = preparedRecords.map(r => {
-          const { id, ...rest } = r || {};
-          return id && String(id).startsWith?.('temp-') ? rest : r;
-        });
-        const r2 = await supabase.from(tableName).insert(insertedStripped).select(safeProjection(tableName));
-        if (r2.error) {
-          const e = new Error(`${tableName} insert failed: ${r2.error.message}${r2.error.details ? ' | ' + r2.error.details : ''}`);
-          e.code = r2.error.code; e.details = r2.error.details; e.hint = r2.error.hint;
-          throw e;
-        }
-        data = r2.data;
-      }
-
-      if ([DB_SCHEMA.CATEGORIES.table, DB_SCHEMA.SUBCATEGORIES.table].includes(tableName) && (!Array.isArray(data) || data.length !== preparedRecords.length)) {
+      if (schemaEntry?.tenantColumn && (!Array.isArray(data) || data.length !== preparedRecords.length)) {
         throw new Error(`${tableName} insert returned ${data?.length || 0} of ${preparedRecords.length} saved row(s)`);
       }
 
@@ -1028,7 +841,7 @@ export const dbSync = {
     try {
       validatePayload(tableName, payload);
       const pkColumn = dbSync.getPkColumn(tableName);
-      const { tenantId, companyCode } = await resolveTenantContext();
+      const { tenantId, companyCode } = await resolveTenantContext(tableName);
       const schemaEntry = Object.values(DB_SCHEMA).find((s) => s.table === tableName);
 
       const now = new Date().toISOString();
@@ -1036,7 +849,7 @@ export const dbSync = {
       if (tableName === DB_SCHEMA.ORDERS?.table && updatePayload.order_status) {
         updatePayload.status = updatePayload.order_status;
       }
-      const finalPayload = injectTenantIntoRecord(updatePayload, schemaEntry, tenantId, companyCode);
+      const finalPayload = injectTenantIntoRecord(updatePayload, schemaEntry, tenantId, companyCode, true);
 
       if (import.meta.env.DEV) {
         console.log('[BULK SAVE] SUPABASE UPDATE START', {
@@ -1067,25 +880,6 @@ export const dbSync = {
         throw new Error(`${tableName} update(id=${id}) failed: ${fetchException?.message || String(fetchException)}`);
       }
 
-      if (![DB_SCHEMA.CATEGORIES.table, DB_SCHEMA.SUBCATEGORIES.table].includes(tableName) && ((!error && (!data || data.length === 0)) || (error && ['42501', 'PGRST301', '401', '403'].includes(String(error.code || ''))))) {
-        console.warn(
-          `%c[dbSync.update] ⚠ Tenant-scoped update returned zero rows. Retrying direct row update by id to preserve legacy product records.`,
-          'background:#fef3c7;color:#92400e;padding:2px 6px;border-radius:4px;font-weight:bold',
-          { tableName, id, tenantId, companyCode, error: error?.message || null }
-        );
-        const fallbackRes = await supabase
-          .from(tableName)
-          .update(finalPayload)
-          .eq(pkColumn, id)
-          .select(safeProjection(tableName));
-
-        if (!fallbackRes.error && fallbackRes.data && fallbackRes.data.length > 0) {
-          data = fallbackRes.data;
-          error = null;
-        } else if (fallbackRes.error) {
-          error = fallbackRes.error;
-        }
-      }
 
       if (error) {
         const e = new Error(`${tableName} update(id=${id}) failed: ${error.message}${error.details ? ' | ' + error.details : ''}`);
@@ -1095,7 +889,7 @@ export const dbSync = {
       if (tableName === DB_SCHEMA.ORDERS?.table && (!Array.isArray(data) || data.length === 0)) {
         throw new Error(`${tableName} update(id=${id}) did not update a row. Check the order ID, tenant access, and Supabase RLS policies.`);
       }
-      if ([DB_SCHEMA.CATEGORIES.table, DB_SCHEMA.SUBCATEGORIES.table].includes(tableName) && (!Array.isArray(data) || data.length !== 1)) {
+      if (schemaEntry?.tenantColumn && (!Array.isArray(data) || data.length !== 1)) {
         throw new Error(`${tableName} update(id=${id}) matched no row in the current tenant or was not permitted by RLS`);
       }
       console.log(`%c[dbSync.update] ${tableName} id=${id} OK, returned ${data?.length || 0} row(s)`, 'color:#3b82f6');
@@ -1150,7 +944,7 @@ export const dbSync = {
   delete: async (tableName, id, isHard = false) => {
     try {
       const pkColumn = dbSync.getPkColumn(tableName);
-      const { tenantId, companyCode } = await resolveTenantContext();
+      const { tenantId, companyCode } = await resolveTenantContext(tableName);
       const schemaEntry = Object.values(DB_SCHEMA).find((s) => s.table === tableName);
 
       let req = supabase.from(tableName).delete().eq(pkColumn, id);
@@ -1175,7 +969,7 @@ export const dbSync = {
 
   deleteAll: async (tableName) => {
     try {
-      const { tenantId, companyCode } = await resolveTenantContext();
+      const { tenantId, companyCode } = await resolveTenantContext(tableName);
       const schemaEntry = Object.values(DB_SCHEMA).find((s) => s.table === tableName);
       let delReq = supabase.from(tableName).delete();
       delReq = applyTenantFilter(delReq, tableName, schemaEntry, tenantId, companyCode);

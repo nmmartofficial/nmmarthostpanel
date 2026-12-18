@@ -7,8 +7,8 @@ import {
   logSecurityEvent,
   detectSuspiciousActivity
 } from '../utils/securityHelper';
-import { normalizeAdminUserProfile, buildFallbackAdminProfile, getAdminUserLookupValue } from '../utils/adminUser';
-import { hasValidStoredAuthState, isSessionExpired } from '../utils/authState';
+import { verifiedAdmin, matchesAdminStore } from '../utils/adminUser';
+import { isSessionExpired } from '../utils/authState';
 import {
   isLocalPosTestMode,
   LOCAL_POS_TEST_COMPANY,
@@ -33,28 +33,16 @@ const withTimeout = async (promise, timeoutMs = SUPABASE_NETWORK_TIMEOUT_MS, fal
   return Promise.race([promise, timeoutPromise]);
 };
 
-const loadAdminProfile = async (sessionUser, email) => {
-  const queryProfile = (column, value, useMaybeSingle) => withRetry(
-    () => withTimeout(
-      (() => {
-        const query = supabase
-          .from(DB_SCHEMA.ADMIN_USERS.table)
-          .select('*')
-          .eq(column, value);
-        return useMaybeSingle ? query.maybeSingle() : query.single();
-      })(),
-      SUPABASE_NETWORK_TIMEOUT_MS,
-      { data: null, error: { message: 'Unable to load your account profile. Please try again.' } }
-    ),
-    { retries: 1, delayMs: 300, shouldRetry: () => true }
-  );
-
-  if (sessionUser?.id) {
-    const authenticatedProfile = await queryProfile('auth_user_id', sessionUser.id, true);
-    if (authenticatedProfile?.data || authenticatedProfile?.error) return authenticatedProfile;
-  }
-
-  return queryProfile('username', getAdminUserLookupValue(email), false);
+const loadAdminProfile = async (user) => {
+  if (!user?.id) return null;
+  const {data,error}=await withRetry(() => withTimeout(
+    supabase.from(DB_SCHEMA.ADMIN_USERS.table)
+      .select('id,tenant_id,company_code,auth_user_id,username,name,full_name,email,role,status,is_active')
+      .eq('auth_user_id',user.id).maybeSingle(),SUPABASE_NETWORK_TIMEOUT_MS,
+      {data:null,error:new Error('Profile lookup timed out')}
+  ),{retries:1,delayMs:300,shouldRetry:()=>true});
+  if (error) throw new Error('Could not verify admin access. Please retry.');
+  return verifiedAdmin(data,user);
 };
 
 export const useAuthContext = () => {
@@ -97,7 +85,10 @@ export const AuthProvider = ({ children }) => {
     isAuthenticatedRef.current = isAuthenticated;
   }, [isAuthenticated]);
 
+  const loggingIn = useRef(false);
+  const authVersion = useRef(0);
   const clearAuthState = useCallback(() => {
+    authVersion.current++;
     setCurrentUser(null);
     setCurrentCompany(null);
     setSession(null);
@@ -115,34 +106,8 @@ export const AuthProvider = ({ children }) => {
     } catch {}
   }, []);
 
-  const restoreStoredAuthState = useCallback(() => {
-    try {
-      const storedSession = secureStorage.getItem('nm_auth_session');
-      const storedUser = secureStorage.getItem('nm_user_data');
-      const storedCompany = secureStorage.getItem('nm_current_company');
-
-      if (!hasValidStoredAuthState(storedSession, storedUser)) {
-        return false;
-      }
-
-      setSession(storedSession);
-      setCurrentUser(storedUser);
-      setCurrentCompany(storedCompany || null);
-      setTenant(storedCompany || null);
-      setIsAuthenticated(true);
-      setSessionExpired(false);
-      setSessionExpiryWarning(false);
-      sessionRef.current = storedSession;
-      currentUserRef.current = storedUser;
-      currentCompanyRef.current = storedCompany || null;
-      isAuthenticatedRef.current = true;
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
-
   const hydrateAuthState = useCallback(async (supabaseSession) => {
+    const version = ++authVersion.current;
     if (!supabaseSession?.user) {
       clearAuthState();
       return null;
@@ -161,36 +126,13 @@ export const AuthProvider = ({ children }) => {
       return null;
     }
 
-    setSession(supabaseSession);
-    setIsAuthenticated(true);
-    setSessionExpired(false);
-    setSessionExpiryWarning(false);
-
     try {
-      const userResult = await loadAdminProfile(supabaseSession.user, email);
-
-      const fetchedUserData = userResult?.data || null;
-      const userError = userResult?.error || null;
-
-      let normalizedUser = null;
-      if (fetchedUserData && !userError) {
-        normalizedUser = normalizeAdminUserProfile(fetchedUserData, email);
-      } else {
-        normalizedUser = buildFallbackAdminProfile(supabaseSession.user, email);
-      }
-
+      const normalizedUser = await loadAdminProfile(supabaseSession.user);
+      if (version !== authVersion.current) return null;
       if (!normalizedUser) {
         clearAuthState();
         return null;
       }
-
-      if (normalizedUser.status === 'disabled') {
-        await supabase.auth.signOut().catch(() => {});
-        clearAuthState();
-        setSessionExpired(true);
-        return null;
-      }
-
       let companyData = null;
       if (normalizedUser.company_code) {
         const companyResult = await withRetry(
@@ -206,6 +148,7 @@ export const AuthProvider = ({ children }) => {
           { retries: 1, delayMs: 300, shouldRetry: () => true }
         );
 
+        if (version !== authVersion.current) return null;
         const maybeCompany = companyResult?.data || null;
         const companyError = companyResult?.error || null;
 
@@ -220,6 +163,14 @@ export const AuthProvider = ({ children }) => {
         }
       }
 
+      if (!matchesAdminStore(normalizedUser, companyData)) {
+        clearAuthState();
+        return null;
+      }
+      setSession(supabaseSession);
+      setIsAuthenticated(true);
+      setSessionExpired(false);
+      setSessionExpiryWarning(false);
       setCurrentUser(normalizedUser);
       setCurrentCompany(companyData || null);
       setTenant(companyData || null);
@@ -252,6 +203,7 @@ export const AuthProvider = ({ children }) => {
 
       return { userData: normalizedUser, companyData };
     } catch (error) {
+      if (version !== authVersion.current) return null;
       if (import.meta.env.DEV) console.error('hydrateAuthState error:', error);
       clearAuthState();
       return null;
@@ -279,33 +231,9 @@ export const AuthProvider = ({ children }) => {
           return;
         }
 
-        const restoredFromStorage = restoreStoredAuthState();
-        if (restoredFromStorage) {
-          const storedUser = secureStorage.getItem('nm_user_data');
-          const storedCompany = secureStorage.getItem('nm_current_company');
-          const hasTenantScope = Boolean(
-            (storedCompany?.id && storedCompany?.company_code)
-            || (storedUser?.tenant_id && storedUser?.company_code)
-          );
-          if (hasTenantScope) {
-            setAuthLoading(false);
-            return;
-          }
-
-          const { data: { session: restoredSession } } = await withTimeout(
-            supabase.auth.getSession(),
-            2500,
-            { data: { session: null }, error: null }
-          );
-          if (!isMounted) return;
-          if (restoredSession) await hydrateAuthState(restoredSession);
-          setAuthLoading(false);
-          return;
-        }
-
         const { data: { session: restoredSession }, error } = await withTimeout(
           supabase.auth.getSession(),
-          2500,
+          SUPABASE_NETWORK_TIMEOUT_MS,
           { data: { session: null }, error: null }
         );
 
@@ -333,11 +261,15 @@ export const AuthProvider = ({ children }) => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, authSession) => {
       if (!isMounted) return;
 
-      if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'USER_UPDATED') {
-        if (authSession) {
-          await hydrateAuthState(authSession);
+      if (event === 'INITIAL_SESSION' || isLocalPosTestMode) return;
+      if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+        if (authSession && !loggingIn.current) {
+          // Let the auth callback release its lock before making database requests.
+          const version = authVersion.current;
+          setTimeout(() => {
+            if (isMounted && !loggingIn.current && version === authVersion.current) void hydrateAuthState(authSession);
+          },0);
         }
-        setAuthLoading(false);
         return;
       }
 
@@ -356,12 +288,13 @@ export const AuthProvider = ({ children }) => {
 
     return () => {
       isMounted = false;
+      authVersion.current++;
       subscription.unsubscribe();
     };
-  }, [clearAuthState, hydrateAuthState, restoreStoredAuthState]);
+  }, [clearAuthState, hydrateAuthState]);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || isLocalPosTestMode) return;
 
     const checkSessionExpiry = async () => {
       const { data: { session: activeSession } } = await supabase.auth.getSession();
@@ -405,6 +338,8 @@ export const AuthProvider = ({ children }) => {
   const login = useCallback(async (email, password, rememberMe = false, options = {}) => {
     setAuthLoading(true);
     setSessionExpired(false);
+    authVersion.current++;
+    loggingIn.current = true;
     const loginStartedAt = performance.now();
     authLoginDebug('started', loginStartedAt);
 
@@ -434,19 +369,11 @@ export const AuthProvider = ({ children }) => {
       }
 
       const sessionData = authData.session;
-      const userResult = await loadAdminProfile(authData.user, email);
-
-      const fetchedUserData = userResult?.data || null;
-      const userError = userResult?.error || null;
-      const userData = fetchedUserData && !userError
-        ? normalizeAdminUserProfile(fetchedUserData, email)
-        : buildFallbackAdminProfile(sessionData.user, email);
-
-      if (userData.status === 'disabled') {
-        await supabase.auth.signOut().catch(() => {});
-        throw new Error('Your account has been disabled. Please contact administrator.');
+      const userData = await loadAdminProfile(authData.user);
+      if (!userData) {
+        await supabase.auth.signOut({scope:'local'}).catch(()=>{});
+        throw new Error('An active linked admin account is required.');
       }
-
       let company = null;
       if (userData.company_code) {
         const companyResult = await withRetry(
@@ -472,6 +399,7 @@ export const AuthProvider = ({ children }) => {
         }
       }
 
+      if (!matchesAdminStore(userData,company)) throw new Error('Could not verify this store.');
       if (options.expectedCompanySlug) {
         if (!company) {
           throw new Error('Account not linked to any company');
@@ -531,12 +459,14 @@ export const AuthProvider = ({ children }) => {
 
       return { success: true, company };
     } catch (err) {
+      clearAuthState();
       if (import.meta.env.DEV) console.error('Login error:', err);
       throw err;
     } finally {
+      loggingIn.current = false;
       setAuthLoading(false);
     }
-  }, []);
+  }, [clearAuthState]);
 
   const performLogout = useCallback(async () => {
     if (isLocalPosTestMode) {

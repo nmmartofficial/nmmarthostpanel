@@ -53,7 +53,7 @@ export const DB_SCHEMA = {
   CART: { table: 'cart', pk: 'id', label: 'Shopping Cart', tenantColumn: 'tenant_id' },
   WISHLIST: { table: 'wishlist', pk: 'id', label: 'User Wishlist', tenantColumn: 'tenant_id' },
 
-  SYSTEM_LOGS: { table: 'system_logs', pk: 'id', label: 'Audit Trail', tenantColumn: 'tenant_id' },
+  SYSTEM_LOGS: { table: 'system_logs', pk: 'id', label: 'Audit Trail', tenantColumn: 'company_code' },
   INVENTORY_LOGS: { table: 'inventory_logs', pk: 'id', label: 'Stock Movement Logs', tenantColumn: 'tenant_id' },
   NOTIFICATIONS: { table: 'notifications', pk: 'id', label: 'Push Notifications', tenantColumn: 'tenant_id' },
   SUPPORT_TICKETS: { table: 'support_tickets', pk: 'id', label: 'User Feedback', tenantColumn: 'tenant_id' },
@@ -427,6 +427,13 @@ export const TABLE_CONSTRAINTS = {
 };
 
 export const USER_ROLES = {
+  ADMIN: {
+    id:'admin', label:'Store Admin',
+    allowedTabs:['Dashboard','Products','Units','Categories','Subcategories','Brands','HSNMaster','MRPStripPrinter','GSTCalculator','DigitalBills','Departments','Accounts','Banners','Credits','DeliveryBoys','DeliveryCustomers','Coupons','Offers','Pincodes','Addresses','WalletMaster','Suppliers','StockAlerts','StockReduction','PurchaseEntry','StockLogs','InventoryReconciliation','CustomerAnalytics','LoyaltyManagement','ProfitLoss','Expenses','Orders','POS','SelfCheckout','AppConfig','StoreItemDisplay','StoreSubCatDisplay','StoreMainCatDisplay','TestBluetooth','Purchase','Transaction','Notifications','SupportTickets','Analytics','Users']
+  },
+  MANAGER: { id:'manager', label:'Manager', allowedTabs:['Dashboard','Products','Categories','Brands','Subcategories','Purchase','PurchaseEntry','POS','Users','DeliveryCustomers','Orders','Suppliers','StockLogs','StockAlerts'] },
+  CASHIER: { id:'cashier', label:'Cashier', allowedTabs:['POS'] },
+  VIEWER: { id:'viewer', label:'Viewer', allowedTabs:['Dashboard','Analytics'] },
   SUPER_ADMIN: {
     id: 'super_admin',
     label: 'Super Admin',
@@ -452,3 +459,8 @@ export const USER_ROLES = {
     allowedTabs: ['Dashboard', 'GSTCalculator', 'Expenses', 'ProfitLoss', 'LedgerView', 'Logbook', 'CreditReport', 'PaymentReportDB']
   }
 };
+
+export function roleForAdmin(role) {
+  return Object.values(USER_ROLES).find(entry=>entry.id===role)
+    ?? {id:'unassigned',label:'No assigned role',allowedTabs:[]};
+}
