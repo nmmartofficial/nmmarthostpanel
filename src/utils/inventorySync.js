@@ -146,7 +146,12 @@ export function reconcileInventoryRows(previousRows, fetchedRows) {
     .map((row) => [getInventoryId(row), row]));
   const nextRows = [...fetchedById].map(([id, row]) => {
     const previous = previousById.get(id);
-    return previous && areInventoryRecordsEqual(previous, row) ? previous : row;
+    if (!previous) return row;
+    const previousUpdatedAt = Date.parse(previous.updated_at);
+    const fetchedUpdatedAt = Date.parse(row.updated_at);
+    if (Number.isFinite(previousUpdatedAt) && Number.isFinite(fetchedUpdatedAt)
+      && fetchedUpdatedAt < previousUpdatedAt) return previous;
+    return areInventoryRecordsEqual(previous, row) ? previous : row;
   });
 
   if (nextRows.length === previousRows.length
