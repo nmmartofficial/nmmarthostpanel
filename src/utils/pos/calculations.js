@@ -1,3 +1,11 @@
+import Decimal from 'decimal.js-light';
+
+const money = value => new Decimal(value).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber();
+const decimalValue = value => ['number', 'string'].includes(typeof value)
+  && /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(String(value).trim()) && Number.isFinite(Number(value));
+export const validTender = value => decimalValue(value) && Number(value) <= Number.MAX_SAFE_INTEGER / 100
+  && new Decimal(Number(value)).decimalPlaces() <= 2;
+
 /**
  * POS & Commerce Calculation Utilities (Pure Functions)
  *
@@ -14,9 +22,24 @@ export const toFloat = (val) => {
   return isNaN(parsed) ? 0 : parsed;
 };
 
+export function billingMessage(billingError, taxError) {
+  const code = billingError || taxError;
+  if (!code) return '';
+  const messages = {
+    POS_DISCOUNT_EXCEEDS_SUBTOTAL: 'Discounts cannot exceed the cart subtotal.',
+    INVALID_POS_ADJUSTMENT: 'Check the discount, points and delivery charge. Use either a flat or percentage discount.',
+    INVALID_POS_PROMOTION_DISCOUNT: 'The offer no longer matches this cart. Reapply it before payment.',
+    POS_DISCOUNT_ALLOCATION_INVALID: 'The discount could not be split across these items. Adjust the discount.',
+    INVALID_POS_CART_LINE: 'Check for duplicate or missing products before payment.',
+    POS_GST_CONFIGURATION_REQUIRED: 'Store GST-inclusive configuration is unavailable.',
+    POS_GST_RATE_REQUIRED: 'Check the price, quantity and GST rate of each item.'
+  };
+  return messages[code] || 'Check bill details before payment.';
+}
+
 export const summarizePOSPaymentAmounts = (paymentAmounts = {}, payableAmount) => {
   const payable = Number(payableAmount);
-  if (!Number.isFinite(payable) || payable < 0) {
+  if (!validTender(payableAmount)) {
     return {
       isValid: false,
       error: 'INVALID_PAYMENT_TOTAL',
@@ -29,10 +52,9 @@ export const summarizePOSPaymentAmounts = (paymentAmounts = {}, payableAmount) =
   const amounts = {};
   for (const method of ['Cash', 'UPI', 'Card']) {
     const rawAmount = paymentAmounts?.[method];
-    const amount = rawAmount == null || String(rawAmount).trim() === ''
-      ? 0
-      : Number(rawAmount);
-    if (!Number.isFinite(amount) || amount < 0) {
+    const empty = rawAmount == null || (typeof rawAmount === 'string' && !rawAmount.trim());
+    const amount = empty ? 0 : Number(rawAmount);
+    if (!empty && !validTender(rawAmount)) {
       return {
         isValid: false,
         error: 'INVALID_PAYMENT_AMOUNT',
@@ -60,7 +82,10 @@ export const summarizePOSPaymentAmounts = (paymentAmounts = {}, payableAmount) =
     };
   }
 
-  const paidTotal = roundTo(amounts.Cash + amounts.UPI + amounts.Card, 2);
+  const paidTotal = money(new Decimal(amounts.Cash).plus(amounts.UPI).plus(amounts.Card));
+  if (!validTender(paidTotal)) {
+    return { isValid: false, error: 'INVALID_PAYMENT_AMOUNT', paidTotal: 0, changeReturn: 0, remainingToPay: payable };
+  }
   const digitalTender = roundTo(amounts.UPI + amounts.Card, 2);
   const paymentMethod = getPaymentMethod(amounts);
   const remainingToPay = roundTo(Math.max(0, payable - paidTotal), 2);
@@ -139,19 +164,20 @@ export const calcReverseGST = (inclusiveTotal, gstPercent) => {
     throw new Error('INVALID_GST_INPUT');
   }
 
-  const taxableAmount = total / (1 + rate / 100);
-  const gstAmount = total - taxableAmount;
-  return { taxableAmount: roundTo(taxableAmount, 2), gstAmount: roundTo(gstAmount, 2) };
+  const gross = new Decimal(money(total));
+  const gstAmount = money(gross.times(rate).div(new Decimal(rate).plus(100)));
+  return { taxableAmount: money(gross.minus(gstAmount)), gstAmount };
 };
 
 export const getCartUnitPrice = (item = {}) => {
   const onlineRate = item.onlinerate;
-  const value = onlineRate || item.sale_rate;
+  const useSaleRate = onlineRate == null || String(onlineRate).trim() === '' || Number(onlineRate) === 0;
+  const value = useSaleRate ? item.sale_rate : onlineRate;
   if (value === null || value === undefined || value === '') {
-    return onlineRate === 0 || onlineRate === '0' ? 0 : null;
+    return decimalValue(onlineRate) && Number(onlineRate) === 0 ? 0 : null;
   }
   const amount = Number(value);
-  return Number.isFinite(amount) ? amount : null;
+  return decimalValue(value) ? amount : null;
 };
 
 export const validatePOSDiscountInput = (type, value, subtotal) => {
@@ -163,7 +189,7 @@ export const validatePOSDiscountInput = (type, value, subtotal) => {
   }
 
   const amount = Number(value);
-  if (!Number.isFinite(amount) || amount < 0) {
+  if (!decimalValue(value) || (type === 'flat' && !validTender(value))) {
     return { valid: false, error: 'Invalid Discount Value' };
   }
   if (type === 'percent' && amount > 100) {
@@ -207,7 +233,11 @@ export const calcCartTaxBreakdown = (
     throw new Error('POS_GST_CONFIGURATION_REQUIRED');
   }
 
+  const ids = new Set();
   const lines = (cart || []).map((item) => {
+    const key = String(item?.id);
+    if (item?.id == null || ids.has(key)) throw new Error('INVALID_POS_CART_LINE');
+    ids.add(key);
     const rate = getCartUnitPrice(item);
     const quantity = Number(item?.quantity);
     const gstValue = item?.gst_percent ?? item?.gst;
@@ -218,7 +248,7 @@ export const calcCartTaxBreakdown = (
       rate === null
       || rate < 0
       || !Number.isFinite(quantity)
-      || quantity < 0
+      || quantity <= 0
       || !Number.isFinite(gstPercent)
       || gstPercent < 0
     ) {
@@ -226,44 +256,51 @@ export const calcCartTaxBreakdown = (
     }
     return {
       item,
-      grossAmount: rate * quantity,
+      grossAmount: new Decimal(rate).times(quantity),
       gstPercent,
-      itemDiscount: Number(itemDiscounts[String(item.id)] || 0)
+      itemDiscount: Number(itemDiscounts[key] ?? 0)
     };
   });
 
-  const totalGross = lines.reduce((sum, line) => sum + line.grossAmount, 0);
-  const promoDiscount = lines.reduce((sum, line) => sum + line.itemDiscount, 0);
-  if (lines.some((line) => line.itemDiscount < 0 || line.itemDiscount > line.grossAmount)) {
-    throw new Error('INVALID_POS_PROMOTION_DISCOUNT');
+  // The checkout RPC rounds each share and assigns the remainder to
+  // the final eligible line, skipping items fully covered by promotions.
+  let remainingGross = new Decimal(0);
+  let lastEligible = -1;
+  lines.forEach((line, index) => {
+    if (!validTender(line.itemDiscount) || line.grossAmount.lt(line.itemDiscount)) {
+      throw new Error('INVALID_POS_PROMOTION_DISCOUNT');
+    }
+    line.net = line.grossAmount.minus(line.itemDiscount);
+    remainingGross = remainingGross.plus(line.net);
+    if (line.net.gt(0)) lastEligible = index;
+  });
+  if (!decimalValue(billDiscount) || remainingGross.lt(Number(billDiscount))) {
+    throw new Error('POS_DISCOUNT_EXCEEDS_SUBTOTAL');
   }
-  const remainingGlobalDiscount = Math.max(
-    0,
-    Math.min(totalGross - promoDiscount, Number(billDiscount) || 0)
-  );
-  const remainingGross = totalGross - promoDiscount;
-  let totalGst = 0;
+  const discount = new Decimal(Number(billDiscount));
+  let unallocated = discount;
+  let totalGst = new Decimal(0);
   const items = {};
-  lines.forEach((line) => {
-    const afterPromotion = line.grossAmount - line.itemDiscount;
-    const allocatedBillDiscount = remainingGross > 0
-      ? remainingGlobalDiscount * (afterPromotion / remainingGross)
-      : 0;
-    const netAmount = Math.max(0, afterPromotion - allocatedBillDiscount);
-    const tax = calcReverseGST(netAmount, line.gstPercent);
-    totalGst += tax.gstAmount;
+  lines.forEach((line, index) => {
+    let share = new Decimal(0);
+    if (line.net.gt(0) && unallocated.gt(0)) {
+      const remainder = money(unallocated);
+      const target = index === lastEligible ? remainder
+        : Math.min(remainder, money(discount.times(line.net).div(remainingGross)));
+      share = line.net.lt(target) ? line.net : new Decimal(target);
+      unallocated = unallocated.minus(share);
+    }
+    const total = money(line.net.minus(share));
+    const tax = calcReverseGST(total, line.gstPercent);
+    totalGst = totalGst.plus(tax.gstAmount);
     items[String(line.item.id)] = {
-      discountAmount: roundTo(line.itemDiscount + allocatedBillDiscount, 2),
-      taxableAmount: tax.taxableAmount,
-      gstAmount: tax.gstAmount,
-      total: roundTo(netAmount, 2)
+      discountAmount: money(share.plus(line.itemDiscount)),
+      ...tax,
+      total
     };
   });
-
-  return {
-    totalGst: roundTo(totalGst, 2),
-    items
-  };
+  if (money(unallocated) !== 0) throw new Error('POS_DISCOUNT_ALLOCATION_INVALID');
+  return { totalGst: money(totalGst), items };
 };
 
 export const calcCartTotalGst = (cart, options) => {
@@ -413,27 +450,50 @@ export const calcBillTotals = ({
   redeemPoints = 0, rupeePerPoint = 1, discountInput = null,
   promotion = null, gstPricingMode = null
 } = {}) => {
-  const subTotal = calcCartSubtotal(cart);
-  const discountAmount = fromPercent(billDiscount, subTotal);
-  const flatDiscountVal = toFloat(flatDiscount);
-  const pointsDiscountVal = toFloat(redeemPoints) * toFloat(rupeePerPoint);
-  const promotionDiscount = Math.max(0, Number(promotion?.discountAmount) || 0);
-  const totalDiscount = discountAmount + flatDiscountVal + pointsDiscountVal + promotionDiscount;
-  const billingError = totalDiscount > subTotal + 0.01
-    ? 'POS_DISCOUNT_EXCEEDS_SUBTOTAL'
-    : '';
-  const manualDiscount = discountAmount + flatDiscountVal;
-  const deliveryChargeAmount = fromPercent(deliveryChargePercent, subTotal);
-  const rawTotal = subTotal - discountAmount + deliveryChargeAmount - flatDiscountVal - pointsDiscountVal - promotionDiscount;
-  const finalTotal = Math.round(rawTotal);
-  const roundOff = roundTo(finalTotal - rawTotal, 2);
+  const gross = (cart || []).reduce((sum, item) => {
+    const quantity = Number(item?.quantity);
+    return Number.isFinite(quantity) ? sum.plus(new Decimal(getCartUnitPrice(item) ?? 0).times(quantity)) : sum;
+  }, new Decimal(0));
+  const subTotal = gross.toNumber();
+  const amount = value => decimalValue(value) ? Number(value) : 0;
+  const percentage = value => gross.times(amount(value)).div(100);
+  const discountAmount = percentage(billDiscount).toNumber();
+  const flatDiscountVal = amount(flatDiscount);
+  const pointsDiscountVal = new Decimal(amount(redeemPoints)).times(amount(rupeePerPoint)).toNumber();
+  const promotionDiscount = amount(promotion?.discountAmount ?? 0);
+  const manual = percentage(billDiscount).plus(flatDiscountVal);
+  const manualDiscount = manual.toNumber();
+  const globalDiscount = manual.plus(pointsDiscountVal);
+  const discounts = globalDiscount.plus(promotionDiscount);
+  const totalDiscount = discounts.toNumber();
+  const delivery = percentage(deliveryChargePercent);
+  const deliveryChargeAmount = delivery.toNumber();
+  const raw = gross.minus(discounts).plus(delivery);
+  const rawTotal = raw.toNumber();
+  const finalTotal = raw.toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
+  const roundOff = money(new Decimal(finalTotal).minus(raw));
+  const itemDiscounts = Object.entries(promotion?.itemDiscounts ?? {});
+  const productIds = new Set((cart || []).map(item => String(item?.id)));
+  const allocated = itemDiscounts.reduce((sum, [, value]) => sum.plus(amount(value)), new Decimal(0));
+  const adjustments = [billDiscount, flatDiscount, redeemPoints, rupeePerPoint,
+    deliveryChargePercent, promotion?.discountAmount ?? 0];
+  let billingError = '';
+  if (!adjustments.every(decimalValue) || Number(billDiscount) > 100 ||
+      (Number(billDiscount) > 0 && flatDiscountVal > 0)) {
+    billingError = 'INVALID_POS_ADJUSTMENT';
+  } else if (itemDiscounts.some(([id, value]) => !productIds.has(id) || !validTender(value))
+      || !allocated.eq(promotionDiscount)) {
+    billingError = 'INVALID_POS_PROMOTION_DISCOUNT';
+  } else if (discounts.gt(gross)) {
+    billingError = 'POS_DISCOUNT_EXCEEDS_SUBTOTAL';
+  }
   let taxBreakdown = null;
   let taxError = '';
   try {
     taxBreakdown = calcCartTaxBreakdown(cart, {
       gstPricingMode,
       itemDiscounts: promotion?.itemDiscounts,
-      billDiscount: discountAmount + flatDiscountVal + pointsDiscountVal
+      billDiscount: globalDiscount.toNumber()
     });
   } catch (error) {
     taxError = error.message;
@@ -442,22 +502,25 @@ export const calcBillTotals = ({
   const savingAmount = discountInput
     ? (discountInput.type === 'percent' ? fromPercent(discountInput.value, subTotal) : toFloat(discountInput.value))
     : 0;
-  const newNetTotal = Math.round(subTotal - savingAmount - promotionDiscount + deliveryChargeAmount - pointsDiscountVal);
+  const newNetTotal = discountInput && Number.isFinite(savingAmount)
+    ? gross.minus(savingAmount).minus(promotionDiscount).plus(delivery).minus(pointsDiscountVal)
+      .toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber()
+    : finalTotal;
 
   return {
-    subTotal: roundTo(subTotal, 2),
+    subTotal: money(subTotal),
     totalGst: taxBreakdown?.totalGst ?? null,
     taxBreakdown,
     taxError,
     billingError,
-    discountAmount: roundTo(discountAmount, 2),
-    flatDiscountVal: roundTo(flatDiscountVal, 2),
-    pointsDiscountVal: roundTo(pointsDiscountVal, 2),
-    totalDiscount: roundTo(totalDiscount, 2),
-    manualDiscount: roundTo(manualDiscount, 2),
-    promotionDiscount: roundTo(promotionDiscount, 2),
-    deliveryChargeAmount: roundTo(deliveryChargeAmount, 2),
-    rawTotal: roundTo(rawTotal, 2),
+    discountAmount: money(discountAmount),
+    flatDiscountVal: money(flatDiscountVal),
+    pointsDiscountVal: money(pointsDiscountVal),
+    totalDiscount: money(totalDiscount),
+    manualDiscount: money(manualDiscount),
+    promotionDiscount: money(promotionDiscount),
+    deliveryChargeAmount: money(deliveryChargeAmount),
+    rawTotal: money(rawTotal),
     finalTotal,
     roundOff,
     savingAmount: roundTo(savingAmount, 2),

@@ -1,4 +1,4 @@
-import { getCartUnitPrice, roundTo, summarizePOSPaymentAmounts } from './calculations.js';
+import { getCartUnitPrice, validTender, summarizePOSPaymentAmounts } from './calculations.js';
 
 const PAYMENT_METHODS = new Set(['cash', 'upi', 'card', 'wallet', 'credit', 'mixed']);
 
@@ -23,11 +23,11 @@ export const validateAtomicCheckoutInput = ({
     throw new Error('INVALID_PAYMENT_METHOD');
   }
 
-  if (!Number.isFinite(Number(totalAmount)) || Number(totalAmount) < 0) {
+  if (!validTender(totalAmount)) {
     throw new Error('INVALID_PAYMENT');
   }
 
-  if (!Number.isFinite(Number(paidAmount)) || Number(paidAmount) < Number(totalAmount)) {
+  if (!validTender(paidAmount) || Number(paidAmount) < Number(totalAmount)) {
     throw new Error('INSUFFICIENT_PAYMENT');
   }
   if (paymentAmounts !== undefined) {
@@ -36,13 +36,16 @@ export const validateAtomicCheckoutInput = ({
     if (paymentSummary.paymentMethod !== normalizedPaymentMethod) {
       throw new Error('PAYMENT_METHOD_MISMATCH');
     }
-    if (paymentSummary.paidTotal !== roundTo(Number(paidAmount), 2)) {
+    if (paymentSummary.paidTotal !== Number(paidAmount)) {
       throw new Error('PAYMENT_AMOUNT_MISMATCH');
     }
   }
 
+  const seen = new Set();
   cart.forEach((item) => {
-    if (item?.id == null) throw new Error('INVALID_PRODUCT');
+    if (item?.id == null || !String(item.id).trim()) throw new Error('INVALID_PRODUCT');
+    if (seen.has(String(item.id))) throw new Error('DUPLICATE_PRODUCT');
+    seen.add(String(item.id));
     if (!Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0) {
       throw new Error('INVALID_QUANTITY');
     }
@@ -54,14 +57,24 @@ export const validateAtomicCheckoutInput = ({
   return normalizedPaymentMethod;
 };
 
+const newCheckoutKey = () => 'tx_' + (globalThis.crypto?.randomUUID?.()
+  ?? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join(''));
+
+// Keep a stable key across retries, including before the next React render.
+export const getCheckoutKey = ref => {
+  if (!ref.current) ref.current = newCheckoutKey();
+  return ref.current;
+};
+
 export const runPOSCheckoutOnce = async (inFlightRef, submit) => {
   if (inFlightRef.current) return false;
   inFlightRef.current = true;
+  let confirmed = false;
   try {
-    await submit();
+    await submit(() => { confirmed = true; });
     return true;
   } catch (error) {
-    inFlightRef.current = false;
+    if (!confirmed) inFlightRef.current = false;
     throw error;
   }
 };
@@ -103,7 +116,7 @@ export const buildAtomicCheckoutPayload = ({
   });
 
   return {
-    transaction_id: transactionId || `tx_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
+    transaction_id: transactionId || newCheckoutKey(),
     order_header: {
       order_type: orderType,
       user_id: selectedUser?.id ?? null,

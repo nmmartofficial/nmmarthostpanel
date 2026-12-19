@@ -1,3 +1,4 @@
+import { billingMessage } from '../../../utils/pos/calculations';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Banknote, CreditCard, Flame, Smartphone } from 'lucide-react';
 import { cn } from '../../../utils/helpers';
@@ -42,7 +43,7 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
     isSplitPayment,
     setShowPaymentModal,
     isProcessing,
-    taxError,
+    taxError, billingError,
     posLayoutSettings
   } = usePOS();
   const [productListSelection, setProductListSelection] = useState<ProductListSelection>(() => (
@@ -233,7 +234,7 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
             </div>
             <button
               type="button"
-              disabled={cart.length === 0 || isProcessing || Boolean(taxError)}
+              disabled={cart.length === 0 || isProcessing || Boolean(taxError || billingError)}
               onClick={openPayment}
               className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-md bg-emerald-700 px-3 text-xs font-black uppercase text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300"
             >
@@ -309,16 +310,14 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
             </button>
           ))}
         </div>}
-        {taxError && (
+        {(taxError || billingError) && (
           <p role="alert" className="mt-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[9px] font-semibold text-amber-800">
-            {taxError === 'POS_GST_CONFIGURATION_REQUIRED'
-              ? 'Store GST-inclusive configuration is unavailable.'
-              : 'A valid GST rate is required for each item.'}
+            {billingMessage(billingError, taxError)}
           </p>
         )}
         <button
           type="button"
-          disabled={cart.length === 0 || isProcessing || Boolean(taxError)}
+          disabled={cart.length === 0 || isProcessing || Boolean(taxError || billingError)}
           onClick={openPayment}
           className="mt-1.5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-emerald-700 px-3 text-sm font-black uppercase text-white shadow-sm hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300"
         >

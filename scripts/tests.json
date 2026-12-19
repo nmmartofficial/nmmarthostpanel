@@ -26,6 +26,7 @@
   "src/utils/nmSahayak.test.js",
   "src/utils/orderPushNotifications.test.js",
   "src/utils/pos/atomicCheckout.test.js",
+  "src/utils/pos/billingIntegrity.test.js",
   "src/utils/pos/customerHelpers.test.js",
   "src/utils/pos/heldBillsBackend.test.js",
   "src/utils/pos/posCartPricing.test.js",

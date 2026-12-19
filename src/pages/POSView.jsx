@@ -1,3 +1,4 @@
+import { billingMessage } from '../utils/pos/calculations';
 import React, { useState, useEffect, useMemo, useRef, useCallback, Suspense } from 'react';
 import { AlertOctagon, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -8,7 +9,7 @@ import {
 import { handleERPAction, ACTION_TYPES, ERP_MODULES } from '../erpController';
 import { supabase } from '../supabase';
 import { DB_SCHEMA } from '../dbSchema';
-import { buildAtomicCheckoutPayload, runPOSCheckoutOnce } from '../utils/pos/atomicCheckout';
+import { buildAtomicCheckoutPayload, getCheckoutKey, runPOSCheckoutOnce } from '../utils/pos/atomicCheckout';
 import { fetchPersistedPOSInvoice } from '../utils/pos/receiptHelpers';
 import { validatePOSDiscountInput } from '../utils/pos/calculations';
 import { selectBestPOSPromotion } from '../utils/pos/posOfferPricing';
@@ -135,21 +136,9 @@ function POSViewContent({
   const [isSplitPayment, setIsSplitPayment] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [checkoutSessionId, setCheckoutSessionId] = useState(null);
+  const checkoutKeyRef = useRef(null);
   const checkoutInFlightRef = useRef(false);
   const custSearchRef = useRef(null);
-
-  const clearCart = useCallback(() => {
-    setCart([]);
-    setCustomerInfo({ name: '', mob: '', add: '' });
-    setSelectedCartId(null);
-    setPaymentAmounts({ Cash: 0, UPI: 0, Card: 0 });
-    setBillDiscount(0);
-    setFlatDiscount(0);
-    setCouponCode('');
-    setDiscountOverrideApprovalId(null);
-    setCheckoutSessionId(null);
-  }, []);
 
   const { addToCart } = usePosActions();
   const handleAddToCart = useCallback((product) => {
@@ -321,6 +310,25 @@ function POSViewContent({
     filteredUsers, customerStats, selectCustomer, handleCustSearchKeyDown
   } = customerEngine;
 
+  const clearCart = useCallback(() => {
+    setCart([]);
+    setCustomerInfo({ name: '', mob: '', add: '' });
+    setSelectedCartId(null);
+    setPaymentAmounts({ Cash: 0, UPI: 0, Card: 0 });
+    setBillDiscount(0);
+    setFlatDiscount(0);
+    setCouponCode('');
+    setDiscountOverrideApprovalId(null);
+    checkoutKeyRef.current = null;
+    setSelectedUser(null);
+    setCustSearch('');
+    setRedeemPoints(0);
+    setDeliveryChargePercent(0);
+    setPaymentError('');
+    setIsSplitPayment(false);
+    setDiscountInput({ type: 'percent', value: '' });
+  }, [setSelectedUser, setCustSearch, setRedeemPoints]);
+
   const gstPricingMode = useMemo(() => {
     const setting = appConfigRows.find((row) => (
       row?.key === 'pos_gst_pricing_mode'
@@ -444,13 +452,20 @@ function POSViewContent({
     setCart(prev => changePOSCartItemQuantity(prev, productId, amount));
   }, [cart, products, addSessionActivity]);
 
+  const resumingRef = useRef(false);
   const handleResumeHoldBill = useCallback(async (hb) => {
-    const data = await resumeHoldBillEngine(hb);
-    if (data) {
+    if (checkoutInFlightRef.current || resumingRef.current) return;
+    resumingRef.current = true;
+    try {
+      const data = await resumeHoldBillEngine(hb);
+      if (!data) return;
+      clearCart();
       setCart(data.cart);
       setCustomerInfo(data.customerInfo);
+    } finally {
+      resumingRef.current = false;
     }
-  }, [resumeHoldBillEngine]);
+  }, [resumeHoldBillEngine, clearCart]);
 
   const requestOverride = useCallback((actionId, label, onApprove, authorization) => {
     lastFocusedElement.current = document.activeElement;
@@ -546,8 +561,6 @@ function POSViewContent({
     setIsVoiding(true);
     try {
       clearCart();
-      setCustSearch('');
-      setSelectedUser(null);
       setShowVoidDialog(false);
       setSessionActivitiesCount(prev => ({ ...prev, voids: prev.voids + 1 }));
       addSessionActivity('Cart Discarded', `Reason: ${voidForm.reason}`, 'Void', 'warning');
@@ -633,6 +646,7 @@ function POSViewContent({
 
   const handleCheckout = useCallback(async (pMethod) => {
     if (checkoutInFlightRef.current || isProcessing) return;
+    if (resumingRef.current) return toast.info('Wait for the held bill to load.');
     if (isShiftLoading) return toast.error('Checking cashier shift status. Please try again.');
     if (shiftError) return toast.error(`Cashier shift unavailable: ${shiftError}`);
     if (!cashierShift) {
@@ -640,12 +654,7 @@ function POSViewContent({
       return toast.error('Open a cashier shift before completing a sale.');
     }
     if (cart.length === 0) return toast.error("Cart is empty!");
-    if (taxError) return toast.error(
-      taxError === 'POS_GST_CONFIGURATION_REQUIRED'
-        ? 'POS GST-inclusive configuration is missing for this store'
-        : 'A valid GST rate is required for every cart item'
-    );
-    if (billingError) return toast.error('Discounts cannot exceed the cart subtotal');
+    if (billingError || taxError) return toast.error(billingMessage(billingError, taxError));
     if (promotionResult.couponError) return toast.error(promotionResult.couponError);
     if (isLocalPosTestMode) {
       toast.error('Local POS Test Mode - Live checkout is disabled.');
@@ -655,7 +664,7 @@ function POSViewContent({
     if (!isPaymentValid) {
       const messages = {
         INVALID_PAYMENT_TOTAL: 'The payable total is invalid.',
-        INVALID_PAYMENT_AMOUNT: 'Enter valid, non-negative payment amounts.',
+        INVALID_PAYMENT_AMOUNT: 'Enter non-negative amounts with up to two decimal places.',
         INVALID_PAYMENT_METHOD: 'This payment method is not supported.',
         NON_CASH_PAYMENT_EXCEEDS_TOTAL: 'UPI and card amounts cannot exceed the payable total.',
         INSUFFICIENT_PAYMENT: `Insufficient payment: ₹${remainingAmount.toFixed(2)} remaining`
@@ -664,72 +673,71 @@ function POSViewContent({
       return;
     }
     setPaymentError('');
-    const currentTxId = checkoutSessionId || `tx_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
-    if (!checkoutSessionId) setCheckoutSessionId(currentTxId);
-
+    let savedOrderId = null;
     try {
-      await runPOSCheckoutOnce(checkoutInFlightRef, async () => {
+      await runPOSCheckoutOnce(checkoutInFlightRef, async (confirm) => {
+        const currentTxId = getCheckoutKey(checkoutKeyRef);
         setIsProcessing(true);
         setCheckoutStep('processing');
-        try {
-          const checkoutPayload = buildAtomicCheckoutPayload({
-            cart,
-            selectedUser,
-            customerInfo,
-            subtotal: subTotal,
-            totalAmount: finalTotal,
-            discount: totalDiscount,
-            deliveryCharge: deliveryChargeAmount,
-            deliveryChargePercent,
-            paymentMethod: selectedPaymentMethod,
-            paidAmount: paidTotal,
-            paymentAmounts,
-            totalGst: totalGst,
-            roundOff: roundOff,
-            transactionId: currentTxId,
-            tenantId: currentUser?.tenant_id,
-            companyCode: currentUser?.company_code,
-            cashierAdminUserId: currentUser?.id,
-            promotion: activePromotion,
-            couponCode,
-            manualDiscountType: billDiscount > 0 ? 'percentage' : flatDiscount > 0 ? 'flat' : null,
-            manualDiscountValue: billDiscount > 0 ? billDiscount : flatDiscount,
-            pointsDiscount: pointsDiscountVal,
-            taxBreakdown,
-            discountOverrideApprovalId
-          });
-          const orderRes = await handleERPAction(ERP_MODULES.ORDER_MASTER, ACTION_TYPES.ATOMIC_ORDER, checkoutPayload);
-          if (!orderRes.success) throw new Error(orderRes.error);
-          const orderId = Number(orderRes.data);
-          if (!Number.isSafeInteger(orderId) || orderId <= 0) {
-            throw new Error('Checkout returned an invalid order reference. Verify the sale in Orders before retrying.');
-          }
-          setLastSavedOrderId(orderId);
-          setLastOrderData(null);
-          setInvoiceError('');
-          setCheckoutStep('success');
-          setShowReceiptDialog(true);
-          setShowPaymentModal(false);
-          setIsProcessing(false);
-          addSessionActivity('Sale Completed', `Order #${orderId}`, 'Sales', 'success');
-          addHardwareLog('Order Saved', 'Cash Drawer', 'success');
-          setLastHardwareAction(prev => ({ ...prev, checkout: formatTime(new Date()) }));
-          fetchInitialData(true, true, {
-            resources: [DB_SCHEMA.PRODUCTS.table, DB_SCHEMA.INVENTORY_LOGS.table]
-          });
-          await loadPersistedInvoice(orderId);
-        } catch (error) {
-          throw error;
+        const checkoutPayload = buildAtomicCheckoutPayload({
+          cart,
+          selectedUser,
+          customerInfo,
+          subtotal: subTotal,
+          totalAmount: finalTotal,
+          discount: totalDiscount,
+          deliveryCharge: deliveryChargeAmount,
+          deliveryChargePercent,
+          paymentMethod: selectedPaymentMethod,
+          paidAmount: paidTotal,
+          paymentAmounts,
+          totalGst: totalGst,
+          roundOff: roundOff,
+          transactionId: currentTxId,
+          tenantId: currentUser?.tenant_id,
+          companyCode: currentUser?.company_code,
+          cashierAdminUserId: currentUser?.id,
+          promotion: activePromotion,
+          couponCode,
+          manualDiscountType: billDiscount > 0 ? 'percentage' : flatDiscount > 0 ? 'flat' : null,
+          manualDiscountValue: billDiscount > 0 ? billDiscount : flatDiscount,
+          pointsDiscount: pointsDiscountVal,
+          taxBreakdown,
+          discountOverrideApprovalId
+        });
+        const orderRes = await handleERPAction(ERP_MODULES.ORDER_MASTER, ACTION_TYPES.ATOMIC_ORDER, checkoutPayload);
+        if (!orderRes.success) throw new Error(orderRes.error);
+        const orderId = Number(orderRes.data);
+        if (!Number.isSafeInteger(orderId) || orderId <= 0) {
+          throw new Error('Checkout returned an invalid order reference. Verify the sale in Orders before retrying.');
         }
+        savedOrderId = orderId;
+        confirm();
+        setLastSavedOrderId(orderId);
+        setLastOrderData(null);
+        setInvoiceError('');
+        setCheckoutStep('success');
+        setShowReceiptDialog(true);
+        setShowPaymentModal(false);
+        setIsProcessing(false);
+        addSessionActivity('Sale Completed', `Order #${orderId}`, 'Sales', 'success');
+        addHardwareLog('Order Saved', 'Cash Drawer', 'success');
+        setLastHardwareAction(prev => ({ ...prev, checkout: formatTime(new Date()) }));
+        void Promise.resolve().then(() => fetchInitialData(true, true, {
+          resources: [DB_SCHEMA.PRODUCTS.table, DB_SCHEMA.INVENTORY_LOGS.table]
+        })).catch(() => toast.error('Sale saved. Refresh inventory before the next sale.'));
+        await loadPersistedInvoice(orderId);
       });
     } catch (error) {
-      toast.error(error.message);
-      if (checkoutStep !== 'success') {
-        setIsProcessing(false);
-        setCheckoutStep('idle');
+      setIsProcessing(false);
+      if (savedOrderId) {
+        toast.error(`Order #${savedOrderId} was saved. Check Orders before printing again.`);
+        return;
       }
+      toast.error(error.message);
+      setCheckoutStep('idle');
     }
-  }, [cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, checkoutSessionId, checkoutStep, addSessionActivity, addHardwareLog, setLastHardwareAction, fetchInitialData, loadPersistedInvoice]);
+  }, [cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, addSessionActivity, addHardwareLog, setLastHardwareAction, fetchInitialData, loadPersistedInvoice]);
 
   const handleCompletePayment = useCallback(() => handleCheckout(getPaymentMethod(paymentAmounts)), [handleCheckout, paymentAmounts]);
 

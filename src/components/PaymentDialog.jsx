@@ -1,3 +1,4 @@
+import { billingMessage } from '../utils/pos/calculations';
 import React, { memo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, RefreshCw } from 'lucide-react';
@@ -18,7 +19,7 @@ const PaymentDialog = memo(() => {
     setPaymentAmounts,
     setPaymentError,
     paymentError,
-    paymentValidationError,
+    billingError, taxError, paymentValidationError,
     isTouchMode,
     openKeypad,
     changeReturn,
@@ -33,9 +34,10 @@ const PaymentDialog = memo(() => {
     setPaymentAmounts((current) => ({ ...current, [method]: value }));
     setPaymentError('');
   };
+  const billError = billingMessage(billingError, taxError);
   const paymentMessages = {
     INVALID_PAYMENT_TOTAL: 'The payable total is invalid.',
-    INVALID_PAYMENT_AMOUNT: 'Enter valid, non-negative payment amounts.',
+    INVALID_PAYMENT_AMOUNT: 'Enter non-negative amounts with up to two decimal places.',
     INVALID_PAYMENT_METHOD: 'This payment method is not supported.',
     NON_CASH_PAYMENT_EXCEEDS_TOTAL: 'UPI and card amounts cannot exceed the payable total.',
     INSUFFICIENT_PAYMENT: `Insufficient payment: ₹${Math.max(0, Number(finalTotal) - paidTotal).toFixed(2)} remaining`
@@ -122,9 +124,9 @@ const PaymentDialog = memo(() => {
                     <p className="text-center text-xs font-semibold text-slate-500">
                       Tender: {paidTotal > 0 ? getPaymentMethod(paymentAmounts) : 'Not entered'}
                     </p>
-                    {(paymentError || (!isPaymentValid && paymentValidationError)) && (
+                    {(billError || paymentError || (!isPaymentValid && paymentValidationError)) && (
                       <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
-                        {paymentError || paymentMessages[paymentValidationError] || 'Check payment amounts before completing the sale.'}
+                        {billError || paymentError || paymentMessages[paymentValidationError] || 'Check payment amounts before completing the sale.'}
                       </p>
                     )}
                     <div className={cn("rounded-3xl text-center", changeReturn > 0 ? "bg-emerald-50 text-emerald-600" : "bg-slate-50 text-slate-400", isTouchMode ? "p-10" : "p-6")}>
