@@ -81,7 +81,7 @@ test('product refreshes use scoped IndexedDB snapshots and timestamp deltas', ()
   const globalContext = read('src/context/GlobalContext.jsx');
   const dbSync = read('src/dbSync.js');
   const cache = read('src/utils/productDeltaCache.js');
-  const indexes = read('supabase/migrations/20261020194133__products_delta_sync_indexes.sql');
+  const indexes = read('supabase/legacy-sql/20261020194133__products_delta_sync_indexes.sql');
 
   assert.match(app, /syncProductSnapshot\(/);
   assert.match(app, /fetchDelta: \(updatedAfter\) => dbSync\.fetchProductsUpdatedSince\(updatedAfter\)/);
@@ -183,7 +183,7 @@ test('local POS test mode is development-only and blocks live checkout', () => {
 });
 
 test('atomic RPC contract locks stock rows before writing order side effects', () => {
-  const rpc = read('supabase/migrations/functions/0207__harden_pos_checkout_v3.sql');
+  const rpc = read('supabase/legacy-sql/functions/0207__harden_pos_checkout_v3.sql');
   assert.match(rpc, /FOR UPDATE/);
   assert.match(rpc, /INSUFFICIENT_STOCK/);
   assert.match(rpc, /INSERT INTO public\.order_items/);
@@ -192,7 +192,7 @@ test('atomic RPC contract locks stock rows before writing order side effects', (
 });
 
 test('authoritative checkout decrements scoped product stock atomically before logging movement', () => {
-  const rpc = read('supabase/migrations/functions/0208__authoritative_pos_pricing_overrides.sql');
+  const rpc = read('supabase/legacy-sql/functions/0208__authoritative_pos_pricing_overrides.sql');
   const stockUpdate = rpc.indexOf('UPDATE public.products AS product');
   const inventoryLog = rpc.indexOf('INSERT INTO public.inventory_logs', stockUpdate);
   const returnOrderId = rpc.indexOf('RETURN v_order_id', inventoryLog);
@@ -213,7 +213,7 @@ test('authoritative checkout decrements scoped product stock atomically before l
 });
 
 test('authoritative POS RPC persists order, item, and payment rows before returning confirmation', () => {
-  const rpc = read('supabase/migrations/functions/0208__authoritative_pos_pricing_overrides.sql');
+  const rpc = read('supabase/legacy-sql/functions/0208__authoritative_pos_pricing_overrides.sql');
   const orderInsert = rpc.indexOf('INSERT INTO public.orders');
   const itemInsert = rpc.indexOf('INSERT INTO public.order_items', orderInsert);
   const paymentInsert = rpc.indexOf('INSERT INTO public.payment_transactions', itemInsert);
@@ -241,7 +241,7 @@ test('POS invoice is exposed only after backend checkout confirmation', () => {
 });
 
 test('atomic checkout returns the saved order id without client invoice generation', () => {
-  const rpc = read('supabase/migrations/functions/0208__authoritative_pos_pricing_overrides.sql');
+  const rpc = read('supabase/legacy-sql/functions/0208__authoritative_pos_pricing_overrides.sql');
   const checkout = read('src/utils/pos/atomicCheckout.js');
 
   assert.match(rpc, /'POS-' \|\| gen_random_uuid\(\)::TEXT/);
@@ -252,7 +252,7 @@ test('atomic checkout returns the saved order id without client invoice generati
 });
 
 test('atomic checkout carries proportional discount remainder into the final persisted line', () => {
-  const rpc = read('supabase/migrations/functions/0208__authoritative_pos_pricing_overrides.sql');
+  const rpc = read('supabase/legacy-sql/functions/0208__authoritative_pos_pricing_overrides.sql');
   assert.match(rpc, /v_last_eligible_index BIGINT/);
   assert.match(rpc, /v_last_eligible_index := v_line_index/);
   assert.match(rpc, /IF v_line_index \+ 1 = v_last_eligible_index THEN\s+v_allocated_discount := ROUND\(v_global_discount - v_allocated_so_far, 2\)/);
@@ -262,13 +262,13 @@ test('atomic checkout carries proportional discount remainder into the final per
 });
 
 test('authoritative POS checkout restricts direct RPC calls to POS roles', () => {
-  const rpc = read('supabase/migrations/functions/0208__authoritative_pos_pricing_overrides.sql');
+  const rpc = read('supabase/legacy-sql/functions/0208__authoritative_pos_pricing_overrides.sql');
   assert.match(rpc, /LOWER\(BTRIM\(COALESCE\(v_admin\.role, ''\)\)\) NOT IN \([\s\S]*?'super_admin'[\s\S]*?'admin'[\s\S]*?'manager'[\s\S]*?'cashier'/);
   assert.match(rpc, /RAISE EXCEPTION 'POS_ROLE_NOT_AUTHORIZED'/);
 });
 
 test('checkout transaction reference is not yet a server-side idempotency key', () => {
-  const rpc = read('supabase/migrations/functions/0208__authoritative_pos_pricing_overrides.sql');
+  const rpc = read('supabase/legacy-sql/functions/0208__authoritative_pos_pricing_overrides.sql');
   const checkoutStart = rpc.indexOf('CREATE OR REPLACE FUNCTION public.place_order_atomic');
   const checkoutEnd = rpc.indexOf('REVOKE ALL ON FUNCTION public.place_order_atomic', checkoutStart);
   const checkoutRpc = rpc.slice(checkoutStart, checkoutEnd);
@@ -279,7 +279,7 @@ test('checkout transaction reference is not yet a server-side idempotency key', 
 });
 
 test('return idempotency replay is bound to the original processor and active store scope', () => {
-  const migration = read('supabase/migrations/20261020__pos_step7_returns_refunds_shifts.sql');
+  const migration = read('supabase/legacy-sql/20261020__pos_step7_returns_refunds_shifts.sql');
   const replayStart = migration.indexOf('WHERE return_row.idempotency_key = p_idempotency_key');
   const replayEnd = migration.indexOf('SELECT refund.id', replayStart);
   const replayCheck = migration.slice(replayStart, replayEnd);
@@ -308,8 +308,8 @@ test('return UI calls the scoped atomic RPC and labels refunds as pending reques
   const returnDialog = read('src/modules/pos/dialogs/ReturnDialog.jsx');
   const paymentService = read('src/features/pos/payment/services/payment.service.ts');
   const ordersView = read('src/pages/Orders/OrdersView.jsx');
-  const statusMigration = read('supabase/migrations/20261005__secure_order_status_updates.sql');
-  const step7Migration = read('supabase/migrations/20261020__pos_step7_returns_refunds_shifts.sql');
+  const statusMigration = read('supabase/legacy-sql/20261005__secure_order_status_updates.sql');
+  const step7Migration = read('supabase/legacy-sql/20261020__pos_step7_returns_refunds_shifts.sql');
   const returnHandlerStart = ordersView.indexOf('const handleReturnOrder');
   const returnHandlerEnd = ordersView.indexOf('/*\n   * ============================================================\n   * RENDER', returnHandlerStart);
   const returnHandler = ordersView.slice(returnHandlerStart, returnHandlerEnd);
@@ -333,8 +333,8 @@ test('return UI calls the scoped atomic RPC and labels refunds as pending reques
 });
 
 test('cashier sales are assigned to an open shift and the UI requires backend shift confirmation', () => {
-  const checkoutRpc = read('supabase/migrations/functions/0208__authoritative_pos_pricing_overrides.sql');
-  const step7Migration = read('supabase/migrations/20261020__pos_step7_returns_refunds_shifts.sql');
+  const checkoutRpc = read('supabase/legacy-sql/functions/0208__authoritative_pos_pricing_overrides.sql');
+  const step7Migration = read('supabase/legacy-sql/20261020__pos_step7_returns_refunds_shifts.sql');
   const posView = read('src/pages/POSView.jsx');
   const shiftDashboard = read('src/components/ShiftDashboard.jsx');
 
@@ -370,7 +370,7 @@ test('POS layout settings are saved to the authenticated tenant-scoped app confi
 test('held POS bills use authenticated tenant-scoped backend RPCs, not browser localStorage', () => {
   const holdHook = read('src/hooks/useHoldEngine.js');
   const holdBackend = read('src/utils/pos/heldBillsBackend.js');
-  const migration = read('supabase/migrations/20261020200328__pos_held_bills.sql');
+  const migration = read('supabase/legacy-sql/20261020200328__pos_held_bills.sql');
   const posView = read('src/pages/POSView.jsx');
 
   assert.doesNotMatch(holdHook, /localStorage/);
@@ -393,7 +393,7 @@ test('held POS bills use authenticated tenant-scoped backend RPCs, not browser l
   assert.match(migration, /'POS_HELD_BILL_NOT_AVAILABLE'/);
   assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.pos_held_bill_resume/);
 
-  const correction = read('supabase/migrations/20261020201000__pos_backend_scope_correction.sql');
+  const correction = read('supabase/legacy-sql/20261020201000__pos_backend_scope_correction.sql');
   assert.match(correction, /ALTER COLUMN tenant_id TYPE BIGINT/);
   assert.match(correction, /DROP FUNCTION IF EXISTS public\.pos_held_bills_list\(UUID, TEXT\)/);
   assert.match(correction, /pos_layout_settings_save/);
@@ -403,7 +403,7 @@ test('held POS bills use authenticated tenant-scoped backend RPCs, not browser l
 });
 
 test('atomic purchase contract owns stock receipt and inventory logging', () => {
-  const purchaseRpc = read('supabase/migrations/functions/0206__create_purchase_atomic.sql');
+  const purchaseRpc = read('supabase/legacy-sql/functions/0206__create_purchase_atomic.sql');
   const purchaseEntry = read('src/pages/Inventory/PurchaseEntryView.jsx');
   const erpController = read('src/erpController.js');
   const dbSync = read('src/dbSync.js');
@@ -425,8 +425,8 @@ test('atomic purchase contract owns stock receipt and inventory logging', () => 
 });
 
 test('purchase accounting and invoice idempotency gaps remain explicit', () => {
-  const purchaseSchema = read('supabase/migrations/tables/0013__purchases.sql');
-  const purchaseRpc = read('supabase/migrations/functions/0206__create_purchase_atomic.sql');
+  const purchaseSchema = read('supabase/legacy-sql/tables/0013__purchases.sql');
+  const purchaseRpc = read('supabase/legacy-sql/functions/0206__create_purchase_atomic.sql');
   assert.doesNotMatch(purchaseSchema, /UNIQUE[^\n]*invoice_number/i);
   assert.doesNotMatch(purchaseRpc, /payment_transactions/);
 });
@@ -466,7 +466,7 @@ test('wallet customer logins are manually linked through tenant-scoped admin RPC
   const app = read('src/App.jsx');
   const walletView = read('src/pages/WalletMasterView.jsx');
   const sync = read('src/dbSync.js');
-  const migration = read('supabase/migrations/20261005__wallet_customer_auth_links.sql');
+  const migration = read('supabase/legacy-sql/20261005__wallet_customer_auth_links.sql');
 
   assert.match(app, /import WalletMasterView from '\.\/pages\/WalletMasterView'/);
   assert.match(walletView, /supabase\.rpc\('admin_list_wallet_login_candidates'\)/);
@@ -497,7 +497,7 @@ test('wallet account and customer dropdowns load independently from wallet intel
 
 test('linked wallet customers remain visible when intelligence analytics fail', () => {
   const walletView = read('src/pages/WalletMasterView.jsx');
-  const profileMigration = read('supabase/migrations/20261005__wallet_customer_profile.sql');
+  const profileMigration = read('supabase/legacy-sql/20261005__wallet_customer_profile.sql');
 
   assert.match(walletView, /supabase\.rpc\('admin_list_wallet_customers'\)/);
   assert.match(walletView, /supabase\.rpc\('admin_wallet_intelligence'\)/);
@@ -518,7 +518,7 @@ test('linked wallet customers remain visible when intelligence analytics fail', 
 test('wallet credits and debits stay in the wallet balance and transaction ledger', () => {
   const walletView = read('src/pages/WalletMasterView.jsx');
   const sync = read('src/dbSync.js');
-  const migration = read('supabase/migrations/20261005__secure_login_wallet_customers.sql');
+  const migration = read('supabase/legacy-sql/20261005__secure_login_wallet_customers.sql');
 
   assert.match(walletView, /dbSync\.executeAtomic\('admin_adjust_wallet_atomic'/);
   assert.match(sync, /'admin_adjust_wallet_atomic'/);
@@ -532,7 +532,7 @@ test('wallet credits and debits stay in the wallet balance and transaction ledge
 
 test('wallet intelligence reads are tenant-scoped and never write order or wallet records', () => {
   const walletView = read('src/pages/WalletMasterView.jsx');
-  const migration = read('supabase/migrations/20261005__wallet_intelligence_reads.sql');
+  const migration = read('supabase/legacy-sql/20261005__wallet_intelligence_reads.sql');
 
   assert.match(walletView, /supabase\.rpc\('admin_wallet_intelligence'\)/);
   assert.match(walletView, /supabase\.rpc\('admin_wallet_customer_profile'/);
@@ -553,7 +553,7 @@ test('wallet hardening revokes legacy RPC and direct client writes', () => {
   const controller = read('src/erpController.js');
   const app = read('src/App.jsx');
   const sync = read('src/dbSync.js');
-  const migration = read('supabase/migrations/20261005__harden_wallet_access.sql');
+  const migration = read('supabase/legacy-sql/20261005__harden_wallet_access.sql');
 
   assert.match(controller, /executeAtomic\('admin_adjust_wallet_atomic'/);
   assert.match(controller, /p_company_code: payload\?\.company_code/);
@@ -619,8 +619,8 @@ test('wallet intelligence exposes completed-customer activity, trend direction, 
 
 test('wallet master keeps linked profiles independent and only scores verified delivered shopping', () => {
   const walletView = read('src/pages/WalletMasterView.jsx');
-  const intelligenceMigration = read('supabase/migrations/20261005__wallet_intelligence_reads.sql');
-  const profileMigration = read('supabase/migrations/20261005__wallet_customer_profile_summary.sql');
+  const intelligenceMigration = read('supabase/legacy-sql/20261005__wallet_intelligence_reads.sql');
+  const profileMigration = read('supabase/legacy-sql/20261005__wallet_customer_profile_summary.sql');
   const schema = read('src/dbSchema.js');
 
   assert.match(walletView, /'Low Activity'/);
@@ -644,7 +644,7 @@ test('wallet master keeps linked profiles independent and only scores verified d
 
 test('order detail status changes require a confirmed Supabase row update', () => {
   const ordersView = read('src/pages/Orders/OrdersView.jsx');
-  const migration = read('supabase/migrations/20261005__secure_order_status_updates.sql');
+  const migration = read('supabase/legacy-sql/20261005__secure_order_status_updates.sql');
 
   assert.match(ordersView, /supabase\.rpc\(\s*'admin_update_order_status'/);
   assert.match(ordersView, /!updatedOrder[\s\S]*String\(updatedOrder\.id\) !== String\(id\)[\s\S]*updatedOrder\.order_status !== status/);
@@ -670,7 +670,7 @@ test('product unit selector uses active Unit Master entries and preserves inacti
   const dbSync = read('src/dbSync.js');
   const productsView = read('src/pages/Inventory/ProductsView.jsx');
 
-  assert.match(app, /const readTable = .*dbSync\.fetch.*throwOnError:\s*true/);
+  assert.match(app.slice(app.indexOf('const readTable ='), app.indexOf('const results = await Promise.allSettled')), /dbSync\.fetch\(name,.*throwOnError:\s*true/);
   assert.match(app, /readTable\(DB_SCHEMA\.UNITS\.table,\s*\{\s*includeDeleted:\s*true\s*\}\)/);
   assert.match(dbSync, /'unit_master'/);
   assert.match(productsView, /units = \[\]/);
@@ -683,7 +683,7 @@ test('product unit selector uses active Unit Master entries and preserves inacti
 
 test('main category delete is permanent and restricted to the owning active super admin', () => {
   const master = read('src/components/MasterListView.jsx');
-  const deletePolicy = read('supabase/migrations/20261003__secure_category_master_delete_rls.sql');
+  const deletePolicy = read('supabase/legacy-sql/20261003__secure_category_master_delete_rls.sql');
   const softDeleteTables = master.match(/const SOFT_DELETE_TABLES = new Set\(\[([\s\S]*?)\]\);/)?.[1] || '';
 
   assert.doesNotMatch(softDeleteTables, /DB_SCHEMA\.CATEGORIES\.table/);

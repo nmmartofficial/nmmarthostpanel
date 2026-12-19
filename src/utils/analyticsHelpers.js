@@ -1,3 +1,4 @@
+import { dayKey, shiftDay } from './reporting.js';
 const formatCurrency = (value) => `₹${(Number(value) || 0).toLocaleString('en-IN', {
   maximumFractionDigits: 2
 })}`;
@@ -26,14 +27,7 @@ export const isEligiblePaidSale = (order = {}) => (
   && !['cancelled', 'canceled', 'returned'].includes(getOrderStatus(order))
 );
 
-export const getLocalDateKey = (value) => {
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
+export const getLocalDateKey = dayKey;
 
 export const summarizePaidSales = (orders = []) => {
   const sales = (Array.isArray(orders) ? orders : []).filter(isEligiblePaidSale);
@@ -51,24 +45,24 @@ export const summarizePaidSales = (orders = []) => {
   }, { orderCount: 0, revenue: 0, discounts: 0, gst: 0, payments: {} });
 };
 
-export const buildSalesTrendData = (orders = [], now = new Date()) => {
-  const dates = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(now);
-    date.setHours(0, 0, 0, 0);
-    date.setDate(date.getDate() - (6 - index));
-    return date;
-  });
-  const eligibleSales = (Array.isArray(orders) ? orders : []).filter(isEligiblePaidSale);
-
-  return dates.map((date) => {
-    const key = getLocalDateKey(date);
-    const dayOrders = eligibleSales.filter((order) => getLocalDateKey(order.created_at) === key);
-    return {
-      name: date.toLocaleDateString('en-IN', { weekday: 'short' }),
-      revenue: dayOrders.reduce((sum, order) => sum + numeric(order.total_amount), 0),
-      orders: dayOrders.length
-    };
-  });
+export const buildSalesTrendData = (orders = [], now = new Date(), zone) => {
+  const today = dayKey(now, zone);
+  const days = new Map();
+  for (let offset = -6; offset <= 0; offset++) {
+    const date = shiftDay(today, offset);
+    days.set(date, {
+      name: new Date(date).toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' }),
+      revenue: 0, orders: 0
+    });
+  }
+  for (const order of Array.isArray(orders) ? orders : []) {
+    if (!isEligiblePaidSale(order)) continue;
+    const entry = days.get(dayKey(order.created_at, zone));
+    if (!entry) continue;
+    entry.revenue += Math.round(numeric(order.total_amount) * 100);
+    entry.orders++;
+  }
+  return Array.from(days.values(), row => ({ ...row, revenue: row.revenue / 100 }));
 };
 
 export const buildStatusData = (orders = []) => {
@@ -113,12 +107,12 @@ export const buildCategoryData = (orderItems = [], products = [], orders = []) =
     .slice(0, 5);
 };
 
-export const buildAnalyticsMetrics = (orders = [], now = new Date()) => {
+export const buildAnalyticsMetrics = (orders = [], now = new Date(), zone) => {
   const safeOrders = Array.isArray(orders) ? orders : [];
   const summary = summarizePaidSales(safeOrders);
-  const todayKey = getLocalDateKey(now);
+  const todayKey = dayKey(now, zone);
   const todaysOrders = safeOrders.filter((order) => (
-    isEligiblePaidSale(order) && getLocalDateKey(order.created_at) === todayKey
+    isEligiblePaidSale(order) && dayKey(order.created_at, zone) === todayKey
   ));
   const todaysRevenue = todaysOrders.reduce((sum, order) => sum + numeric(order.total_amount), 0);
   const average = summary.orderCount ? summary.revenue / summary.orderCount : 0;
@@ -126,7 +120,7 @@ export const buildAnalyticsMetrics = (orders = [], now = new Date()) => {
   return [
     { label: 'Paid Sales Revenue', value: formatCurrency(summary.revenue), trend: 'Loaded data' },
     { label: 'Paid Orders', value: summary.orderCount, trend: 'Loaded data' },
-    { label: "Today's Paid Sales", value: formatCurrency(todaysRevenue), trend: 'Local date' },
+    { label: "Today's Paid Sales", value: formatCurrency(todaysRevenue), trend: zone || 'Asia/Kolkata' },
     { label: 'Average Paid Sale', value: formatCurrency(average), trend: 'Loaded data' }
   ];
 };

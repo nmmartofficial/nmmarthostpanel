@@ -7,13 +7,14 @@
     "dev": "vite",
     "build": "vite build",
     "test:digital-invoice": "node --test src/utils/digitalInvoice.test.js",
-    "test": "node --test src/pages/Orders/orderProtection.test.js src/pages/Orders/paymentRows.test.js src/utils/mrpStripPrinter.test.js src/utils/productDuplicate.test.js src/utils/safeApi.test.js src/utils/supabaseDataLoader.test.js src/utils/loyalty.test.js src/utils/adminUser.test.js src/dbSync.test.js src/pages/mobileLayout.test.js src/utils/digitalInvoice.test.js src/utils/security.test.js src/utils/fetchControl.test.js src/utils/activeFilter.test.js src/utils/authState.test.js src/utils/supabaseConfig.test.js src/utils/orderPushNotifications.test.js src/utils/analyticsHelpers.test.js src/features/pos/productionAudit.test.js src/features/pos/hooks/posCartActions.test.js src/features/pos/settings/posLayoutSettings.test.js src/features/pos/settings/posLayoutSettingsBackend.test.js src/utils/pos/heldBillsBackend.test.js src/utils/productDeltaCache.test.js src/utils/pos/atomicCheckout.test.js src/utils/pos/receiptHelpers.test.js src/utils/pos/posCartPricing.test.js src/utils/pos/posOfferPricing.test.js src/utils/pos/customerHelpers.test.js src/utils/pos/posPayment.test.js src/utils/pos/shiftStats.test.js src/pages/Inventory/bulkProductEntry.test.js src/services/posProductSync.test.js src/utils/firebaseMessaging.test.js src/utils/smartSync.test.js src/utils/smartSyncScope.test.js src/utils/inventorySync.test.js src/utils/posProductIdentification.test.js src/utils/chunkLoadRecovery.test.js src/utils/storeDisplayConfig.test.js src/utils/tabRoutes.test.js src/utils/gstPurchaseCalculator.test.js src/utils/nmSahayak.test.js scripts/nm-sahayak-local.test.js",
+    "test": "node scripts/run-tests.js",
     "sahayak:local": "node scripts/nm-sahayak-local.js",
-    "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
+    "lint": "eslint src scripts public *.config.js *.mjs --max-warnings 0",
     "preview": "vite preview",
     "android:add": "npx cap add android",
     "android:sync": "npm run build && npx cap sync android",
-    "android:apk": "npm run android:sync && cd android && gradlew.bat assembleDebug"
+    "android:apk": "npm run android:sync && cd android && gradlew.bat assembleDebug",
+    "check": "npm run lint && npm test && npm run build"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",
@@ -44,6 +45,10 @@
     "@types/react-dom": "^18.2.7",
     "@vitejs/plugin-react": "^4.0.3",
     "autoprefixer": "^10.4.16",
+    "eslint": "9.39.5",
+    "eslint-plugin-react": "7.37.5",
+    "eslint-plugin-react-hooks": "5.2.0",
+    "globals": "16.5.0",
     "postcss": "^8.4.31",
     "tailwindcss": "^3.3.5",
     "terser": "^5.48.0",

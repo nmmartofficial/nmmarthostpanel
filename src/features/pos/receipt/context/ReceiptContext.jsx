@@ -4,7 +4,7 @@
  * State wiring only - no business logic
  */
 
-import React, { createContext, useContext, useState, useMemo, useCallback } from 'react';
+import React, { createContext, useContext, useState, useMemo } from 'react';
 import { initialReceiptState } from '../store/receipt.state';
 import { ReceiptService } from '../services/receipt.service';
 
@@ -69,7 +69,7 @@ export const ReceiptProvider = ({ children }) => {
     setLoading,
     setError,
     setValidationErrors,
-    resetReceipt: useCallback(() => {
+    resetReceipt: () => {
       setReceiptId(initialReceiptState.receiptId);
       setReceiptNumber(initialReceiptState.receiptNumber);
       setInvoiceId(initialReceiptState.invoiceId);
@@ -81,8 +81,8 @@ export const ReceiptProvider = ({ children }) => {
       setLoading(initialReceiptState.loading);
       setError(initialReceiptState.error);
       setValidationErrors(initialReceiptState.validationErrors);
-    }, []),
-    createReceipt: useCallback(async (input) => {
+    },
+    createReceipt: async (input) => {
       setLoading(true);
       setError('');
 
@@ -113,8 +113,8 @@ export const ReceiptProvider = ({ children }) => {
           error: error instanceof Error ? error.message : 'Failed to create receipt'
         };
       }
-    }, []),
-    validateReceipt: useCallback(async () => {
+    },
+    validateReceipt: async () => {
       const validationResult = await ReceiptService.validate({
         receiptId,
         receiptNumber,
@@ -133,16 +133,16 @@ export const ReceiptProvider = ({ children }) => {
 
       setValidationErrors(validationResult.errors);
       return validationResult;
-    }, [receiptId, receiptNumber, invoiceId, orderId, customerId, paymentId, receiptDate, receiptStatus]),
-    clearValidation: useCallback(() => {
+    },
+    clearValidation: () => {
       setValidationErrors([]);
-    }, []),
-    generateReceiptNumber: useCallback(() => {
+    },
+    generateReceiptNumber: () => {
       const receiptNumberResult = ReceiptService.generateReceiptNumber();
       setReceiptNumber(receiptNumberResult.receiptNumber);
       return receiptNumberResult;
-    }, []),
-    processReceipt: useCallback(async (input) => {
+    },
+    processReceipt: async (input) => {
       setLoading(true);
       setError('');
       setValidationErrors([]);
@@ -167,8 +167,8 @@ export const ReceiptProvider = ({ children }) => {
 
       setLoading(false);
       return result;
-    }, [])
-  }), []);
+    }
+  }), [receiptId, receiptNumber, invoiceId, orderId, customerId, paymentId, receiptDate, receiptStatus]);
 
   const value = useMemo(() => ({
     state,

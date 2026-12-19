@@ -17,17 +17,9 @@ import ResetPasswordView from './pages/ResetPasswordView.jsx'
 
 import ErrorBoundary from './ErrorBoundary.jsx'
 
-import { GlobalProvider } from './context/GlobalContext'
-
 import { AuthProvider, useAuthContext } from './context'
 
 import { ProtectedRoute } from './components'
-
-import { supabase } from './supabase'
-
-import { DB_SCHEMA } from './dbSchema'
-
-import { secureStorage } from './utils/security'
 
 import { Toaster } from 'sonner'
 import { getTabIdFromRouteSegment, getTabRouteSegment } from './utils/tabRoutes'
@@ -168,185 +160,11 @@ function AuthChecker({ isTenantMode = false }) {
 
 
 
-/**
-
- * Tenant Wrapper - Handles company slug detection and sets tenant context
-
- */
-
+// AuthProvider already resolved the store from the verified admin profile.
 function TenantWrapper() {
-
-  const { companySlug } = useParams();
-
-  const { setCompany, currentCompany } = useAuthContext();
-
-  const [loading, setLoading] = React.useState(true);
-
-  const [error, setError] = React.useState(null);
-
-
-
-  React.useEffect(() => {
-
-    const fetchCompany = async () => {
-
-      try {
-
-        setLoading(true);
-
-        // First check if companySlug is the secret path
-
-        if (companySlug === SECRET_CLIENT_PATH) {
-
-          setLoading(false);
-
-          return;
-
-        }
-
-        
-
-        // Fetch company by slug
-
-        const { data, error } = await supabase
-
-          .from(DB_SCHEMA.COMPANIES.table)
-
-          .select('*')
-
-          .eq('company_slug', companySlug)
-
-          .single();
-
-          
-
-        if (error) {
-
-          setError('Company not found');
-
-          return;
-
-        }
-
-        
-
-        // Check if company is active
-
-        if (data.status !== 'active') {
-
-          setError('Company is not active');
-
-          return;
-
-        }
-
-        
-
-        setCompany(data);
-
-        
-
-        // Update user data in secure storage if logged in
-
-        const currentUser = secureStorage.getItem('nm_user_data');
-
-        if (currentUser && currentUser.company_code === data.company_code) {
-
-          secureStorage.setItem('nm_user_data', {
-
-            ...currentUser,
-
-            tenant_id: data.id
-
-          });
-
-        }
-
-      } catch (err) {
-
-        console.error('TenantWrapper error:', err);
-
-        setError('Failed to load company');
-
-      } finally {
-
-        setLoading(false);
-
-      }
-
-    };
-
-    
-
-    fetchCompany();
-
-  }, [companySlug, setCompany]);
-
-
-
-  if (loading) {
-
-    return (
-
-      <div className="h-screen w-full flex items-center justify-center bg-white">
-
-        <div className="text-center">
-
-          <div className="w-12 h-12 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin mx-auto mb-4" />
-
-          <p className="text-sm font-black text-slate-500 uppercase tracking-widest">Loading...</p>
-
-        </div>
-
-      </div>
-
-    );
-
-  }
-
-
-
-  if (error) {
-
-    return (
-
-      <div className="h-screen w-full flex items-center justify-center bg-white">
-
-        <div className="text-center max-w-md">
-
-          <h2 className="text-2xl font-black text-slate-900 mb-2">Oops!</h2>
-
-          <p className="text-slate-500 mb-6">{error}</p>
-
-          <a
-
-            href="/"
-
-            className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 text-white rounded-xl text-sm font-black uppercase tracking-widest hover:bg-blue-700 transition-colors"
-
-          >
-
-            Go Home
-
-          </a>
-
-        </div>
-
-      </div>
-
-    );
-
-  }
-
-
-
-  // Pass company data to App via context or just render App
-
-  return <App company={currentCompany} isTenantMode={true} companySlug={companySlug} />;
-
+  const { currentCompany } = useAuthContext();
+  return <App company={currentCompany} isTenantMode={true} companySlug={currentCompany.company_slug} />;
 }
-
-
 
 const rootContainer = document.getElementById('root');
 
@@ -370,8 +188,6 @@ reactRoot.render(
     <ErrorBoundary>
 
       <AuthProvider>
-
-        <GlobalProvider>
 
           <BrowserRouter>
 
@@ -415,8 +231,6 @@ reactRoot.render(
             </Routes>
 
           </BrowserRouter>
-
-        </GlobalProvider>
 
       </AuthProvider>
 
