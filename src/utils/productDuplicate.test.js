@@ -211,3 +211,14 @@ test('validates sub category belongs to selected main category', () => {
   assert.equal(result.isValid, false);
   assert.equal(result.field, 'subCategory');
 });
+
+test('inactive products use consistent status normalization', () => {
+  for (const is_active of [false, 0, ' FALSE ', ' INACTIVE ']) {
+    assert.equal(checkProductDuplicate({ products: [{ id: 1, name: 'Tea', barcode: '001', is_active }], itemName: 'Tea', barcode: '001' }).isDuplicate, false);
+  }
+});
+test('barcode zero is not discarded and leading zeros remain distinct', () => {
+  const products = [{ id: 1, name: 'Tea', barcode: 0, is_active: true }];
+  assert.equal(checkProductDuplicate({ products, itemName: 'Coffee', barcode: '0' }).field, 'barcode');
+  assert.equal(checkProductDuplicate({ products, itemName: 'Coffee', barcode: '00' }).isDuplicate, false);
+});
