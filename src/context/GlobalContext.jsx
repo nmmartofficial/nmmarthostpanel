@@ -64,13 +64,8 @@ const INITIAL_FESTIVALS = [
   }
 ];
 
-export const GlobalProvider = ({ children }) => {
-  // --- Auth & Tenant State ---
-  const [currentUser, setCurrentUser] = useState(() => {
-    const saved = secureStorage.getItem('nm_user_data');
-    return saved || null;
-  });
-
+export const GlobalProvider = ({ children, currentUser }) => {
+  const { company_code: companyCode, tenant_id: tenantId } = currentUser;
   // --- Data States ---
   const [stats, setStats] = useState({ products: 0, categories: 0, orders: 0, users: 0 });
   const [appConfig, setAppConfig] = useState(DEFAULT_APP_CONFIG);
@@ -121,19 +116,13 @@ export const GlobalProvider = ({ children }) => {
   const commitInventoryRows = useCallback((rows) => {
     const reconciledRows = reconcileInventoryRows(productsRef.current, rows);
     productsRef.current = reconciledRows;
-    const userData = secureStorage.getItem('nm_user_data');
-    const savedCompany = secureStorage.getItem('nm_current_company');
-    const tenantId = userData?.tenant_id ?? savedCompany?.id;
-    const companyCode = userData?.company_code ?? savedCompany?.company_code;
     productsScopeRef.current = tenantId && companyCode
       ? `${String(tenantId)}:${String(companyCode)}`
       : null;
     setProducts(reconciledRows);
     return reconciledRows;
-  }, []);
+  }, [tenantId, companyCode]);
 
-  // --- Fetch Logic ---
-  if (typeof window !== 'undefined') window.__NM_REFRESH_DATA__ = (...args) => fetchInitialData(...args);
   const fetchInitialData = useCallback(async (force = false, silent = false, options = {}) => {
     if (isLocalPosTestMode && !isLocalPosReadOnlyMode) {
       setLoading(false);
@@ -151,10 +140,6 @@ export const GlobalProvider = ({ children }) => {
       return;
     }
 
-    // Get Company Code from Secure Storage
-    const userData = secureStorage.getItem('nm_user_data');
-    const companyCode = userData?.company_code || 'NMM001';
-
     isFetchingRef.current = true;
     mountRef.current = now;
 
@@ -169,11 +154,7 @@ export const GlobalProvider = ({ children }) => {
         ...(options?.productsIncludeDeleted ? { includeDeleted: true } : {}),
         throwOnError: true
       };
-      const storedCompany = secureStorage.getItem('nm_current_company');
-      const productScope = {
-        tenantId: userData?.tenant_id ?? storedCompany?.id,
-        companyCode
-      };
+      const productScope = { tenantId, companyCode };
       const productScopeKey = `${String(productScope.tenantId)}:${String(productScope.companyCode)}`;
       if (productsScopeRef.current && productsScopeRef.current !== productScopeKey) {
         productsRef.current = [];
@@ -298,7 +279,14 @@ export const GlobalProvider = ({ children }) => {
       setLoading(false);
       isFetchingRef.current = false;
     }
-  }, [commitInventoryRows]);
+  }, [commitInventoryRows, tenantId, companyCode]);
+
+  useEffect(() => {
+    window.__NM_REFRESH_DATA__ = fetchInitialData;
+    return () => {
+      if (window.__NM_REFRESH_DATA__ === fetchInitialData) delete window.__NM_REFRESH_DATA__;
+    };
+  }, [fetchInitialData]);
 
   useEffect(() => {
     const syncSetters = {

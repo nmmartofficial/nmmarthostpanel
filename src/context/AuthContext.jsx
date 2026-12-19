@@ -89,6 +89,10 @@ export const AuthProvider = ({ children }) => {
   const authVersion = useRef(0);
   const clearAuthState = useCallback(() => {
     authVersion.current++;
+    currentUserRef.current = null;
+    currentCompanyRef.current = null;
+    sessionRef.current = null;
+    isAuthenticatedRef.current = false;
     setCurrentUser(null);
     setCurrentCompany(null);
     setSession(null);
@@ -336,9 +340,11 @@ export const AuthProvider = ({ children }) => {
   }, [hydrateAuthState]);
 
   const login = useCallback(async (email, password, rememberMe = false, options = {}) => {
+    if (loggingIn.current) throw new Error('Sign-in already in progress.');
     setAuthLoading(true);
     setSessionExpired(false);
-    authVersion.current++;
+    const version = ++authVersion.current;
+    let signedIn = false;
     loggingIn.current = true;
     const loginStartedAt = performance.now();
     authLoginDebug('started', loginStartedAt);
@@ -368,10 +374,11 @@ export const AuthProvider = ({ children }) => {
         throw new Error('Authentication failed. Please try again.');
       }
 
+      signedIn = true;
       const sessionData = authData.session;
+      if (sessionData.user?.id !== authData.user.id) throw new Error('Session mismatch. Sign in again.');
       const userData = await loadAdminProfile(authData.user);
       if (!userData) {
-        await supabase.auth.signOut({scope:'local'}).catch(()=>{});
         throw new Error('An active linked admin account is required.');
       }
       let company = null;
@@ -392,7 +399,6 @@ export const AuthProvider = ({ children }) => {
         const companyData = companyResult?.data || null;
         if (companyData) {
           if (companyData.status === 'suspended') {
-            await supabase.auth.signOut().catch(() => {});
             throw new Error('Your company account has been suspended. Please contact administrator.');
           }
           company = companyData;
@@ -409,6 +415,7 @@ export const AuthProvider = ({ children }) => {
         }
       }
 
+      if (version !== authVersion.current) throw new Error('Sign-in cancelled.');
       secureStorage.setItem('nm_user_data', {
         id: userData.id,
         email: userData.email,
@@ -459,7 +466,10 @@ export const AuthProvider = ({ children }) => {
 
       return { success: true, company };
     } catch (err) {
-      clearAuthState();
+      if (version === authVersion.current) {
+        clearAuthState();
+        if (signedIn) await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+      }
       if (import.meta.env.DEV) console.error('Login error:', err);
       throw err;
     } finally {
@@ -522,20 +532,6 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
-  const setCompany = useCallback((company) => {
-    setCurrentCompany(company);
-    setTenant(company);
-    if (company) {
-      try {
-        secureStorage.setItem('nm_current_company', company);
-      } catch {}
-    } else {
-      try {
-        secureStorage.removeItem('nm_current_company');
-      } catch {}
-    }
-  }, []);
-
   const value = useMemo(() => ({
     currentUser,
     currentCompany,
@@ -547,10 +543,8 @@ export const AuthProvider = ({ children }) => {
     sessionExpired,
     login,
     logout,
-    setCompany,
     refreshSession,
     forgotPassword,
-    setCurrentUser,
     setSessionExpiryWarning
   }), [
     currentUser,
@@ -563,10 +557,8 @@ export const AuthProvider = ({ children }) => {
     sessionExpired,
     login,
     logout,
-    setCompany,
     refreshSession,
     forgotPassword,
-    setCurrentUser,
     setSessionExpiryWarning
   ]);
 

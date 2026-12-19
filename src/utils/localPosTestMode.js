@@ -6,6 +6,7 @@ export const isLocalPosReadOnlyMode = mockMode || (isLocalPosTestMode && (env.VI
 
 export const LOCAL_POS_TEST_USER = Object.freeze({
   id: 'local-pos-test-user',
+  auth_user_id: 'local-pos-test-user',
   email: 'local-pos-test@nm-mart.invalid',
   name: 'Mock Mode User',
   role: 'super_admin',

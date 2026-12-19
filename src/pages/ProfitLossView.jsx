@@ -1,3 +1,4 @@
+import { reportPeriod, inPeriod, monthlyBreakdown } from '../utils/reporting';
 import React, { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { 
@@ -16,52 +17,24 @@ import { filterRowsToCurrentStore, isEligiblePaidSale } from '../utils/analytics
 
 const COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6'];
 
-const getLocalDate = (value) => {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-};
-
-const getDateRangeStart = (range, now) => {
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  if (range === 'Today') return start;
-  if (range === 'Week') {
-    const weekday = start.getDay();
-    start.setDate(start.getDate() - ((weekday + 6) % 7));
-    return start;
-  }
-  if (range === 'Year') {
-    const financialYearStartMonth = 3;
-    start.setMonth(start.getMonth() < financialYearStartMonth ? financialYearStartMonth - 12 : financialYearStartMonth, 1);
-    return start;
-  }
-  start.setDate(1);
-  return start;
-};
-
 const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
 
-export default function ProfitLossView({ orders, purchases, expenses, currentUser }) {
+export default function ProfitLossView({ orders, purchases, expenses, currentUser, reportZone }) {
   const [dateRange, setDateFilter] = useState('Month');
   const [viewType, setViewType] = useState('bar'); // 'bar' or 'area'
   const safeOrders = filterRowsToCurrentStore(orders, currentUser);
   const safePurchases = filterRowsToCurrentStore(purchases, currentUser);
   const safeExpenses = filterRowsToCurrentStore(expenses, currentUser);
   const rangeData = useMemo(() => {
-    const now = new Date();
-    const start = getDateRangeStart(dateRange, now);
-    const isInRange = (value) => {
-      const date = getLocalDate(value);
-      return date !== null && date >= start && date <= now;
-    };
+    const period = reportPeriod(dateRange, new Date(), reportZone);
+    const isInRange = value => inPeriod(value, period);
     return {
-      now,
+      period,
       orders: safeOrders.filter((order) => isEligiblePaidSale(order) && isInRange(order.created_at)),
       purchases: safePurchases.filter((purchase) => isInRange(purchase.created_at || purchase.invoice_date)),
       expenses: safeExpenses.filter((expense) => isInRange(expense.date || expense.created_at))
     };
-  }, [dateRange, safeOrders, safePurchases, safeExpenses]);
+  }, [dateRange, reportZone, safeOrders, safePurchases, safeExpenses]);
 
   const stats = useMemo(
     () => calcProfitLossSummary({
@@ -72,33 +45,7 @@ export default function ProfitLossView({ orders, purchases, expenses, currentUse
     [rangeData]
   );
 
-  const chartData = useMemo(() => {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const data = months.map(m => ({ name: m, sales: 0, purchase: 0, expenses: 0, periodBalance: 0 }));
-
-    rangeData.orders.forEach(o => {
-      const d = getLocalDate(o.created_at);
-      if (!d) return;
-      data[d.getMonth()].sales += toFloat(o.total_amount);
-    });
-
-    rangeData.purchases.forEach(p => {
-      const d = getLocalDate(p.created_at || p.invoice_date);
-      if (!d) return;
-      data[d.getMonth()].purchase += toFloat(p.total_amount);
-    });
-
-    rangeData.expenses.forEach(e => {
-      const d = getLocalDate(e.date || e.created_at);
-      if (!d) return;
-      data[d.getMonth()].expenses += toFloat(e.amount);
-    });
-
-    return data.map(d => ({
-      ...d,
-      periodBalance: d.sales - d.purchase - d.expenses
-    })).filter(d => d.sales > 0 || d.purchase > 0 || d.expenses > 0);
-  }, [rangeData]);
+  const chartData = useMemo(() => monthlyBreakdown(rangeData), [rangeData]);
 
   const expenseDistribution = useMemo(() => {
     const dist = {};
@@ -128,7 +75,7 @@ export default function ProfitLossView({ orders, purchases, expenses, currentUse
     const headers = ['Invoice', 'Date', 'Payment Status', 'Order Status', 'Sales Total', 'Persisted GST'];
     const rows = rangeData.orders.map((order) => [
       order.order_number || order.id,
-      getLocalDate(order.created_at)?.toLocaleString('en-IN') || '',
+      new Date(order.created_at).toLocaleString('en-IN', { timeZone: reportZone }),
       order.payment_status,
       order.order_status || order.status,
       Number(order.total_amount).toFixed(2),
@@ -171,12 +118,12 @@ export default function ProfitLossView({ orders, purchases, expenses, currentUse
   }
 
   return (
-    <div className="h-[calc(100vh-12rem)] flex flex-col space-y-6 overflow-hidden">
+    <div className="min-h-0 flex-1 flex flex-col space-y-6 overflow-y-auto">
       {/* Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex-shrink-0">
         <div>
           <h2 className="text-xl font-black text-slate-800 uppercase tracking-tighter">Financial Intelligence</h2>
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Loaded paid sales, purchase and expense summary</p>
+          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{rangeData.period.start} – {rangeData.period.end} · {reportZone}</p>
         </div>
         <div className="flex items-center gap-2">
           <button 
@@ -354,7 +301,7 @@ export default function ProfitLossView({ orders, purchases, expenses, currentUse
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
-                {chartData.slice().reverse().map((d, i) => (
+                {chartData.map((d, i) => (
                   <tr key={i} className="hover:bg-slate-50/50 transition-colors">
                     <td className="px-6 py-4 text-[11px] font-black text-slate-800 uppercase">{d.name}</td>
                     <td className="px-6 py-4 text-[11px] font-black text-emerald-600 text-right">₹{d.sales.toLocaleString()}</td>

@@ -1,4 +1,5 @@
-import React, { useMemo } from 'react';
+import { stockAlerts } from '../utils/reporting';
+import React, { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
   Activity,
@@ -7,13 +8,11 @@ import {
   CheckCircle2,
   ClipboardList,
   Copy,
-  DollarSign,
   FilePlus2,
   Globe,
   Package,
   PlusCircle,
   ShoppingCart,
-  TrendingUp,
   Users,
   WalletCards,
   XCircle,
@@ -36,14 +35,14 @@ import { cn } from '../utils/helpers';
 import {
   buildCategoryData,
   filterRowsToCurrentStore,
-  getLocalDateKey,
+  buildSalesTrendData,
   isEligiblePaidSale,
   summarizePaidSales
 } from '../utils/analyticsHelpers';
 
 const PAYMENT_COLORS = ['#2563eb', '#059669', '#d97706', '#7c3aed', '#64748b'];
 const KPI_TONES = {
-  blue: 'bg-blue-50 text-blue-600',
+  blue: 'bg-blue-50 text-emerald-700',
   cyan: 'bg-cyan-50 text-cyan-600',
   violet: 'bg-violet-50 text-violet-600',
   emerald: 'bg-emerald-50 text-emerald-600',
@@ -77,8 +76,8 @@ const DashboardSkeleton = () => (
 const SectionHeader = ({ icon: Icon, title, detail }) => (
   <div className="mb-3 flex items-center justify-between gap-3">
     <div className="flex items-center gap-2">
-      <Icon size={16} className="text-blue-600" />
-      <h2 className="text-[11px] font-black uppercase tracking-[0.12em] text-slate-800">{title}</h2>
+      <Icon size={16} className="text-emerald-700" />
+      <h2 className="text-base font-bold tracking-tight text-slate-800">{title}</h2>
     </div>
     {detail && <span className="text-[10px] font-semibold text-slate-400">{detail}</span>}
   </div>
@@ -94,7 +93,7 @@ export default function DashboardView(props) {
     inventoryLogs = [],
     categories = [],
     deliveryCustomers = [],
-    users = [],
+    reportZone,
     setActiveTab,
     loading,
     dashboardError,
@@ -108,10 +107,8 @@ export default function DashboardView(props) {
   const safePurchases = filterRowsToCurrentStore(purchases, currentUser);
   const safeInventoryLogs = filterRowsToCurrentStore(inventoryLogs, currentUser);
   const safeCategories = filterRowsToCurrentStore(categories, currentUser);
-  const customerRows = filterRowsToCurrentStore(deliveryCustomers, currentUser);
-  const safeCustomers = customerRows.length > 0
-    ? customerRows
-    : filterRowsToCurrentStore(users, currentUser);
+  const safeCustomers = filterRowsToCurrentStore(deliveryCustomers, currentUser);
+  const [expanded, setExpanded] = useState(false);
 
   const storeSlug = currentUser?.store_slug || currentUser?.shop_id;
   const storeBaseUrl = import.meta.env.VITE_STORE_BASE_URL || 'https://nmmart.in';
@@ -132,42 +129,18 @@ export default function DashboardView(props) {
     }
   };
 
-  const totals = useMemo(() => {
-    const summary = summarizePaidSales(safeOrders);
-    const today = getLocalDateKey(new Date());
-    const todaySales = safeOrders.filter((order) => (
-      isEligiblePaidSale(order) && getLocalDateKey(order.created_at) === today
-    )).reduce((sum, order) => sum + numeric(order.total_amount), 0);
-    return { totalRevenue: summary.revenue, todaySales, ...summary };
-  }, [safeOrders]);
-
-  const salesTrend = useMemo(() => {
-    const days = Array.from({ length: 7 }, (_, index) => {
-      const date = new Date();
-      date.setHours(0, 0, 0, 0);
-      date.setDate(date.getDate() - (6 - index));
-      return date;
-    });
-    return days.map((date) => {
-      const key = getLocalDateKey(date);
-      const total = safeOrders
-        .filter((order) => isEligiblePaidSale(order) && getLocalDateKey(order.created_at) === key)
-        .reduce((sum, order) => sum + numeric(order.total_amount), 0);
-      return {
-        date: key,
-        label: date.toLocaleDateString('en-IN', { weekday: 'short' }),
-        amount: total,
-      };
-    });
-  }, [safeOrders]);
+  const salesTrend = useMemo(() => buildSalesTrendData(safeOrders, new Date(), reportZone)
+    .map(row => ({ label: row.name, amount: row.revenue })), [safeOrders, reportZone]);
+  const summary = summarizePaidSales(safeOrders);
+  const totals = { ...summary, totalRevenue: summary.revenue, todaySales: salesTrend[6].amount };
 
   const paymentData = useMemo(() => {
     const totalsByMethod = {};
     safeOrders.forEach((order) => {
       if (!isEligiblePaidSale(order)) return;
       const method = String(order.payment_method || '').trim().toUpperCase();
-      if (!method) return;
-      const normalized = method.includes('CASH') ? 'CASH'
+
+      const normalized = !method ? 'UNSPECIFIED' : method.includes('CASH') ? 'CASH'
         : method.includes('UPI') ? 'UPI'
           : method.includes('CARD') ? 'CARD'
             : method.includes('CREDIT') ? 'CREDIT' : method;
@@ -191,15 +164,13 @@ export default function DashboardView(props) {
     });
   }, [safeCategories, safeOrderItems, safeOrders, safeProducts]);
 
-  const inventoryAlerts = useMemo(() => {
-    const lowStock = safeProducts.filter((product) => {
-      const stock = numeric(product.stock ?? product.opstock);
-      const threshold = numeric(product.low_stock_threshold || product.min_qty || 0);
-      return stock > 0 && threshold > 0 && stock <= threshold;
-    });
-    const outOfStock = safeProducts.filter((product) => numeric(product.stock ?? product.opstock) <= 0);
-    return { lowStock, outOfStock };
-  }, [safeProducts]);
+  const inventoryAlerts = useMemo(() => stockAlerts(safeProducts), [safeProducts]);
+  const groups = [
+    ['Out of stock', inventoryAlerts.outOfStock, 'bg-red-50 text-red-800'],
+    ['Low stock', inventoryAlerts.lowStock, 'bg-amber-50 text-amber-900'],
+    ['Stock unknown', inventoryAlerts.unknown, 'bg-slate-100 text-slate-700']
+  ];
+  const alertCount = groups.reduce((sum, [, rows]) => sum + rows.length, 0);
 
   const recentActivity = useMemo(() => {
     const sales = safeOrders.filter(isEligiblePaidSale).map((order) => ({
@@ -253,79 +224,106 @@ export default function DashboardView(props) {
     );
   }
 
-  const kpis = [
+  const counts = [
     { label: 'Inventory', value: safeProducts.length, detail: 'Products loaded', icon: Package, tone: 'blue' },
     { label: 'Orders', value: safeOrders.length, detail: 'Orders loaded', icon: ShoppingCart, tone: 'cyan' },
-    { label: 'Customers', value: safeCustomers.length, detail: 'Customer records', icon: Users, tone: 'violet' },
-    { label: 'Sales today', value: currency(totals.todaySales), detail: 'Paid sales · local date', icon: TrendingUp, tone: 'emerald' },
-    { label: 'Paid Revenue', value: currency(totals.totalRevenue), detail: 'From paid orders', icon: DollarSign, tone: 'amber' },
+    { label: 'Customers', value: safeCustomers.length, detail: 'Delivery customers', icon: Users, tone: 'violet' },
   ];
+  const sales = [
+    { label: 'Sales today', value: currency(totals.todaySales), detail: reportZone },
+    { label: 'Paid Revenue', value: currency(totals.totalRevenue), detail: 'All loaded paid orders' },
+  ];
+
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto pr-2 custom-scrollbar">
       <div className="space-y-4 pb-4">
-        <div className="grid grid-cols-1 min-[370px]:grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-          {kpis.map(({ label, value, detail, icon: Icon, tone }) => (
-            <div key={label} className="min-h-[112px] min-w-0 rounded-2xl border border-slate-200 bg-white p-3 xl:p-4 shadow-sm transition-shadow hover:shadow-md">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-950">Business overview</h1>
+        <section className="grid gap-6 rounded-2xl bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 p-5 text-white xl:grid-cols-[1fr_2fr] xl:p-7">
+          <div className="flex flex-wrap items-center gap-6 xl:flex-col xl:items-start xl:justify-center">
+            {sales.map(({ label, value, detail }) => (
+              <div key={label} className="min-w-0">
+                <h2 className="text-sm font-semibold text-emerald-200">{label}</h2>
+                <p className="my-1 break-words text-2xl font-bold tracking-tight tabular-nums sm:text-3xl">{value}</p>
+                <p className="text-xs text-slate-300">{detail}</p>
+              </div>
+            ))}
+          </div>
+          <div className="min-w-0">
+            <h2 className="mb-4 text-sm font-semibold">Paid sales · Last 7 days</h2>
+            {safeOrders.length === 0 ? <EmptyState>No sales trend available yet</EmptyState> : (
+              <div className="h-[220px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={salesTrend}>
+                    <defs><linearGradient id="dashboardSales" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#6ee7b7" stopOpacity={0.22} /><stop offset="95%" stopColor="#6ee7b7" stopOpacity={0} /></linearGradient></defs>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#334155" />
+                    <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 700, fill: '#cbd5e1' }} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 700, fill: '#cbd5e1' }} tickFormatter={(value) => `₹${value}`} />
+                    <Tooltip contentStyle={{ color: "#0f172a" }} formatter={(value) => [currency(value), 'Sales']} labelFormatter={(label) => label} />
+                    <Area type="monotone" dataKey="amount" stroke="#6ee7b7" strokeWidth={2.5} fill="url(#dashboardSales)" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <div className="grid grid-cols-1 min-[370px]:grid-cols-3 gap-3">
+          {counts.map(({ label, value, detail, icon: Icon, tone }) => (
+            <div key={label} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 xl:p-4 shadow-sm transition-shadow hover:shadow-md">
               <div className="relative">
                 <div className="min-w-0">
-                  <p className="pr-8 text-xs font-semibold text-slate-600">{label}</p>
+                  <p className="sm:pr-8 text-xs font-semibold text-slate-600">{label}</p>
                   <p className="mt-4 break-words text-lg font-bold tabular-nums tracking-tight text-slate-900">{value}</p>
                   <p className="mt-1 text-xs text-slate-500">{detail}</p>
                 </div>
-                <div className={cn('absolute -top-1 right-0 rounded-lg p-1.5', KPI_TONES[tone])}><Icon size={18} /></div>
+                <div className={cn('absolute -top-1 right-0 hidden sm:block rounded-lg p-1.5', KPI_TONES[tone])}><Icon size={18} /></div>
               </div>
             </div>
           ))}
         </div>
 
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <SectionHeader icon={AlertTriangle} title="Stock alerts" detail={alertCount + ' products'} />
+          {!alertCount && <EmptyState>No active inventory alerts</EmptyState>}
+          <div className="space-y-2">
+            {groups.map(([label, rows, tone]) => rows.length > 0 && (
+              <div key={label}>
+                <h3 className="py-2 text-sm font-semibold">{label} ({rows.length})</h3>
+                {(expanded ? rows : rows.slice(0, 3)).map(product => (
+                  <div key={product.id} className={cn('mb-1 flex justify-between gap-2 rounded-lg p-3 text-xs', tone)}>
+                    <span className="break-words">{product.name || product.itname || product.id}</span>
+                    <span>{label === 'Stock unknown' ? '—' : product.stock ?? product.opstock}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+          {groups.some(([, rows]) => rows.length > 3) && (
+            <button aria-expanded={expanded} onClick={() => setExpanded(value => !value)}
+              className="mt-2 rounded-lg p-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50">
+              {expanded ? 'Show less' : 'View all alerts'}
+            </button>
+          )}
+        </section>
+
         <section className="rounded-xl border border-slate-200 bg-slate-900 p-5 text-white shadow-sm">
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-col gap-4 xl:flex-row md:items-center md:justify-between">
             <div className="flex items-center gap-3">
-              <div className="rounded-lg bg-blue-600 p-3"><Globe size={22} /></div>
+              <div className="rounded-lg bg-emerald-700 p-3"><Globe size={22} /></div>
               <div>
                 <h2 className="text-sm font-black uppercase tracking-widest">Customer Web Portal</h2>
-                <p className="mt-1 text-xs text-slate-400">Share the live customer storefront for this tenant.</p>
+                <p className="mt-1 text-xs text-slate-400">Copy your storefront link to share with customers.</p>
               </div>
             </div>
-            <div className="flex w-full flex-col gap-2 sm:flex-row md:w-auto">
-              <code className="min-w-0 break-all rounded-lg bg-slate-800 px-3 py-2 text-xs text-blue-300">{storeUrl || 'Store link unavailable'}</code>
-              <button onClick={copyStoreLink} disabled={!storeUrl} className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-black uppercase tracking-wider hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50">
+            <div className="flex w-full flex-col gap-2 sm:flex-row xl:w-auto min-w-0">
+              <code className="min-w-0 break-all rounded-lg bg-slate-800 px-3 py-2 text-xs text-emerald-200">{storeUrl || 'Store link unavailable'}</code>
+              <button onClick={copyStoreLink} disabled={!storeUrl} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-black uppercase tracking-wider hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">
                 <Copy size={14} /> Copy store link
               </button>
             </div>
           </div>
         </section>
-
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-          <section className="xl:col-span-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <SectionHeader icon={TrendingUp} title="7-Day Paid Sales Trend" detail="Eligible paid orders · local date" />
-            {safeOrders.length === 0 ? <EmptyState>No sales trend available yet</EmptyState> : (
-              <div className="h-[220px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={salesTrend}>
-                    <defs><linearGradient id="dashboardSales" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#2563eb" stopOpacity={0.22} /><stop offset="95%" stopColor="#2563eb" stopOpacity={0} /></linearGradient></defs>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                    <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 700, fill: '#64748b' }} />
-                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 700, fill: '#64748b' }} tickFormatter={(value) => `₹${value}`} />
-                    <Tooltip formatter={(value) => [currency(value), 'Sales']} labelFormatter={(label) => label} />
-                    <Area type="monotone" dataKey="amount" stroke="#2563eb" strokeWidth={2.5} fill="url(#dashboardSales)" />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </section>
-
-          <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <SectionHeader icon={AlertTriangle} title="Inventory Intelligence" />
-            {inventoryAlerts.lowStock.length === 0 && inventoryAlerts.outOfStock.length === 0 ? <EmptyState>No active inventory alerts</EmptyState> : (
-              <div className="space-y-2">
-                {inventoryAlerts.outOfStock.slice(0, 3).map((product) => <div key={`out-${product.id}`} className="flex items-center justify-between rounded-lg border border-red-100 bg-red-50 p-3"><span className="truncate text-xs font-black text-red-900">{product.name || product.itname}</span><span className="text-[10px] font-black uppercase text-red-600">Out of stock</span></div>)}
-                {inventoryAlerts.lowStock.slice(0, 3).map((product) => <div key={`low-${product.id}`} className="flex items-center justify-between rounded-lg border border-amber-100 bg-amber-50 p-3"><span className="truncate text-xs font-black text-amber-900">{product.name || product.itname}</span><span className="text-[10px] font-black uppercase text-amber-600">Low stock</span></div>)}
-              </div>
-            )}
-          </section>
-        </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -339,7 +337,7 @@ export default function DashboardView(props) {
           </section>
 
           <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <SectionHeader icon={BarChart3} title="Top Categories" />
+            <SectionHeader icon={BarChart3} title="Top Categories" detail="Last 30 days of items" />
             {categoryData.length === 0 ? <EmptyState>No category sales data yet</EmptyState> : (
               <div className="h-[190px]"><ResponsiveContainer width="100%" height="100%"><BarChart data={categoryData} layout="vertical" margin={{ left: 10, right: 12 }}><XAxis type="number" hide /><YAxis dataKey="name" type="category" axisLine={false} tickLine={false} width={90} tick={{ fontSize: 10, fontWeight: 800, fill: '#475569' }} /><Tooltip formatter={(value) => currency(value)} /><Bar dataKey="amount" fill="#2563eb" radius={[0, 4, 4, 0]} barSize={16} /></BarChart></ResponsiveContainer></div>
             )}

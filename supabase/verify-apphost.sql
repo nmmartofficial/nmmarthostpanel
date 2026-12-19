@@ -1,0 +1,60 @@
+-- Read-only AppHost comparison. Review every returned row before any release.
+with expected(version,name) as (values
+  ('20260920000000','add_cart_items'),
+  ('20260920000001','fix_order_rpc_text_types'),
+  ('20260920000002','fix_website_order_insert_columns'),
+  ('20260920000003','use_sequential_website_order_numbers'),
+  ('20260920000004','store_website_order_item_details'),
+  ('20261003000008','start_website_order_numbers_at_00001'),
+  ('20261004000011','add_push_notification_pipeline'),
+  ('20261006000013','add_secure_website_delivery_checkout'),
+  ('20261008000014','add_flat_checkout_fallback'),
+  ('20261009000017','restrict_public_asset_mutations'),
+  ('20261010000018','enforce_app_checkout_delivery_limit'),
+  ('20261011000019','secure_customer_address_location_and_defaults'),
+  ('20261012000020','enforce_app_checkout_eight_km_radius'),
+  ('20261013000022','enforce_road_delivery_checkout'),
+  ('20261105000002','add_push_broadcasts'),
+  ('20261214000001','place_app_order_with_wallet'),
+  ('20261215000001','pincode_delivery_allowlist'),
+  ('20261217150207','nm_admin_push_one_time_ticket'),
+  ('20261217150329','nm_admin_push_switch_to_private_ticket'),
+  ('20261217152502','fix_stock_log_trigger'),
+  ('20261217152618','customer_view_access'),
+  ('20261217153125','support_threads_scoped_to_customer_and_company'),
+  ('20261217153705','remove_client_truncate'),
+  ('20261217154842','allow_zero_product_stock'),
+  ('20261218084726','protect_order_history'),
+  ('20261218084956','order_status_and_cancellation'),
+  ('20261218091432','mobile_home_layout_and_sellers'),
+  ('20261218145225','companies_active_admin_own_store_read'),
+  ('20261219171314','harden_trigger_function_permissions_and_timestamp_path'),
+  ('20261219171544','restrict_anonymous_writes_to_admin_master_tables'),
+  ('20261219171625','restrict_master_writes_to_verified_admin_identity'),
+  ('20261219171834','restrict_inventory_rpc_to_authenticated_and_catalog_anonymous_writes'),
+  ('20261219172051','harden_admin_identity_and_verification_search_paths'),
+  ('20261219172401','enforce_unique_pos_checkout_retry_keys'),
+  ('20261219173040','save_private_pos_rollback_checkpoint')
+), routines(signature) as (values
+  ('public.admin_adjust_wallet_atomic(bigint, bigint, text, numeric, text, text)'),
+  ('public.admin_update_order_status(bigint, text)'),
+  ('public.authorize_pos_override(text, bigint, numeric, numeric, uuid, text, text, text)'),
+  ('public.create_purchase_atomic(jsonb)'),
+  ('public.place_order_atomic(jsonb)'),
+  ('public.pos_cashier_shift_close(bigint, numeric, uuid, text, uuid)'),
+  ('public.pos_cashier_shift_current(uuid, text)'),
+  ('public.pos_cashier_shift_open(uuid, text, numeric, uuid)'),
+  ('public.pos_cashier_shift_record_movement(bigint, text, numeric, text, uuid, text, uuid)'),
+  ('public.pos_held_bill_delete(uuid, bigint, text)'),
+  ('public.pos_held_bill_resume(uuid, bigint, text)'),
+  ('public.pos_held_bill_save(uuid, bigint, text, jsonb, jsonb, numeric)'),
+  ('public.pos_held_bills_list(bigint, text)'),
+  ('public.pos_layout_settings_save(bigint, text, jsonb)'),
+  ('public.pos_order_returnable_items(bigint, text, uuid)'),
+  ('public.process_pos_return(bigint, text, uuid, jsonb, text, uuid)')
+), relations(rel) as (values ('public.orders'),('public.order_items'),('public.products'),('public.purchases'))
+select 'history mismatch' as issue, coalesce(e.version,m.version) as item
+from expected e full join supabase_migrations.schema_migrations m using (version)
+where e.version is null or m.version is null or e.name is distinct from m.name or coalesce(cardinality(m.statements),0)=0
+union all select 'missing function',signature from routines where to_regprocedure(signature) is null
+union all select 'missing table',rel from relations where to_regclass(rel) is null;

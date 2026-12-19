@@ -71,7 +71,7 @@ function POSViewContent({
   // --- Performance Diagnostics ---
   const renderCount = useRef(0);
   const mountTime = useRef(Date.now());
-  if (process.env.NODE_ENV === 'development') {
+  if (import.meta.env.DEV) {
     renderCount.current++;
   }
 

@@ -21,6 +21,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { failedInputs, refreshStatus } from './utils/reportStatus';
+import { storeZone } from './utils/reporting';
+import { mayOpenTab } from './utils/workspaceAccess';
 import { getTabIdFromRouteSegment, getTabRouteSegment } from './utils/tabRoutes';
 import { dbSync } from './dbSync';
 import { DB_SCHEMA, roleForAdmin } from './dbSchema';
@@ -372,18 +375,14 @@ export default function App({ company, isTenantMode, companySlug }) {
   }, []);
 
   const isAuthorized = isAuthenticated;
-  const [currentUser, setCurrentUser] = useState(() => authUser || secureStorage.getItem('nm_user_data'));
+  const currentUser = authUser;
   const syncSubscriptionManagerRef = useRef(null);
   if (!syncSubscriptionManagerRef.current) {
     syncSubscriptionManagerRef.current = createSmartSyncSubscriptionManager(smartSync);
   }
-  const [activeTab, setActiveTabState] = useState(() => {
-    const routeSegment = window.location.pathname.split('/').filter(Boolean).pop();
-    const requestedTab = new URLSearchParams(window.location.search).get('tab');
-    return requestedTab === 'Orders'
-      ? 'Orders'
-      : getTabIdFromRouteSegment(routeSegment) || sessionStorage.getItem('nm_active_tab') || 'Dashboard';
-  });
+  const activeTab = getTabIdFromRouteSegment(location.pathname.split('/').filter(Boolean).at(-1));
+  const isAllowed = useCallback(tab => mayOpenTab(authUser?.role, tab, isTenantMode),
+    [authUser?.role, isTenantMode]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [customerMode, setCustomerMode] = useState(false);
   const [showProfileOverlay, setShowProfileOverlay] = useState(false);
@@ -400,29 +399,10 @@ export default function App({ company, isTenantMode, companySlug }) {
 
   const setActiveTab = useCallback((nextTab) => {
     const tabId = typeof nextTab === 'function' ? nextTab(activeTab) : nextTab;
-    if (!tabId) return;
-
-    setActiveTabState(tabId);
-    sessionStorage.setItem('nm_active_tab', tabId);
-
+    if (!isAllowed(tabId)) return;
     const basePath = isTenantMode && companySlug ? `/${companySlug}` : '';
     navigate(`${basePath}/${getTabRouteSegment(tabId)}`);
-  }, [activeTab, companySlug, isTenantMode, navigate]);
-
-  useEffect(() => {
-    const routeSegment = location.pathname.split('/').filter(Boolean).pop();
-    const routeTab = getTabIdFromRouteSegment(routeSegment);
-    if (routeTab && routeTab !== activeTab) {
-      setActiveTabState(routeTab);
-      sessionStorage.setItem('nm_active_tab', routeTab);
-    }
-  }, [activeTab, location.pathname]);
-
-  useEffect(() => {
-    if (authUser) {
-      setCurrentUser(authUser);
-    }
-  }, [authUser]);
+  }, [activeTab, companySlug, isTenantMode, navigate, isAllowed]);
 
   useEffect(() => {
     const unlockNotificationAudio = async () => {
@@ -616,6 +596,9 @@ export default function App({ company, isTenantMode, companySlug }) {
   const [loyaltyTransactions, setLoyaltyTransactions] = useState([]);
   const [loyaltyTiers, setLoyaltyTiers] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [reportStatus, setReportStatus] = useState({});
+  const [reportReady, setReportReady] = useState(isLocalPosTestMode && !isLocalPosReadOnlyMode);
+  const reportZone = storeZone(authCompany?.timezone);
   const [inventoryError, setInventoryError] = useState('');
   const productsRef = useRef(products);
   const productsScopeRef = useRef(null);
@@ -798,11 +781,6 @@ export default function App({ company, isTenantMode, companySlug }) {
     return () => clearInterval(intervalId);
   }, [festivals]);
 
-  // Keep tab selection isolated across browser tabs while preserving it on refresh.
-  useEffect(() => {
-    sessionStorage.setItem('nm_active_tab', activeTab);
-  }, [activeTab]);
-
   // Apply Dark Mode to Document and Save to LocalStorage
   useEffect(() => {
     localStorage.setItem('nm_dark_mode', darkMode);
@@ -908,7 +886,7 @@ export default function App({ company, isTenantMode, companySlug }) {
     ...GLOBAL_SYNC_RESOURCES,
     ...(PAGE_SYNC_RESOURCES[activeTab] || [])
   ]), [activeTab]);
-  const refreshSyncResource = useCallback(async (resource, options = {}) => {
+  const loadSyncResource = useCallback(async (resource, options = {}) => {
     const fetchList = async (table, query) => {
       const rows = await dbSync.fetch(table, { ...query, throwOnError: true });
       if (!storeKey || storeKey !== currentStore.current) throw new Error('Store selection changed');
@@ -1098,6 +1076,21 @@ export default function App({ company, isTenantMode, companySlug }) {
     return rows;
   }, [commitInventoryRows, currentUser?.company_code, currentUser?.tenant_id, fetchInventoryRows, storeKey]);
 
+  const refreshSyncResource = useCallback(async (resource, options) => {
+    try {
+      const rows = await loadSyncResource(resource, options);
+      if (storeKey === currentStore.current && Array.isArray(rows)) {
+        setReportStatus(previous => refreshStatus(previous, resource, true));
+      }
+      return rows;
+    } catch (error) {
+      if (storeKey === currentStore.current) {
+        setReportStatus(previous => refreshStatus(previous, resource, false));
+      }
+      throw error;
+    }
+  }, [loadSyncResource, storeKey]);
+
   const fetchInitialData = useCallback(async (force = false, silent = false, options = {}) => {
     if (isLocalPosTestMode && !isLocalPosReadOnlyMode) {
       setLoading(false);
@@ -1172,7 +1165,14 @@ export default function App({ company, isTenantMode, companySlug }) {
         throwOnError: true
       };
 
-      const readTable = (name, query={}) => dbSync.fetch(name, {...query, throwOnError:true});
+      const outcomes = new Map();
+      const readTable = async (name, query = {}) => {
+        outcomes.set(name, false);
+        const rows = await dbSync.fetch(name, { ...query, throwOnError: true });
+        if (!Array.isArray(rows)) throw new Error('Invalid list response for ' + name);
+        outcomes.set(name, true);
+        return rows;
+      };
       const results = await Promise.allSettled([
         fetchInventoryRows(productsQuery),
         readTable(DB_SCHEMA.CATEGORIES.table, { order: { column: 'name', ascending: true } }),
@@ -1250,11 +1250,13 @@ export default function App({ company, isTenantMode, companySlug }) {
       const orderItemsData = getData(27);
       const hsnMasterData = getData(29);
 
+      outcomes.set(DB_SCHEMA.PRODUCTS.table, false);
       let currentProducts = productsRef.current;
       if (results[0]?.status === 'fulfilled') {
         try {
           productsIncludeDeletedRef.current = Boolean(options?.productsIncludeDeleted);
           currentProducts = commitInventoryRows(productsData);
+          outcomes.set(DB_SCHEMA.PRODUCTS.table, true);
         } catch (error) {
           pendingInventoryReconciliationRef.current = true;
           setInventoryError('Inventory could not be refreshed. Previously loaded items are kept.');
@@ -1266,6 +1268,12 @@ export default function App({ company, isTenantMode, companySlug }) {
         console.error('[Inventory fetch] Initial inventory refresh failed:', results[0]?.reason);
         toast.error('Inventory could not be refreshed. Existing items were kept.');
       }
+      setReportStatus(previous => {
+        let next = previous;
+        for (const [name, ok] of outcomes) next = refreshStatus(next, name, ok);
+        return { ...next, failed: false };
+      });
+      setReportReady(true);
       if (results[1].status === 'fulfilled') setCategories(categoriesData);
       if (results[2].status === 'fulfilled') setOrders(ordersData);
       if (results[27].status === 'fulfilled') setOrderItems(orderItemsData);
@@ -1357,6 +1365,7 @@ export default function App({ company, isTenantMode, companySlug }) {
         smartSync.invalidateResource(DB_SCHEMA.PRODUCTS.table);
       }
     } catch (error) {
+      if (storeKey === currentStore.current) setReportStatus(previous => ({ ...previous, failed: true }));
       console.error('[Admin refresh]', error.message);
       toast.error('Store refresh failed. Check your connection and try again.');
     } finally {
@@ -1676,11 +1685,6 @@ export default function App({ company, isTenantMode, companySlug }) {
   const userRole = authUser?.role;
   const roleData = useMemo(() => roleForAdmin(userRole), [userRole]);
 
-  const isAllowed = useCallback((tabId) => {
-    if (roleData.allowedTabs.includes('*')) return true;
-    return roleData.allowedTabs.includes(tabId);
-  }, [roleData]);
-
   const navigationConfig = useMemo(() => {
     const raw = appConfig?.navigation_config ?? appConfig?.nav_config ?? appConfig?.menu_config ?? DEFAULT_NAVIGATION_CONFIG;
     let parsed = raw;
@@ -1855,7 +1859,7 @@ export default function App({ company, isTenantMode, companySlug }) {
               </div>
               <button
                 type="button"
-                onClick={() => setActiveTab('Dashboard')}
+                onClick={() => setActiveTab(isAllowed('Dashboard') ? 'Dashboard' : 'POS')}
                 aria-label="Go to dashboard"
                 className="lg:hidden flex items-center gap-2 text-blue-800 dark:text-white"
               >
@@ -1867,7 +1871,7 @@ export default function App({ company, isTenantMode, companySlug }) {
 
             {/* Home Button: desktop only; mobile home is beside the brand */}
             <button
-              onClick={() => setActiveTab('Dashboard')}
+              onClick={() => setActiveTab(isAllowed('Dashboard') ? 'Dashboard' : 'POS')}
               className="hidden lg:flex items-center gap-1.5 bg-blue-600 text-white px-3 py-1.5 rounded-md text-xs font-black uppercase tracking-tighter hover:bg-blue-700 transition-all shadow-md"
             >
               <Home size={14} />
@@ -2056,17 +2060,19 @@ export default function App({ company, isTenantMode, companySlug }) {
               >
                 <Maximize2 size={16} />
               </button>
-              <button
-                aria-label="Notifications" onClick={() => setActiveTab('Notifications')}
-                className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-md transition-all relative"
-              >
-                <Bell size={16} />
-                {notifications.filter(n => !n.is_read).length > 0 && (
-                  <span className="absolute top-1 right-1 w-3 h-3 bg-red-500 text-white text-[7px] font-black rounded-full border border-white flex items-center justify-center">
-                    {notifications.filter(n => !n.is_read).length}
-                  </span>
-                )}
-              </button>
+              {isAllowed('Notifications') && (
+                <button
+                  aria-label="Notifications" onClick={() => setActiveTab('Notifications')}
+                  className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-md transition-all relative"
+                >
+                  <Bell size={16} />
+                  {notifications.filter(n => !n.is_read).length > 0 && (
+                    <span className="absolute top-1 right-1 w-3 h-3 bg-red-500 text-white text-[7px] font-black rounded-full border border-white flex items-center justify-center">
+                      {notifications.filter(n => !n.is_read).length}
+                    </span>
+                  )}
+                </button>
+              )}
             </div>
 
             {/* Profile Section on Right */}
@@ -2439,7 +2445,7 @@ export default function App({ company, isTenantMode, companySlug }) {
             <Suspense fallback={<ModuleLoadingFallback title={`Loading ${activeTab}...`} />}>
               {renderTabContent(activeTab, {
                   activeTab, setActiveTab, currentUser,
-                  isAllowed, isTenantMode,
+                  isAllowed, isTenantMode, reportStatus, reportReady, reportZone,
                   stats, appConfig, appConfigRows, appConfigLoadError, banners, categories, subcategories, brands, products, orders, orderItems: orderItems || [], users, coupons, dataReady: hasLoadedInitialDataRef.current, loading, inventoryError,
                   offers, pincodes, homeConfig, walletTx, wallets, addresses, cart, wishlist, adminUsers, credits, deliveryBoys, deliveryCustomers,
                   purchases, departments, units, accounts, inventoryLogs, expenses, festivals, previewFestival, activeFestival,
@@ -8514,6 +8520,28 @@ function renderTabContent(activeTab, props) {
   if (!props.isAllowed?.(activeTab)) {
     return <div role="alert" className="rounded-xl bg-amber-50 p-5 text-amber-900">Your role does not include this page.</div>;
   }
+  if (['Dashboard', 'Analytics', 'ProfitLoss'].includes(activeTab)) {
+    const missing = failedInputs(activeTab, props.reportStatus);
+    if (props.reportStatus.failed || missing.length) {
+      return (
+        <section role="alert" className="m-4 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+          <h2 className="font-bold">Report unavailable until data is refreshed</h2>
+          <ul className="my-3">
+            {missing.map(({ name, lastSuccess }) => (
+              <li key={name}>{name} · {lastSuccess
+                ? 'Last loaded ' + new Date(lastSuccess).toLocaleString('en-IN', { timeZone: props.reportZone }) + ' ' + props.reportZone
+                : 'No successful load'}</li>
+            ))}
+          </ul>
+          <button className="rounded-lg bg-slate-900 px-4 py-2 text-white" disabled={props.loading}
+            onClick={() => props.fetchInitialData(true, false, { fullRefresh: true })}>
+            {props.loading ? 'Refreshing…' : 'Retry refresh'}
+          </button>
+        </section>
+      );
+    }
+    if (!props.reportReady) return <ModuleLoadingFallback title="Loading report data…" />;
+  }
   switch (activeTab) {
     // Essential admin-management views only
     case 'CompanyManagement': return <CompanyManagement />;
@@ -8536,7 +8564,7 @@ function renderTabContent(activeTab, props) {
     case 'POS': return <POSView orders={props.orders} {...props} />;
     case 'SelfCheckout': return <SelfCheckoutView orders={props.orders} products={props.products} fetchInitialData={props.fetchInitialData} appConfig={props.appConfig} customerMode={props.customerMode} setCustomerMode={props.setCustomerMode} />;
     case 'LoyaltyManagement': return <LoyaltyManagementView {...props} />;
-    case 'ProfitLoss': return <ProfitLossView orders={props.orders} purchases={props.purchases} expenses={props.expenses} currentUser={props.currentUser} />;
+    case 'ProfitLoss': return <ProfitLossView reportZone={props.reportZone} orders={props.orders} purchases={props.purchases} expenses={props.expenses} currentUser={props.currentUser} />;
 
     // Inventory and master management
     case 'StockAlerts': return <StockAlertsView products={props.products} fetchInitialData={props.fetchInitialData} />;

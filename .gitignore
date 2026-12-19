@@ -32,7 +32,11 @@ dist-ssr
 # Temporary zip files
 src/dbSync.zip
 
-scripts/
+/scripts/*
+!/scripts/nm-sahayak-local.js
+!/scripts/nm-sahayak-local.test.js
+!/scripts/run-tests.js
+!/scripts/tests.json
 
 # Supabase temp files (may contain connection strings, project refs)
 supabase/.temp/

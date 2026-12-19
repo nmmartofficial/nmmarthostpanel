@@ -1,3 +1,4 @@
+import { stockAlerts } from '../utils/reporting';
 import React, { useMemo } from 'react';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
@@ -18,7 +19,7 @@ import {
 
 const COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899'];
 
-export default function AnalyticsView({ orders, products, orderItems = [], currentUser }) {
+export default function AnalyticsView({ orders, products, orderItems = [], reportZone, currentUser }) {
   const safeOrders = useMemo(
     () => filterRowsToCurrentStore(orders, currentUser),
     [orders, currentUser]
@@ -31,13 +32,14 @@ export default function AnalyticsView({ orders, products, orderItems = [], curre
     () => filterRowsToCurrentStore(orderItems, currentUser),
     [orderItems, currentUser]
   );
-  const salesTrendData = useMemo(() => buildSalesTrendData(safeOrders), [safeOrders]);
+  const alerts = useMemo(() => stockAlerts(safeProducts), [safeProducts]);
+  const salesTrendData = useMemo(() => buildSalesTrendData(safeOrders, new Date(), reportZone), [safeOrders, reportZone]);
   const statusData = useMemo(() => buildStatusData(safeOrders), [safeOrders]);
   const categoryData = useMemo(
     () => buildCategoryData(safeOrderItems, safeProducts, safeOrders),
     [safeOrderItems, safeProducts, safeOrders]
   );
-  const metrics = useMemo(() => buildAnalyticsMetrics(safeOrders), [safeOrders]);
+  const metrics = useMemo(() => buildAnalyticsMetrics(safeOrders, new Date(), reportZone), [safeOrders, reportZone]);
   const topSellingProducts = useMemo(
     () => buildTopSellingProducts(safeOrderItems, safeProducts, safeOrders),
     [safeOrderItems, safeProducts, safeOrders]
@@ -183,9 +185,10 @@ export default function AnalyticsView({ orders, products, orderItems = [], curre
             <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest mb-6">Inventory Health</h3>
             <div className="space-y-4 flex-1 flex flex-col justify-center">
               {[
-                { label: 'Low Stock', count: safeProducts.filter(p => p.stock > 0 && p.stock <= 5).length, color: 'bg-amber-500' },
-                { label: 'Out of Stock', count: safeProducts.filter(p => p.stock <= 0).length, color: 'bg-red-500' },
-                { label: 'Healthy Stock', count: safeProducts.filter(p => p.stock > 5).length, color: 'bg-emerald-500' },
+                { label: 'Low Stock', count: alerts.lowStock.length, color: 'bg-amber-500' },
+                { label: 'Out of Stock', count: alerts.outOfStock.length, color: 'bg-red-500' },
+                { label: 'Unknown Stock', count: alerts.unknown.length, color: 'bg-slate-400' },
+                { label: 'In Stock Above Threshold', count: safeProducts.length - alerts.unknown.length - alerts.outOfStock.length - alerts.lowStock.length, color: 'bg-emerald-500' },
               ].map((item, i) => (
                 <div key={i} className="space-y-1">
                   <div className="flex justify-between items-end">

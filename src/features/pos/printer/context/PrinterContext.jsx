@@ -134,7 +134,7 @@ export const PrinterProvider = ({ children }) => {
     setLastPrintedAt,
     setLoading,
     setError,
-    resetPrinter: useCallback(() => {
+    resetPrinter: () => {
       setPrinterId(initialPrinterState.printerId);
       setPrinterName(initialPrinterState.printerName);
       setPrinterType(initialPrinterState.printerType);
@@ -148,7 +148,7 @@ export const PrinterProvider = ({ children }) => {
       setError(initialPrinterState.error);
       setValidationErrors(initialPrinterState.validationErrors);
       setConfigurations(initialPrinterState.configurations);
-    }, []),
+    },
     createConfiguration,
     validateConfiguration,
     clearValidation,

@@ -59,7 +59,7 @@ const HardwareDashboard = memo(() => {
 
             <div className="flex-1 overflow-y-auto p-8 custom-scrollbar bg-slate-50 space-y-8">
               {/* Production Certification Report (Dev Only) */}
-              {process.env.NODE_ENV === 'development' && (
+              {import.meta.env.DEV && (
                 <div className="bg-white border-2 border-primary-600/20 rounded-[2.5rem] p-8 space-y-6 shadow-xl shadow-primary-900/5 relative overflow-hidden">
                   <div className="absolute top-0 right-0 p-4 opacity-5">
                     <ShieldCheck size={120} className="text-primary-600" />
@@ -111,7 +111,7 @@ const HardwareDashboard = memo(() => {
               )}
 
               {/* Performance Diagnostics (Dev Only) */}
-              {process.env.NODE_ENV === 'development' && performanceData && (
+              {import.meta.env.DEV && performanceData && (
                 <div className="bg-slate-900 text-emerald-400 p-4 rounded-2xl font-mono text-[10px] space-y-1">
                   <p>» RENDER_COUNT: {performanceData.renderCount}</p>
                   <p>» UPTIME: {performanceData.uptime}s</p>
