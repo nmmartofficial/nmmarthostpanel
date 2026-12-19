@@ -91,6 +91,10 @@ export default function MasterListView({ title, table, bucket, fields, data, upl
   const isAccountMaster = table === DB_SCHEMA.ACCOUNTS.table;
   const isAdminUserMaster = table === DB_SCHEMA.ADMIN_USERS.table;
   const isBannerMaster = table === DB_SCHEMA.BANNERS.table;
+  const tableFields = isBannerMaster
+    ? fields.filter(field => field.name !== 'link_id' || field.type === 'product-multi-search')
+      .map(field => field.name === 'link_id' ? { ...field, label: 'Linked Item' } : field)
+    : fields;
   const hasMultiProductField = fields.some((field) => field.type === 'product-multi-search');
   const selectedProducts = (relatedData.products || []).filter((product) =>
     selectedProductIds.some((id) => String(id) === String(product.id))
@@ -698,7 +702,7 @@ if (requiredField) {
         toast.error('Choose a banner placement');
         return;
       }
-      if (!['none', 'product', 'category', 'url'].includes(linkType)) {
+      if (!['none', 'product', 'category', 'brand', 'url'].includes(linkType)) {
         toast.error('Choose a valid banner click action');
         return;
       }
@@ -715,6 +719,12 @@ if (requiredField) {
         );
         if (missingProduct) {
           toast.error('A linked product is no longer available. Select a valid product.');
+          return;
+        }
+      } else if (linkType === 'brand') {
+        const options = fields.find(field => field.name === 'link_id' && field.type === 'select')?.options || [];
+        if (!options.some(option => option.value === String(formData.link_id || '').trim())) {
+          toast.error('Choose an active brand for this banner');
           return;
         }
       } else if (linkType === 'category') {
@@ -820,6 +830,8 @@ if (requiredField) {
             ? selectedProductIds
             : parseLinkedProductIds(finalData.link_id || finalData.linked_product_id);
           bannerActionFields = buildBannerActionFields({ linkType, productIds });
+        } else if (linkType === 'brand') {
+          bannerActionFields = buildBannerActionFields({ linkType, brandId: finalData.link_id });
         } else if (linkType === 'category') {
           bannerActionFields = buildBannerActionFields({ linkType, categoryId: finalData.link_id });
         } else if (linkType === 'url') {
@@ -1174,7 +1186,7 @@ if (requiredField) {
                   />
                 </th>
                 <th className="px-4 py-4 text-[9px] font-black text-neutral-500 uppercase tracking-widest w-16">SNo.</th>
-                {fields.map((f, i) => (
+                {tableFields.map((f, i) => (
                   <th
                     key={`${f.name}-${f.type}`}
                     className={cn(
@@ -1194,7 +1206,7 @@ if (requiredField) {
                   <tr key={i} className="animate-pulse">
                     <td className="px-4 py-4 w-12"><div className="h-4 bg-slate-100 rounded w-4 mx-auto" /></td>
                     <td className="px-4 py-4 w-16"><div className="h-4 bg-slate-100 rounded w-8" /></td>
-                    {fields.map((_, idx) => (
+                    {tableFields.map((_, idx) => (
                       <td key={idx} className={cn("px-4 py-4", idx > 1 && "hidden md:table-cell")}>
                         <div className="h-4 bg-slate-50 rounded w-full" />
                       </td>
@@ -1221,7 +1233,7 @@ if (requiredField) {
                   <td className="px-4 py-3 text-[10px] font-black text-neutral-400">
                     {(currentPage - 1) * rowsPerPage + index + 1}
                   </td>
-                  {fields.map((f, i) => (
+                  {tableFields.map((f, i) => (
                     <td
                       key={`${f.name}-${f.type}`}
                       className={cn(
@@ -1255,6 +1267,14 @@ if (requiredField) {
                         )}>
                           {item[f.name] ? 'Active' : 'Inactive'}
                         </span>
+                      ) : isBannerMaster && f.name === 'link_id' && item.link_type === 'brand' ? (
+                        <span className="text-[10px] font-bold text-neutral-700">
+                          {relatedData.brands?.find(brand => String(brand.id) === String(item.link_id))?.name || item.link_id}
+                        </span>
+                      ) : isBannerMaster && f.name === 'link_id' && item.link_type === 'category' ? (
+                        <span className="text-[10px] font-bold text-neutral-700">
+                          {relatedData.categories?.find(category => String(category.id) === String(item.link_id))?.name || item.link_id}
+                        </span>
                       ) : f.type === 'product-multi-search' ? (
                         <span className="text-[10px] font-bold text-neutral-700">
                           {parseLinkedProductIds(item[f.name]).map((id) => getProductDisplayName((relatedData.products || []).find((product) => String(product.id) === String(id))) || id).join(', ') || '-'}
@@ -1266,10 +1286,6 @@ if (requiredField) {
                       ) : f.type === 'category-search' || f.name === 'category_id' ? (
                         <span className="text-[10px] font-bold text-neutral-700">
                           {relatedData.categories?.find(c => c.id === item[f.name])?.name || item[f.name]}
-                        </span>
-                      ) : isBannerMaster && item.link_type === 'category' && f.name === 'link_id' ? (
-                        <span className="text-[10px] font-bold text-neutral-700">
-                          {relatedData.categories?.find((category) => String(category.id) === String(item.link_id))?.name || item.link_id}
                         </span>
                       ) : (
                         <span className="text-[10px] font-bold text-neutral-700">{item[f.name]}</span>
@@ -1375,7 +1391,7 @@ if (requiredField) {
                 </tr>
               )) : (
                 <tr>
-                  <td colSpan={fields.length + 3} className="px-4 py-20 text-center">
+                  <td colSpan={tableFields.length + 3} className="px-4 py-20 text-center">
                     <motion.div
                       initial={{ opacity: 0, scale: 0.9 }}
                       animate={{ opacity: 1, scale: 1 }}

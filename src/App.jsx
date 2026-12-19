@@ -6937,6 +6937,7 @@ const BannersView = (props) => (
         { value: 'none', label: 'None' },
         { value: 'product', label: 'Link to Product' },
         { value: 'category', label: 'Link to Category' },
+        { value: 'brand', label: 'Link to Brand' },
         { value: 'url', label: 'Open URL' }
       ]},
       {
@@ -6950,6 +6951,17 @@ const BannersView = (props) => (
         label: 'Linked Category',
         type: 'category-search',
         condition: (formData) => formData.link_type === 'category'
+      },
+      {
+        name: 'link_id',
+        label: 'Linked Brand',
+        type: 'select',
+        required: true,
+        options: (props.brands || [])
+          .filter(brand => brand.is_active !== false && brand.is_deleted !== true && brand.name?.trim() && /^[1-9]\d*$/.test(String(brand.id)))
+          .map(brand => ({ value: String(brand.id), label: brand.name.trim() }))
+          .sort((a, b) => a.label.localeCompare(b.label)),
+        condition: (formData) => formData.link_type === 'brand'
       },
       {
         name: 'link_url',

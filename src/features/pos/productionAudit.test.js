@@ -766,6 +766,10 @@ test('banner action payload resolves selected product, category, URL, and no-act
     link_url: null
   });
   assert.equal(buildBannerActionFields({ linkType: 'url', targetUrl: 'https://example.com/shop' }).action_value, 'https://example.com/shop');
+  assert.deepEqual(buildBannerActionFields({ linkType: 'brand', brandId: ' 42 ', productIds: [12] }), {
+    link_type: 'brand', link_id: '42', linked_product_id: null,
+    action_type: 'brand', action_value: '42', link_url: null
+  });
   assert.equal(buildBannerActionFields({ linkType: 'none' }).link_id, null);
 });
 
@@ -783,6 +787,10 @@ test('Banner Master exposes required placement and target actions, preserving ca
   assert.match(app, /value: 'url', label: 'Open URL'/);
   assert.match(master, /Choose at least one product for this banner/);
   assert.match(master, /Choose a valid category for this banner/);
+  assert.match(app, /value: 'brand', label: 'Link to Brand'/);
+  assert.match(app, /label: 'Linked Brand'/);
+  assert.match(master, /Choose an active brand for this banner/);
+  assert.match(master, /brandId: finalData.link_id/);
   assert.match(master, /hasMultiProductField && \(!isBannerMaster \|\| finalData\.link_type === 'product'\)/);
   assert.match(schema, /action_type: 'action_type', action_value: 'action_value'/);
 });

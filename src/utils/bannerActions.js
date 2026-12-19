@@ -1,4 +1,4 @@
-export const buildBannerActionFields = ({ linkType, productIds = [], categoryId, targetUrl }) => {
+export const buildBannerActionFields = ({ linkType, productIds = [], categoryId, brandId, targetUrl }) => {
   if (linkType === 'product') {
     const uniqueProductIds = [...new Set(productIds.map((id) => String(id).trim()).filter(Boolean))];
     return {
@@ -11,13 +11,13 @@ export const buildBannerActionFields = ({ linkType, productIds = [], categoryId,
     };
   }
 
-  if (linkType === 'category') {
-    const id = String(categoryId || '').trim();
+  if (linkType === 'category' || linkType === 'brand') {
+    const id = String((linkType === 'brand' ? brandId : categoryId) || '').trim();
     return {
-      link_type: 'category',
+      link_type: linkType,
       link_id: id,
       linked_product_id: null,
-      action_type: 'category',
+      action_type: linkType,
       action_value: id,
       link_url: null
     };
