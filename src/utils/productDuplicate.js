@@ -74,12 +74,12 @@ export const checkProductDuplicate = ({
   for (const product of products) {
     if (!product || String(product.id) === String(productId)) continue;
 
-    if (product.is_active === false || product.is_active === 'Inactive' || product.is_active === 'inactive') {
+    if (product.is_active === false || product.is_active === 0 || (typeof product.is_active === 'string' && ['false', 'inactive'].includes(product.is_active.trim().toLowerCase()))) {
       continue;
     }
 
     const candidateName = normalizeProductName(product.name || product.itname || '');
-    const candidateBarcode = normalizeBarcode(product.barcode || '');
+    const candidateBarcode = normalizeBarcode(product.barcode ?? '');
 
     if (normalizedName && candidateName && normalizedName === candidateName) {
       return {
