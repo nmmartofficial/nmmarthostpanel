@@ -222,3 +222,11 @@ test('failed inventory fetches reject and leave the existing cache intact', asyn
   assert.equal(cached.length, 1);
   assert.equal(cached[0].id, 1);
 });
+
+ test('stale full snapshots preserve newer cached stock', () => {
+  const current = product(1, { stock: 3, updated_at: '2026-01-12T00:00:00.000Z' });
+  const rows = [current];
+  assert.equal(reconcileInventoryRows(rows, [product(1, { stock: 9 })]), rows);
+  const newer = product(1, { stock: 2, updated_at: '2026-01-13T00:00:00.000Z' });
+  assert.equal(reconcileInventoryRows(rows, [newer])[0], newer);
+});
