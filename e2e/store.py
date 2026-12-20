@@ -18,6 +18,7 @@ tables = dict(app_config=[dict(**scope,id=6,key='pos_gst_pricing_mode',value='in
 def scenario(browser, width):
     page = browser.new_page(viewport=dict(width=width,height=880), service_workers='block')
     page.set_default_timeout(10000)
+    sales = []
     outage = False
     errors, dialogs, purchases = [], [], []
 
@@ -41,8 +42,19 @@ def scenario(browser, width):
             data = dict(user=user, access_token='fixture', refresh_token='fixture', expires_in=3600, token_type='bearer')
         if key == 'user':
             data = user
+        if key == 'pos_cashier_shift_current':
+            data = dict(id=10,status='open')
+        if key == 'place_order_atomic':
+            sales.append(request.post_data_json['p_payload'])
+            if len(sales) == 1:
+                return route.fulfill(status=409,json={'message':'Synthetic checkout retry'},
+                                     headers={'Access-Control-Allow-Origin':'*'})
+            data = 17
         if key == 'create_purchase_atomic':
             purchases.append(request.post_data_json['p_payload'])
+            if len(purchases) == 1:
+                return route.fulfill(status=409,json={'message':'Synthetic purchase rejected'},
+                                     headers={'Access-Control-Allow-Origin':'*'})
             data = dict(purchase_id=7)
         if request.headers.get('accept') == 'application/vnd.pgrst.object+json' and isinstance(data,list):
             data = data[0] if data else {}
@@ -71,6 +83,22 @@ def scenario(browser, width):
     page.get_by_text('1 items',exact=False).first.wait_for(state='attached')
     assert '150.00' in page.locator('body').inner_text()
     print(width,'POS scan and amount OK')
+    if width < 1024:
+        page.get_by_role('button',name='Products',exact=True).first.click()
+    page.get_by_text('Complete Bill / Payment',exact=True).click()
+    cash = page.get_by_text('Cash Amount',exact=True).locator('..').locator('input')
+    complete = page.get_by_text('Complete Sale (Enter)',exact=True)
+    cash.fill('149')
+    assert complete.is_disabled() and not sales
+    cash.fill('150')
+    complete.click()
+    page.get_by_text('Synthetic checkout retry',exact=False).first.wait_for()
+    complete.click()
+    page.wait_for_function("!document.body.innerText.includes('COMPLETE SALE (ENTER)')")
+    assert len(sales) == 2 and sales[0]['transaction_id'] == sales[1]['transaction_id'], len(sales)
+    assert sales[1]['order_header']['total_amount'] == sales[1]['payment']['amount'] == 150
+    assert sales[1]['order_header']['company_code'] == 'TEST'
+    print(width,'checkout retry OK')
     outage = True
     page.goto(origin+'/stock-alerts')
     retry = page.get_by_text('Retry inventory')
@@ -95,7 +123,11 @@ def scenario(browser, width):
     paid.fill('20')
     submit.click()
     page.wait_for_function("!document.querySelector('fieldset').disabled")
-    assert len(purchases)==1 and purchases[0]['purchase_header']['balance_due']==295, (purchases,dialogs)
+    assert len(purchases)==1 and 'Synthetic purchase rejected' in dialogs[-1],dialogs
+    assert paid.input_value() == '20' and page.get_by_placeholder('INV-001').input_value() == 'A-1'
+    submit.click()
+    page.wait_for_function("!document.querySelector('fieldset').disabled")
+    assert len(purchases)==2 and purchases[1]['purchase_header']['balance_due']==295, (purchases,dialogs)
     assert not errors,errors
     print(width,'purchase OK',dialogs)
     page.close()
