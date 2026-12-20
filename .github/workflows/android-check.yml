@@ -1,0 +1,27 @@
+name: Android debug checks
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run check
+      - run: npx --no-install cap sync android
+      - name: Validate the Android build on the runner
+        working-directory: android
+        run: sh gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest

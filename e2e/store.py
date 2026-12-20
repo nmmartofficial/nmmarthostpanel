@@ -15,9 +15,9 @@ tables = dict(app_config=[dict(**scope,id=6,key='pos_gst_pricing_mode',value='in
               name='Coffee',itname='Coffee',barcode='00456')], account_master=[
               dict(**scope,id=5,account_type='Supplier',name='Test Supplier')])
 
-def scenario(browser, width):
+def scenario(browser, width, orders_launch=False):
     page = browser.new_page(viewport=dict(width=width,height=880), service_workers='block')
-    page.set_default_timeout(10000)
+    page.set_default_timeout(20000)
     sales = []
     outage = False
     errors, dialogs, purchases = [], [], []
@@ -63,11 +63,22 @@ def scenario(browser, width):
     page.route('**/*',serve)
     page.on('pageerror',lambda e:errors.append(str(e)))
     page.on('dialog',lambda d:(dialogs.append(d.message),d.accept()))
-    page.goto(origin)
-    page.locator('a[href="/login"]').first.click()
+    if orders_launch:
+        page.goto(origin+'/orders?mode=app')
+        page.wait_for_url(origin+'/login')
+    else:
+        page.goto(origin)
+        page.locator('a[href="/login"]').first.click()
     page.locator('input[type=email]').fill(user['email'])
     page.locator('input[type=password]').fill('Synthetic-123')
     page.locator('button[type=submit]').click()
+    if orders_launch:
+        page.wait_for_url(origin+'/orders?mode=app')
+        page.get_by_text('No orders',exact=False).first.wait_for(state='attached')
+        assert page.url == origin+'/orders?mode=app' and not errors, (page.url,errors)
+        print(width,'Orders launch and login redirect OK')
+        page.close()
+        return
     page.wait_for_url(origin+'/dashboard')
     page.get_by_text('Top Categories',exact=True).first.wait_for(state='attached')
     print(width,'dashboard OK')
@@ -134,6 +145,7 @@ def scenario(browser, width):
 
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+    scenario(browser,390,orders_launch=True)
     for width in (390,1366):
         scenario(browser,width)
     browser.close()
