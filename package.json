@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "android:add": "npx cap add android",
     "android:sync": "npm run build && npx cap sync android",
-    "android:apk": "npm run android:sync && cd android && gradlew.bat assembleDebug",
+    "android:apk": "npm run android:sync && node scripts/android-apk.mjs",
     "check": "npm run lint && npm test && npm run build"
   },
   "dependencies": {

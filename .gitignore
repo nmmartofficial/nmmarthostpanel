@@ -37,6 +37,8 @@ src/dbSync.zip
 !/scripts/nm-sahayak-local.test.js
 !/scripts/run-tests.js
 !/scripts/tests.json
+!/scripts/android-apk.mjs
+!/scripts/web-release.test.js
 
 # Supabase temp files (may contain connection strings, project refs)
 supabase/.temp/

@@ -1,5 +1,6 @@
 [
   "scripts/nm-sahayak-local.test.js",
+  "scripts/web-release.test.js",
   "src/dbSync.test.js",
   "src/features/pos/hooks/posCartActions.test.js",
   "src/features/pos/productionAudit.test.js",

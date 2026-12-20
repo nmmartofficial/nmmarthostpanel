@@ -1,5 +1,5 @@
 // NM MART - Cache Reset Service Worker
-const CACHE_NAME = 'nm-mart-v3';
+const obsoleteCaches = new Set(['nm-mart-v1', 'nm-mart-v2', 'nm-mart-v3']);
 
 self.addEventListener('install', event => {
   self.skipWaiting();
@@ -8,7 +8,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys => {
-      return Promise.all(keys.map(key => caches.delete(key)));
+      return Promise.all(keys.filter(key => obsoleteCaches.has(key)).map(key => caches.delete(key)));
     }).then(() => self.clients.claim())
   );
 });

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { supabase } from '../supabase';
+import { supabase, authClientReady } from '../supabase';
 import { DB_SCHEMA } from '../dbSchema';
 import { secureStorage } from '../utils/security';
 import { withRetry } from '../utils/retry';
@@ -261,6 +261,8 @@ export const AuthProvider = ({ children }) => {
     };
 
     initAuth();
+    // Public routes remain available when this build has no authentication client.
+    if (!authClientReady || isLocalPosTestMode) return () => { isMounted = false; };
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, authSession) => {
       if (!isMounted) return;

@@ -114,6 +114,7 @@ if (useMock) {
 const finalClient = supabaseInstance || (useMock ? createSilentMockClient() : createExplosiveClient(config.reason || 'Supabase is not configured'));
 
 export const supabase = finalClient;
+export const authClientReady = Boolean(supabaseInstance);
 export const isSupabaseMock = useMock;
 export const supabaseConfig = config;
 
