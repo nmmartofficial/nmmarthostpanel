@@ -20,7 +20,7 @@ function setup(result={data:[],error:null}) {
   globalThis.fakeStore={scope:{tenant_id:5,company_code:'STORE'},from(t){
     calls.push(['from',t]);
     const q=new Proxy({}, {get(_,key){
-      if(key==='then')return resolve=>resolve(result);
+      if(key==='then')return resolve=>resolve(typeof result === 'function' ? result(calls) : result);
       return (...args)=>{calls.push([key,...args]);return q};
     }});
     return q;
@@ -72,4 +72,18 @@ test('order and payment deletion stops before any network request',async()=>{
     assert.equal((await dbSync.deleteAll(table)).success,false);
   }
   assert.equal(calls.length,0);
+});
+
+test('capped pages preserve every tied row and respect explicit limits', async () => {
+  const rows = Array.from({length:2501}, (_,id) => ({id, created_at:'2026-01-01'}));
+  const calls = setup(history => {
+    const [,start,end] = history.at(-1);
+    return {data:rows.slice(start, Math.min(start + 400, end + 1))};
+  });
+  const options = {throwOnError:true};
+  assert.deepEqual(await dbSync.fetch('purchases',options), rows);
+  assert.deepEqual(calls.filter(([key]) => key === 'order').slice(0,2).map(c=>c[1]), ['created_at','id']);
+  assert.deepEqual(await dbSync.fetch('purchases',{...options,limit:450}),rows.slice(0,450));
+  assert.deepEqual(await dbSync.fetchProducts(), rows);
+  assert.deepEqual(await dbSync.fetchProductsUpdatedSince('2025-01-01'), rows);
 });

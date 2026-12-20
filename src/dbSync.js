@@ -472,13 +472,14 @@ export const dbSync = {
       request = request.order('id', { ascending: true }).range(offset, offset + FETCH_BATCH_SIZE - 1);
 
       const { data, error } = await request;
+      if (offset > 0 && error?.code === 'PGRST103') break;
       if (error) {
         console.error('[dbSync.fetchProducts] Baseline product fetch failed:', error);
         throw error;
       }
       if (!Array.isArray(data)) throw new Error('Supabase returned an invalid product baseline response.');
       rows.push(...data);
-      hasMore = data.length === FETCH_BATCH_SIZE;
+      hasMore = data.length > 0;
       offset += data.length;
     }
     return rows;
@@ -510,13 +511,14 @@ export const dbSync = {
         .range(offset, offset + FETCH_BATCH_SIZE - 1);
 
       const { data, error } = await request;
+      if (offset > 0 && error?.code === 'PGRST103') break;
       if (error) {
         console.error('[dbSync.fetchProductsUpdatedSince] Product delta fetch failed:', error);
         throw error;
       }
       if (!Array.isArray(data)) throw new Error('Supabase returned an invalid product delta response.');
       rows.push(...data);
-      hasMore = data.length === FETCH_BATCH_SIZE;
+      hasMore = data.length > 0;
       offset += data.length;
     }
     return rows;
@@ -531,7 +533,7 @@ export const dbSync = {
       let allData = [];
       let from = 0;
       let hasMore = true;
-      const limit = query.limit || Infinity;
+      const limit = query.limit ?? Infinity;
       const includeDeleted = query.includeDeleted === true;
       const { tenantId, companyCode } = await resolveTenantContext(tableName);
       const schemaEntry = Object.values(DB_SCHEMA).find((s) => s.table === tableName);
@@ -566,7 +568,7 @@ export const dbSync = {
       const buildRequest = (opts = {}) => {
         const {
           source = effectiveSource,
-          applyIsActive = !includeDeleted,
+          applyIsActive = !includeDeleted && !isActiveFilterFailed,
         } = opts;
         let req = supabase.from(source).select(query.select || safeProjection(source));
         req = applyTenantFilter(req, source, schemaEntry, tenantId, companyCode);
@@ -596,7 +598,8 @@ export const dbSync = {
         } else {
           req = req.order('created_at', { ascending: false });
         }
-        if (tableName === DB_SCHEMA.ORDERS.table || tableName === DB_SCHEMA.ORDER_ITEMS.table) req = req.order('id', { ascending: true });
+        const key = schemaEntry?.pk;
+        if (key && query.order?.column !== key) req = req.order(key, { ascending: true });
         return req;
       };
 
@@ -608,6 +611,8 @@ export const dbSync = {
 
         let request = buildRequest().range(from, to);
         let { data, error } = await request;
+        // A server cap can truncate any nonempty page. Only stop at the end of the range.
+        if (from > 0 && error?.code === 'PGRST103') break;
 
         // ============== RETRY 1: is_active column missing? strip filter and retry ==============
         if (error && !isActiveFilterFailed && TABLES_WITH_IS_ACTIVE.includes(tableName)) {
@@ -658,9 +663,9 @@ export const dbSync = {
         }
 
         if (!data || data.length === 0) { hasMore = false; break; }
-        allData = [...allData, ...data];
+        allData.push(...data);
         from += data.length;
-        if (data.length < currentBatchLimit || data.length < FETCH_BATCH_SIZE) hasMore = false;
+
       }
       return allData;
     } catch (err) {
