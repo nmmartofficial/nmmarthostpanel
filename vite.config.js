@@ -30,8 +30,8 @@ export default defineConfig({
           // Split large libraries into separate chunks for better performance and to avoid the warning
           'vendor-react': ['react', 'react-dom'],
           'vendor-supabase': ['@supabase/supabase-js'],
-          'vendor-utils': ['framer-motion', 'lucide-react', 'xlsx'],
-          'vendor-pdf': ['jspdf', 'jspdf-autotable'],
+          'vendor-utils': ['framer-motion', 'lucide-react'],
+          'vendor-sheets': ['xlsx'],
         }
       }
     }

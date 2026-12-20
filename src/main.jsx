@@ -4,22 +4,22 @@ import ReactDOM from 'react-dom/client'
 
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams, useNavigate } from 'react-router-dom'
 
-import App from './App.jsx'
+const App = React.lazy(() => import('./App.jsx'))
 
 import LandingPage from './pages/LandingPage.jsx'
-import PublicInvoicePage from './pages/PublicInvoicePage.jsx'
+const PublicInvoicePage = React.lazy(() => import('./pages/PublicInvoicePage.jsx'))
 
-import LoginView from './pages/LoginView.jsx'
+const LoginView = React.lazy(() => import('./pages/LoginView.jsx'))
 
-import ForgotPasswordView from './pages/ForgotPasswordView.jsx'
+const ForgotPasswordView = React.lazy(() => import('./pages/ForgotPasswordView.jsx'))
 
-import ResetPasswordView from './pages/ResetPasswordView.jsx'
+const ResetPasswordView = React.lazy(() => import('./pages/ResetPasswordView.jsx'))
 
 import ErrorBoundary from './ErrorBoundary.jsx'
 
-import { AuthProvider, useAuthContext } from './context'
+import { AuthProvider, useAuthContext } from './context/AuthContext'
 
-import { ProtectedRoute } from './components'
+import ProtectedRoute from './components/ProtectedRoute'
 
 import { Toaster } from 'sonner'
 import { getTabIdFromRouteSegment, getTabRouteSegment } from './utils/tabRoutes'
@@ -191,6 +191,7 @@ reactRoot.render(
 
           <BrowserRouter>
 
+            <React.Suspense fallback={<div role="status" className="p-8 text-center">Loading NM MART…</div>}>
             <Routes>
 
               {/* Public Landing Page */}
@@ -229,6 +230,7 @@ reactRoot.render(
               <Route path="*" element={<Navigate to="/" replace />} />
 
             </Routes>
+            </React.Suspense>
 
           </BrowserRouter>
 
