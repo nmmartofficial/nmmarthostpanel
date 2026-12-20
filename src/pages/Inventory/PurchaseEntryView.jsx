@@ -6,23 +6,24 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '../../utils/helpers';
 import { handleERPAction, ACTION_TYPES } from '../../erpController';
 import { DB_SCHEMA } from '../../dbSchema';
-import {
-  toFloat, calcGst, calcPurchaseTotals, sumField
-} from '../../utils/pos/calculations';
+import { dayKey } from '../../utils/reporting';
+import { purchaseLine, purchaseTotals, purchaseError, scanProducts } from '../../utils/inventoryPurchase';
 
-export default function PurchaseEntryView({ products, accounts, fetchInitialData }) {
-  const [formData, setFormData] = useState({
-    invoice_number: '',
-    supplier_id: '',
-    invoice_date: new Date().toISOString().split('T')[0],
-    total_amount: 0,
-    paid_amount: 0,
-    balance_due: 0,
-    notes: '',
-    tax_type: 'Exclude'
+export default function PurchaseEntryView({ products, accounts, purchases = [], fetchInitialData,
+  reportZone, purchaseDraftIds = [], setPurchaseDraftIds }) {
+  const blank = () => ({
+    invoice_number: '', supplier_id: '', invoice_date: dayKey(new Date(), reportZone),
+    paid_amount: 0, notes: '', tax_type: 'Exclude'
   });
-
-  const [items, setItems] = useState([]);
+  const [formData, setFormData] = useState(blank);
+  const active = useMemo(() => products.filter(p => p.is_active !== false), [products]);
+  const [rows, setItems] = useState(() => active.filter(p => purchaseDraftIds.includes(p.id)).map(purchaseLine));
+  useEffect(() => {
+    if (purchaseDraftIds.length) setPurchaseDraftIds([]);
+  }, [purchaseDraftIds, setPurchaseDraftIds]);
+  const saving = React.useRef(false);
+  const totals = purchaseTotals(rows, formData.paid_amount);
+  const { items, total } = totals;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [showProductSearch, setShowProductSearch] = useState(false);
@@ -31,95 +32,53 @@ export default function PurchaseEntryView({ products, accounts, fetchInitialData
 
   const filteredProducts = useMemo(() => {
     if (!searchTerm) return [];
-    return products.filter(p => 
+    return active.filter(p =>
       (p.itname || p.name || '').toLowerCase().includes(searchTerm.toLowerCase()) || 
-      p.barcode?.toLowerCase().includes(searchTerm.toLowerCase())
+      String(p.barcode ?? '').toLowerCase().includes(searchTerm.toLowerCase())
     );
-  }, [products, searchTerm]);
+  }, [active, searchTerm]);
 
-  // Calculate totals (pure calc delegation + sumField helper)
-  useEffect(() => {
-    const totals = calcPurchaseTotals(items);
-    const total = totals.finalBillAmt || totals.subTotal || sumField(items, 'total');
-    setFormData(prev => {
-      const paid = toFloat(prev.paid_amount);
-      return {
-        ...prev,
-        total_amount: total,
-        balance_due: Math.max(0, total - paid)
-      };
-    });
-  }, [items]);
-
-  const addItem = (product) => {
-    const existing = items.find(i => i.product_id === product.id);
-    if (existing) {
-      alert("Product already added to list!");
-      return;
+  const addItem = product => {
+    if (rows.some(row => String(row.product_id) === String(product.id))) {
+      return alert('Product already added. Edit its quantity.');
     }
-
-    const rate = toFloat(product.purcrate || product.purchase_rate);
-    const gstPercent = toFloat(product.gst || product.gst_percent);
-    const qty = 1;
-    const gstAmtPerQty = calcGst(rate, gstPercent);
-    const lineTotal = (rate + gstAmtPerQty) * qty;
-
-    setItems([...items, {
-      product_id: product.id,
-      item_name: product.itname || product.name,
-      barcode: product.barcode,
-      quantity: qty,
-      rate,
-      gst_percent: gstPercent,
-      gst_amount: gstAmtPerQty * qty,
-      total: lineTotal
-    }]);
+    setItems(prev => [...prev, purchaseLine(product)]);
     setSearchTerm('');
     setShowProductSearch(false);
   };
 
-  const updateItem = (index, field, value) => {
-    const newItems = [...items];
-    newItems[index][field] = value;
-
-    const qty = toFloat(newItems[index].quantity);
-    const rate = toFloat(newItems[index].rate);
-    const gstPercent = toFloat(newItems[index].gst_percent);
-
-    const gstAmtPerQty = calcGst(rate, gstPercent);
-    newItems[index].gst_amount = gstAmtPerQty * qty;
-    newItems[index].total = (rate + gstAmtPerQty) * qty;
-
-    setItems(newItems);
+  const scan = event => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const matches = scanProducts(active, searchTerm);
+    if (matches.length === 1) addItem(matches[0]);
+    else alert(matches.length ? 'Multiple products share this barcode. Select manually.' : 'No exact barcode match.');
   };
+  const updateItem = (index, field, value) =>
+    setItems(prev => prev.map((row, i) => i === index ? {...row, [field]: value} : row));
+  const removeItem = index => setItems(prev => prev.filter((_, i) => i !== index));
 
-  const removeItem = (index) => {
-    setItems(items.filter((_, i) => i !== index));
-  };
-
-  const handleSubmit = async (e) => {
+  const handleSubmit = async e => {
     e.preventDefault();
-    if (!formData.supplier_id) return alert("Please select a supplier");
-    if (items.length === 0) return alert("Please add at least one item");
-
+    if (saving.current) return;
+    const error = purchaseError(formData, totals, suppliers, active, purchases);
+    if (error) return alert(error);
+    saving.current = true;
     setIsSubmitting(true);
     try {
-      const totals = calcPurchaseTotals(items);
-      const total = totals.finalBillAmt || totals.subTotal || sumField(items, 'total');
-      const paid = toFloat(formData.paid_amount);
-
+      const paid = Number(formData.paid_amount);
       const purchaseRes = await handleERPAction(DB_SCHEMA.PURCHASES.table, ACTION_TYPES.ATOMIC_PURCHASE, {
         purchase_header: {
           supplier_id: formData.supplier_id,
-          invoice_number: formData.invoice_number,
+          invoice_number: formData.invoice_number.trim(),
           invoice_date: formData.invoice_date,
-          subtotal: totals.subTotal || 0,
+          subtotal: totals.subtotal,
           gst_amount: totals.totalGst || 0,
-          discount_amount: totals.discountTotal || 0,
-          round_off: totals.roundOff || 0,
+          discount_amount: 0,
+          round_off: 0,
           total_amount: total,
           paid_amount: paid,
-          balance_due: Math.max(0, total - paid),
+          balance_due: totals.balance,
           tax_type: formData.tax_type || 'Exclude',
           notes: formData.notes || formData.remarks,
           status: 'completed',
@@ -142,28 +101,24 @@ export default function PurchaseEntryView({ products, accounts, fetchInitialData
         throw new Error(purchaseRes.error || 'Atomic purchase transaction failed');
       }
 
-      alert("Purchase recorded successfully! Stock updated.");
       setItems([]);
-      setFormData({
-        invoice_number: '',
-        supplier_id: '',
-        invoice_date: new Date().toISOString().split('T')[0],
-        total_amount: 0,
-        paid_amount: 0,
-        balance_due: 0,
-        notes: '',
-        tax_type: 'Exclude'
-      });
-      fetchInitialData();
+      setFormData(blank());
+      try {
+        await fetchInitialData(true, true, { fullProductRefresh: true });
+        alert('Purchase recorded.');
+      } catch {
+        alert('Purchase recorded. Refresh inventory before continuing.');
+      }
     } catch (error) {
-      alert("Error: " + error.message);
+      alert(error.message);
     } finally {
+      saving.current = false;
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="h-[calc(100vh-12rem)] flex flex-col space-y-6">
+    <div className="lg:h-[calc(100vh-12rem)] flex flex-col space-y-6">
       <div className="flex items-center justify-between bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex-shrink-0">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-emerald-600 rounded-lg text-white shadow-md">
@@ -176,7 +131,7 @@ export default function PurchaseEntryView({ products, accounts, fetchInitialData
         </div>
       </div>
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-6 min-h-0 overflow-hidden">
+      <fieldset disabled={isSubmitting} className="min-w-0 flex-1 grid grid-cols-1 lg:grid-cols-3 gap-6 min-h-0 lg:overflow-y-auto">
         {/* Left: Invoice Details */}
         <div className="lg:col-span-1 space-y-6 flex flex-col min-h-0">
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4 flex-shrink-0">
@@ -232,17 +187,18 @@ export default function PurchaseEntryView({ products, accounts, fetchInitialData
 
           <div className="bg-emerald-600 p-6 rounded-2xl text-white shadow-xl shadow-emerald-100 space-y-4 flex-1">
             <h3 className="text-[10px] font-black uppercase tracking-widest opacity-70">Payment Summary</h3>
+            <p className="text-xs">Subtotal ₹{totals.subtotal.toFixed(2)} + GST ₹{totals.totalGst.toFixed(2)}</p>
             <div className="space-y-2">
               <div className="flex justify-between items-center">
                 <span className="text-xs font-bold opacity-80">Total Amount:</span>
-                <span className="text-xl font-black">₹{formData.total_amount.toLocaleString()}</span>
+                <span className="text-xl font-black">₹{total.toFixed(2)}</span>
               </div>
               <div className="space-y-1.5 pt-2">
                 <label className="text-[9px] font-black uppercase tracking-widest opacity-80">Amount Paid Now</label>
                 <div className="relative">
                   <span className="absolute left-4 top-1/2 -translate-y-1/2 text-white/50 font-bold">₹</span>
                   <input 
-                    type="number" 
+                    type="number" step="any"
                     className="w-full bg-white/10 border border-white/20 rounded-xl pl-8 pr-4 py-3 text-sm font-black outline-none focus:bg-white/20 transition-all"
                     value={formData.paid_amount}
                     onChange={e => setFormData({...formData, paid_amount: e.target.value})}
@@ -251,7 +207,7 @@ export default function PurchaseEntryView({ products, accounts, fetchInitialData
               </div>
               <div className="flex justify-between items-center pt-2 border-t border-white/10">
                 <span className="text-xs font-bold opacity-80">Balance Dues:</span>
-                <span className="text-lg font-black text-red-100">₹{formData.balance_due.toLocaleString()}</span>
+                <span className="text-lg font-black text-red-100">₹{totals.balance.toFixed(2)}</span>
               </div>
             </div>
             
@@ -276,7 +232,7 @@ export default function PurchaseEntryView({ products, accounts, fetchInitialData
                   type="text"
                   placeholder="Scan Barcode or Search Product to add..."
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-10 pr-4 py-2.5 text-[10px] font-black uppercase outline-none focus:ring-2 focus:ring-emerald-500/20"
-                  value={searchTerm}
+                  value={searchTerm} onKeyDown={scan}
                   onChange={(e) => {
                     setSearchTerm(e.target.value);
                     setShowProductSearch(true);
@@ -308,7 +264,7 @@ export default function PurchaseEntryView({ products, accounts, fetchInitialData
                       </div>
                       <div className="text-right">
                         <p className="text-[10px] font-black text-emerald-600">₹{p.purcrate || p.purchase_rate || 0}</p>
-                        <p className="text-[8px] font-bold text-slate-400 uppercase">Stock: {p.opstock || p.stock}</p>
+                        <p className="text-[8px] font-bold text-slate-400 uppercase">Stock: {p.stock ?? p.opstock ?? '—'}</p>
                       </div>
                     </button>
                   )) : (
@@ -342,7 +298,7 @@ export default function PurchaseEntryView({ products, accounts, fetchInitialData
                       </td>
                       <td className="px-4 py-3">
                         <input 
-                          type="number" 
+                          type="number" step="any"
                           className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-[10px] font-black outline-none focus:ring-1 focus:ring-emerald-500 text-center"
                           value={item.quantity}
                           onChange={e => updateItem(idx, 'quantity', e.target.value)}
@@ -350,17 +306,18 @@ export default function PurchaseEntryView({ products, accounts, fetchInitialData
                       </td>
                       <td className="px-4 py-3">
                         <input
-                          type="number"
+                          type="number" step="any"
                           className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-[10px] font-black outline-none focus:ring-1 focus:ring-emerald-500 text-right"
                           value={item.rate}
                           onChange={e => updateItem(idx, 'rate', e.target.value)}
                         />
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <p className="text-[10px] font-black text-slate-600">{item.gst_percent}%</p>
+                        <input type="number" step="any" aria-label="GST percent" className="w-16 text-xs" value={item.gst_percent}
+                          onChange={e => updateItem(idx, 'gst_percent', e.target.value)} />
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <p className="text-[10px] font-black text-slate-600">₹{(parseFloat(item.gst_amount) * parseFloat(item.quantity || 0)).toFixed(2)}</p>
+                        <p className="text-[10px] font-black text-slate-600">₹{item.gst_amount.toFixed(2)}</p>
                       </td>
                       <td className="px-4 py-3 text-right">
                         <p className="text-[10px] font-black text-slate-800">₹{parseFloat(item.total).toFixed(2)}</p>
@@ -386,7 +343,7 @@ export default function PurchaseEntryView({ products, accounts, fetchInitialData
             </div>
           </div>
         </div>
-      </div>
+      </fieldset>
     </div>
   );
 }

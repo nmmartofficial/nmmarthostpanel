@@ -1,63 +1,38 @@
+import { dayKey, inventoryAlerts, stockState } from '../../utils/reporting';
 import React, { useState, useMemo } from 'react';
 import { AlertTriangle, AlertCircle, CheckCircle, Clock, Package, Search, ShoppingBag, Plus, XCircle } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { cn } from '../../utils/helpers';
 import { toast } from 'sonner';
 
-export default function StockAlertsView({ products, fetchInitialData, setActiveTab }) {
+export default function StockAlertsView({ products, reportZone, setPurchaseDraftIds, setActiveTab, isAllowed }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
   const [selectedForPO, setSelectedForPO] = useState([]);
 
-  const getAlertType = (product) => {
-    const threshold = product.low_stock_threshold || product.min_qty || 10;
-    if (product.expiry_date && new Date(product.expiry_date) <= new Date()) {
-      return { type: 'expired', label: 'Expired', color: 'text-red-600', bg: 'bg-red-50', icon: AlertCircle };
-    }
-    if (product.expiry_date && new Date(product.expiry_date) <= new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)) {
-      return { type: 'expiring', label: 'Expiring Soon', color: 'text-amber-600', bg: 'bg-amber-50', icon: Clock };
-    }
-    if ((parseFloat(product.stock) || 0) <= threshold) {
-      return { type: 'low_stock', label: 'Low Stock', color: 'text-orange-600', bg: 'bg-orange-50', icon: AlertTriangle };
-    }
-    if ((parseFloat(product.stock) || 0) <= 0) {
-      return { type: 'out_of_stock', label: 'Out of Stock', color: 'text-red-600', bg: 'bg-red-50', icon: XCircle };
-    }
-    return { type: 'ok', label: 'OK', color: 'text-green-600', bg: 'bg-green-50', icon: CheckCircle };
+  const today = dayKey(new Date(), reportZone);
+  const alerts = useMemo(() => products.map(product => ({
+    product, types: inventoryAlerts(product, today, reportZone)
+  })).filter(row => row.types.length), [products, today, reportZone]);
+  const alertCounts = { all: alerts.length, lowStock: 0, outOfStock: 0, unknown: 0, expired: 0, expiring: 0 };
+  const filteredProducts = [];
+  for (const {product, types} of alerts) {
+    types.forEach(type => alertCounts[type]++);
+    if (activeFilter !== 'all' && !types.includes(activeFilter)) continue;
+    const text = [product.name, product.itname, product.barcode].join(' ').toLowerCase();
+    if (text.includes(searchTerm.trim().toLowerCase())) filteredProducts.push(product);
+  }
+
+  const getAlertType = product => {
+    const type = activeFilter === 'all' ? inventoryAlerts(product, today, reportZone)[0] : activeFilter;
+    return {
+      expired: { label: 'Expired', color: 'text-red-600', bg: 'bg-red-50', icon: AlertCircle },
+      expiring: { label: 'Expiring Soon', color: 'text-amber-600', bg: 'bg-amber-50', icon: Clock },
+      outOfStock: { label: 'Out of Stock', color: 'text-red-600', bg: 'bg-red-50', icon: XCircle },
+      lowStock: { label: 'Low Stock', color: 'text-orange-600', bg: 'bg-orange-50', icon: AlertTriangle },
+      unknown: { label: 'Unknown stock', color: 'text-slate-600', bg: 'bg-slate-50', icon: AlertCircle }
+    }[type];
   };
-
-  const filteredProducts = useMemo(() => {
-    let list = products.filter(p => p.is_active !== false);
-
-    if (activeFilter === 'low_stock') {
-      list = list.filter(p => {
-        const threshold = p.low_stock_threshold || p.min_qty || 10;
-        const stock = parseFloat(p.stock) || 0;
-        return stock > 0 && stock <= threshold;
-      });
-    } else if (activeFilter === 'out_of_stock') {
-      list = list.filter(p => (parseFloat(p.stock) || 0) <= 0);
-    } else if (activeFilter === 'expiring') {
-      list = list.filter(p => p.expiry_date && new Date(p.expiry_date) <= new Date(Date.now() + 7 * 24 * 60 * 60 * 1000));
-    } else if (activeFilter === 'expired') {
-      list = list.filter(p => p.expiry_date && new Date(p.expiry_date) <= new Date());
-    }
-
-    return list.filter(p =>
-      (p.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (p.barcode || '').toLowerCase().includes(searchTerm.toLowerCase())
-    );
-  }, [products, activeFilter, searchTerm]);
-
-  const alertCounts = useMemo(() => {
-    const counts = { all: 0, low_stock: 0, out_of_stock: 0, expiring: 0, expired: 0 };
-    products.filter(p => p.is_active !== false).forEach(p => {
-      const alert = getAlertType(p);
-      if (alert.type !== 'ok') counts.all++;
-      if (counts[alert.type] !== undefined) counts[alert.type]++;
-    });
-    return counts;
-  }, [products]);
 
   const toggleSelectForPO = (id) => {
     setSelectedForPO(prev =>
@@ -66,27 +41,15 @@ export default function StockAlertsView({ products, fetchInitialData, setActiveT
   };
 
   const handleGeneratePO = () => {
-    if (selectedForPO.length === 0) {
-      toast.error('Please select items to generate PO');
-      return;
-    }
-
-    // Logic to store selected items in session/local storage for PO View
-    const itemsToOrder = products.filter(p => selectedForPO.includes(p.id)).map(p => ({
-      product_id: p.id,
-      name: p.name,
-      barcode: p.barcode,
-      qty: (p.low_stock_threshold || 10) * 2, // Suggest double the threshold
-      rate: p.purchase_rate || 0
-    }));
-
-    localStorage.setItem('nm_po_draft', JSON.stringify(itemsToOrder));
-    toast.success(`${selectedForPO.length} items added to PO draft!`);
-    setActiveTab('PurchaseOrderPO');
+    if (!isAllowed('PurchaseEntry')) return toast.error('Purchase access required.');
+    const ids = alerts.map(row => row.product.id).filter(id => selectedForPO.includes(id));
+    if (!ids.length) return toast.error('Select current alerts first.');
+    setPurchaseDraftIds(ids);
+    setActiveTab('PurchaseEntry');
   };
 
   return (
-    <div className="h-[calc(100vh-12rem)] flex flex-col space-y-4">
+    <div className="lg:h-[calc(100vh-12rem)] flex flex-col space-y-4">
       <div className="flex flex-col md:flex-row gap-4 justify-between items-center bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex-shrink-0">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-amber-50 rounded-lg text-amber-700 border border-amber-100">
@@ -114,18 +77,19 @@ export default function StockAlertsView({ products, fetchInitialData, setActiveT
               onClick={handleGeneratePO}
               className="bg-blue-600 text-white px-4 py-2 rounded-lg text-xs font-black uppercase tracking-widest shadow-lg shadow-blue-200 flex items-center gap-2 animate-in slide-in-from-right duration-300"
             >
-              <ShoppingBag size={14} /> Create PO ({selectedForPO.length})
+              <ShoppingBag size={14} /> Prepare purchase ({selectedForPO.length})
             </button>
           )}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
+      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 flex-shrink-0">
         {[
           { id: 'all', label: 'Total Alerts', value: alertCounts.all, color: 'slate', icon: AlertTriangle },
-          { id: 'out_of_stock', label: 'Out of Stock', value: alertCounts.out_of_stock, color: 'red', icon: XCircle },
-          { id: 'low_stock', label: 'Low Stock', value: alertCounts.low_stock, color: 'orange', icon: Package },
+          { id: 'outOfStock', label: 'Out of Stock', value: alertCounts.outOfStock, color: 'red', icon: XCircle },
+          { id: 'lowStock', label: 'Low Stock', value: alertCounts.lowStock, color: 'orange', icon: Package },
           { id: 'expiring', label: 'Expiring Soon', value: alertCounts.expiring, color: 'amber', icon: Clock },
+          { id: 'unknown', label: 'Unknown stock', value: alertCounts.unknown, color: 'slate', icon: AlertCircle },
           { id: 'expired', label: 'Expired', value: alertCounts.expired, color: 'rose', icon: AlertCircle }
         ].map(filter => (
           <button
@@ -226,7 +190,7 @@ export default function StockAlertsView({ products, fetchInitialData, setActiveT
                       </td>
                       <td className="px-4 py-4">
                         <p className="text-xs font-black text-slate-800 uppercase tracking-tight">
-                          {product.name}
+                          {product.itname || product.name}
                         </p>
                         <div className="flex items-center gap-2 mt-1">
                           <span className="text-[9px] font-bold text-slate-400 uppercase bg-slate-100 px-1.5 py-0.5 rounded">
@@ -241,14 +205,14 @@ export default function StockAlertsView({ products, fetchInitialData, setActiveT
                         <div className="inline-flex flex-col items-center p-2 rounded-xl bg-slate-50 border border-slate-100">
                           <span className={cn(
                             "text-xs font-black",
-                            (parseFloat(product.stock) || 0) <= (product.low_stock_threshold || 10) ? "text-orange-600" : "text-emerald-600"
+                            stockState(product) !== 'healthy' ? "text-orange-600" : "text-emerald-600"
                           )}>
-                            {product.stock || 0}
+                            {stockState(product) === 'unknown' ? '—' : product.stock ?? product.opstock}
                           </span>
                           <div className="flex items-center gap-1 mt-0.5">
                             <div className="w-1 h-1 rounded-full bg-slate-300" />
                             <span className="text-[8px] font-bold text-slate-400 uppercase">
-                              Limit: {product.low_stock_threshold || product.min_qty || 10}
+                              Limit: {product.low_stock_threshold ?? product.min_qty ?? 0}
                             </span>
                           </div>
                         </div>
@@ -258,8 +222,8 @@ export default function StockAlertsView({ products, fetchInitialData, setActiveT
                           <div className="inline-flex flex-col items-center">
                             <span className={cn(
                               "text-[10px] font-black px-2 py-1 rounded-lg",
-                              alert.type === 'expired' ? "bg-red-100 text-red-700" :
-                              alert.type === 'expiring' ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-700"
+                              inventoryAlerts(product, today, reportZone).includes('expired') ? "bg-red-100 text-red-700" :
+                              inventoryAlerts(product, today, reportZone).includes('expiring') ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-700"
                             )}>
                               {new Date(product.expiry_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
                             </span>
@@ -304,7 +268,7 @@ export default function StockAlertsView({ products, fetchInitialData, setActiveT
                 onClick={handleGeneratePO}
                 className="bg-blue-600 hover:bg-blue-500 text-white px-8 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest shadow-xl shadow-blue-900/20 transition-all flex items-center gap-2"
               >
-                Generate PO Draft <Plus size={14} />
+                Prepare purchase <Plus size={14} />
               </button>
             </div>
           </div>

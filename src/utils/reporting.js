@@ -74,12 +74,29 @@ export function monthlyBreakdown({ orders, purchases, expenses, period }) {
 export function stockAlerts(products) {
   const alerts = { lowStock: [], outOfStock: [], unknown: [] };
   for (const product of products) {
-    const raw = product.stock ?? product.opstock;
-    const stock = Number(raw);
-    const threshold = Number(product.low_stock_threshold ?? product.min_qty ?? 0);
-    if (raw == null || String(raw).trim() === '' || !Number.isFinite(stock)) alerts.unknown.push(product);
-    else if (stock <= 0) alerts.outOfStock.push(product);
-    else if (stock <= threshold) alerts.lowStock.push(product);
+    const state = stockState(product);
+    if (state !== 'healthy') alerts[state].push(product);
   }
   return alerts;
+}
+
+export function stockState(product) {
+  const raw = product.stock ?? product.opstock;
+  const stock = Number(raw);
+  const threshold = Number(product.low_stock_threshold ?? product.min_qty ?? 0);
+  if (raw == null || String(raw).trim() === '' || !Number.isFinite(stock)) return 'unknown';
+  else if (stock <= 0) return 'outOfStock';
+  else if (stock <= threshold) return 'lowStock';
+  return 'healthy';
+}
+
+export function inventoryAlerts(product, today, zone) {
+  if (product.is_active === false) return [];
+  const labels = [];
+  const expiry = dayKey(product.expiry_date, zone);
+  if (expiry && expiry <= today) labels.push('expired');
+  else if (expiry && expiry <= shiftDay(today, 7)) labels.push('expiring');
+  const stock = stockState(product);
+  if (stock !== 'healthy') labels.push(stock);
+  return labels;
 }

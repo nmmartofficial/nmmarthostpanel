@@ -139,7 +139,7 @@ const PAGE_SYNC_RESOURCES = {
   Categories: [DB_SCHEMA.CATEGORIES.table, DB_SCHEMA.PRODUCTS.table],
   Subcategories: [DB_SCHEMA.SUBCATEGORIES.table, DB_SCHEMA.CATEGORIES.table, DB_SCHEMA.PRODUCTS.table],
   Brands: [DB_SCHEMA.BRANDS.table, DB_SCHEMA.PRODUCTS.table],
-  PurchaseEntry: [DB_SCHEMA.PURCHASES.table, DB_SCHEMA.PURCHASE_ITEMS.table, DB_SCHEMA.PRODUCTS.table, DB_SCHEMA.ACCOUNTS.table],
+  PurchaseEntry: [DB_SCHEMA.INVENTORY_LOGS.table, DB_SCHEMA.PURCHASES.table, DB_SCHEMA.PURCHASE_ITEMS.table, DB_SCHEMA.PRODUCTS.table, DB_SCHEMA.ACCOUNTS.table],
   Purchase: [DB_SCHEMA.PURCHASES.table, DB_SCHEMA.PURCHASE_ITEMS.table, DB_SCHEMA.ACCOUNTS.table],
   Suppliers: [DB_SCHEMA.PURCHASES.table, DB_SCHEMA.ACCOUNTS.table],
   StockAlerts: [DB_SCHEMA.STOCK_ALERTS.table, DB_SCHEMA.PRODUCTS.table],
@@ -599,6 +599,7 @@ export default function App({ company, isTenantMode, companySlug }) {
   const [reportStatus, setReportStatus] = useState({});
   const [reportReady, setReportReady] = useState(isLocalPosTestMode && !isLocalPosReadOnlyMode);
   const reportZone = storeZone(authCompany?.timezone);
+  const [purchaseDraftIds, setPurchaseDraftIds] = useState([]);
   const [inventoryError, setInventoryError] = useState('');
   const productsRef = useRef(products);
   const productsScopeRef = useRef(null);
@@ -2445,7 +2446,7 @@ export default function App({ company, isTenantMode, companySlug }) {
             <Suspense fallback={<ModuleLoadingFallback title={`Loading ${activeTab}...`} />}>
               {renderTabContent(activeTab, {
                   activeTab, setActiveTab, currentUser,
-                  isAllowed, isTenantMode, reportStatus, reportReady, reportZone,
+                  isAllowed, isTenantMode, reportStatus, reportReady, reportZone, purchaseDraftIds, setPurchaseDraftIds,
                   stats, appConfig, appConfigRows, appConfigLoadError, banners, categories, subcategories, brands, products, orders, orderItems: orderItems || [], users, coupons, dataReady: hasLoadedInitialDataRef.current, loading, inventoryError,
                   offers, pincodes, homeConfig, walletTx, wallets, addresses, cart, wishlist, adminUsers, credits, deliveryBoys, deliveryCustomers,
                   purchases, departments, units, accounts, inventoryLogs, expenses, festivals, previewFestival, activeFestival,
@@ -8567,7 +8568,7 @@ function renderTabContent(activeTab, props) {
     case 'ProfitLoss': return <ProfitLossView reportZone={props.reportZone} orders={props.orders} purchases={props.purchases} expenses={props.expenses} currentUser={props.currentUser} />;
 
     // Inventory and master management
-    case 'StockAlerts': return <StockAlertsView products={props.products} fetchInitialData={props.fetchInitialData} />;
+    case 'StockAlerts': return <StockAlertsView {...props} />;
     case 'StockReduction': return <StockReductionView products={props.products} fetchInitialData={props.fetchInitialData} />;
     case 'InventoryReconciliation': return <InventoryReconciliationView products={props.products} />;
     case 'Suppliers': return <EnhancedSuppliersView accounts={props.accounts} purchases={props.purchases} fetchInitialData={props.fetchInitialData} />;

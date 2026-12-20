@@ -19,6 +19,7 @@
   "src/utils/fetchControl.test.js",
   "src/utils/firebaseMessaging.test.js",
   "src/utils/gstPurchaseCalculator.test.js",
+  "src/utils/inventoryPurchase.test.js",
   "src/utils/inventorySync.test.js",
   "src/utils/loyalty.test.js",
   "src/utils/migrationLayout.test.js",

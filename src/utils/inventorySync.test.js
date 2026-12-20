@@ -222,3 +222,12 @@ test('failed inventory fetches reject and leave the existing cache intact', asyn
   assert.equal(cached.length, 1);
   assert.equal(cached[0].id, 1);
 });
+
+test('partial updates request fresh inventory without dropping cached fields', () => {
+  const rows = [product(1)];
+  const result = applyInventoryRealtimeChange(rows, {
+    eventType: 'UPDATE', new: {id: 1, stock: 4, tenant_id: 42, company_code: 'SHOP042'}
+  }, { scope });
+  assert.equal(result.requiresReconciliation, true);
+  assert.equal(result.rows, rows);
+});

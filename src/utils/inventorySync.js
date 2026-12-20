@@ -108,6 +108,10 @@ export function applyInventoryRealtimeChange(rows, payload, { scope, includeDele
   }
 
   if (index !== -1) {
+    // A partial event must not erase cached names, prices or stock.
+    if (Object.keys(rows[index]).some(key => !Object.hasOwn(record, key))) {
+      return { rows, changed: false, requiresReconciliation: true };
+    }
     if (areInventoryRecordsEqual(rows[index], record)) {
       return { rows, changed: false, requiresReconciliation: false };
     }
