@@ -1,0 +1,107 @@
+"""Playwright browser checks using synthetic responses only."""
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+from playwright.sync_api import sync_playwright
+
+root = Path('/tmp/nm-e2e10')
+origin = 'http://localhost'
+user = dict(id='test-user', email='staff@fixture.invalid', app_metadata={}, user_metadata={})
+scope = dict(company_code='TEST', tenant_id=1)
+admin = dict(**scope, id=2, auth_user_id=user['id'], name='Test Admin', role='super_admin', status='active')
+store = dict(id=1, company_code='TEST', company_slug='test', name='Test Store', status='active')
+tea = dict(**scope, id=3, name='Sample Tea', itname='Sample Tea', barcode='00123', stock=0,
+           purcrate=100, gst_percent=5, sale_rate=150, mrp=160, is_active=True)
+tables = dict(app_config=[dict(**scope,id=6,key='pos_gst_pricing_mode',value='inclusive')],admin_users=[admin], companies=[store], products=[tea,dict(tea,id=4,stock=10,
+              name='Coffee',itname='Coffee',barcode='00456')], account_master=[
+              dict(**scope,id=5,account_type='Supplier',name='Test Supplier')])
+
+def scenario(browser, width):
+    page = browser.new_page(viewport=dict(width=width,height=880), service_workers='block')
+    page.set_default_timeout(10000)
+    outage = False
+    errors, dialogs, purchases = [], [], []
+
+    def serve(route):
+        request = route.request
+        url = urlparse(request.url)
+        if url.hostname == 'localhost':
+            path = (root / url.path.lstrip('/')).resolve()
+            if not path.is_relative_to(root):
+                return route.abort()
+            return route.fulfill(path=path if path.is_file() else root/'index.html')
+        if url.hostname != 'fixture.invalid':
+            return route.abort()
+        key = url.path.split('/')[-1]
+        if key == 'products' and outage:
+            return route.fulfill(status=403,json={'message':'Offline fixture unavailable'},
+                                 headers={'Access-Control-Allow-Origin':'*'})
+        data = tables.get(key, []) if request.method == 'GET' else []
+        if int(parse_qs(url.query).get('offset',['0'])[0]): data=[]
+        if key == 'token':
+            data = dict(user=user, access_token='fixture', refresh_token='fixture', expires_in=3600, token_type='bearer')
+        if key == 'user':
+            data = user
+        if key == 'create_purchase_atomic':
+            purchases.append(request.post_data_json['p_payload'])
+            data = dict(purchase_id=7)
+        if request.headers.get('accept') == 'application/vnd.pgrst.object+json' and isinstance(data,list):
+            data = data[0] if data else {}
+        route.fulfill(json=data, headers={'Access-Control-Allow-Origin':'*'})
+
+    page.route('**/*',serve)
+    page.on('pageerror',lambda e:errors.append(str(e)))
+    page.on('dialog',lambda d:(dialogs.append(d.message),d.accept()))
+    page.goto(origin)
+    page.locator('a[href="/login"]').first.click()
+    page.locator('input[type=email]').fill(user['email'])
+    page.locator('input[type=password]').fill('Synthetic-123')
+    page.locator('button[type=submit]').click()
+    page.wait_for_url(origin+'/dashboard')
+    page.get_by_text('Top Categories',exact=True).first.wait_for(state='attached')
+    print(width,'dashboard OK')
+    page.goto(origin+'/sale-entry')
+    search=page.locator('input[aria-label="Product search"]').first
+    page.get_by_text('2 products loaded',exact=False).first.wait_for(state='attached')
+    if width < 1024:
+        page.get_by_role('button',name='Products',exact=True).first.click()
+    search.fill('00456')
+    search.press('Enter')
+    if width < 1024:
+        page.get_by_text('Bill (1)',exact=True).first.click()
+    page.get_by_text('1 items',exact=False).first.wait_for(state='attached')
+    assert '150.00' in page.locator('body').inner_text()
+    print(width,'POS scan and amount OK')
+    outage = True
+    page.goto(origin+'/stock-alerts')
+    retry = page.get_by_text('Retry inventory')
+    retry.wait_for()
+    assert 'NO CURRENT ALERTS' not in page.locator('body').inner_text().upper()
+    outage = False
+    retry.click()
+    page.locator('tbody button').first.wait_for()
+    page.get_by_placeholder('Search items...').fill('missing')
+    page.get_by_text('No matching alerts').wait_for()
+    page.get_by_placeholder('Search items...').fill('00123')
+    page.locator('tbody button').first.click()
+    page.get_by_text('Prepare purchase').first.click()
+    page.locator('fieldset select').first.select_option('5')
+    page.get_by_placeholder('INV-001').fill('A-1')
+    page.locator('tbody input').first.fill('3')
+    paid=page.locator('fieldset input[type=number]').first
+    paid.fill('316')
+    submit=page.get_by_text('Complete Purchase Entry')
+    submit.click()
+    assert not purchases and 'payment' in dialogs[-1], dialogs
+    paid.fill('20')
+    submit.click()
+    page.wait_for_function("!document.querySelector('fieldset').disabled")
+    assert len(purchases)==1 and purchases[0]['purchase_header']['balance_due']==295, (purchases,dialogs)
+    assert not errors,errors
+    print(width,'purchase OK',dialogs)
+    page.close()
+
+with sync_playwright() as p:
+    browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+    for width in (390,1366):
+        scenario(browser,width)
+    browser.close()

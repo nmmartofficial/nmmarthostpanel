@@ -1139,7 +1139,6 @@ export default function App({ company, isTenantMode, companySlug }) {
     isFetchingRef.current = true;
     mountRef.current = now;
     pendingInventoryReconciliationRef.current = false;
-    setInventoryError('');
 
     if (!silent) setLoading(true);
     try {
@@ -1266,6 +1265,7 @@ export default function App({ company, isTenantMode, companySlug }) {
         }
       } else {
         pendingInventoryReconciliationRef.current = true;
+        setInventoryError('Inventory could not be refreshed. Retry before using stock data.');
         console.error('[Inventory fetch] Initial inventory refresh failed:', results[0]?.reason);
         toast.error('Inventory could not be refreshed. Existing items were kept.');
       }
@@ -8520,6 +8520,18 @@ function renderTabContent(activeTab, props) {
 
   if (!props.isAllowed?.(activeTab)) {
     return <div role="alert" className="rounded-xl bg-amber-50 p-5 text-amber-900">Your role does not include this page.</div>;
+  }
+  if (activeTab === 'StockAlerts' || activeTab === 'PurchaseEntry') {
+    if (!props.dataReady && props.loading) return <p role="status" className="p-5">Loading inventory…</p>;
+    if (!props.dataReady || (activeTab === 'StockAlerts' && props.inventoryError)) {
+      return (
+        <div role="alert" className="m-4 rounded-xl bg-amber-50 p-5 text-amber-950">
+          <p>{props.inventoryError || 'Inventory unavailable.'}</p>
+          <button className="mt-3 underline" disabled={props.loading}
+            onClick={() => props.fetchInitialData(true, false, { fullRefresh: true })}>Retry inventory</button>
+        </div>
+      );
+    }
   }
   if (['Dashboard', 'Analytics', 'ProfitLoss'].includes(activeTab)) {
     const missing = failedInputs(activeTab, props.reportStatus);

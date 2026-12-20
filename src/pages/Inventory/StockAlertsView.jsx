@@ -147,8 +147,8 @@ export default function StockAlertsView({ products, reportZone, setPurchaseDraft
                     <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-4 border border-slate-100">
                       <CheckCircle size={32} className="text-emerald-400" />
                     </div>
-                    <p className="text-sm font-black uppercase tracking-widest">No critical alerts</p>
-                    <p className="text-[10px] font-bold mt-1 uppercase">Everything is looking good!</p>
+                    <p className="text-sm font-black uppercase tracking-widest">{searchTerm.trim() || activeFilter !== 'all' ? 'No matching alerts' : 'No current alerts'}</p>
+                    <p className="text-[10px] font-bold mt-1 uppercase">{searchTerm.trim() || activeFilter !== 'all' ? 'Change your search or filter.' : 'No stock or expiry alerts for active items.'}</p>
                   </td>
                 </tr>
               ) : (

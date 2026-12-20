@@ -10,7 +10,7 @@ import { dayKey } from '../../utils/reporting';
 import { purchaseLine, purchaseTotals, purchaseError, scanProducts } from '../../utils/inventoryPurchase';
 
 export default function PurchaseEntryView({ products, accounts, purchases = [], fetchInitialData,
-  reportZone, purchaseDraftIds = [], setPurchaseDraftIds }) {
+  inventoryError, loading, reportZone, purchaseDraftIds = [], setPurchaseDraftIds }) {
   const blank = () => ({
     invoice_number: '', supplier_id: '', invoice_date: dayKey(new Date(), reportZone),
     paid_amount: 0, notes: '', tax_type: 'Exclude'
@@ -60,7 +60,7 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
 
   const handleSubmit = async e => {
     e.preventDefault();
-    if (saving.current) return;
+    if (saving.current || inventoryError || loading) return;
     const error = purchaseError(formData, totals, suppliers, active, purchases);
     if (error) return alert(error);
     saving.current = true;
@@ -131,7 +131,14 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
         </div>
       </div>
 
-      <fieldset disabled={isSubmitting} className="min-w-0 flex-1 grid grid-cols-1 lg:grid-cols-3 gap-6 min-h-0 lg:overflow-y-auto">
+      {inventoryError && (
+        <div role="alert" className="rounded-xl bg-amber-50 p-3 text-amber-950">
+          {inventoryError} Your draft is kept.
+          <button className="ml-2 underline" disabled={loading}
+            onClick={() => fetchInitialData(true, false, {fullRefresh: true})}>Retry inventory</button>
+        </div>
+      )}
+      <fieldset disabled={isSubmitting || Boolean(inventoryError) || loading} className="min-w-0 flex-1 grid grid-cols-1 lg:grid-cols-3 gap-6 min-h-0 lg:overflow-y-auto">
         {/* Left: Invoice Details */}
         <div className="lg:col-span-1 space-y-6 flex flex-col min-h-0">
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4 flex-shrink-0">
