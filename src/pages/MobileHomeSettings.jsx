@@ -10,7 +10,7 @@ export default function MobileHomeSettings({ user }) {
   const tenant = user?.tenant_id;
   const company = user?.company_code;
   if (!tenant || !company || !['admin','super_admin'].includes(String(user?.role).toLowerCase())) return null;
-  return <React.Fragment key={tenant+":"+company}><StudioSettings tenant={tenant} company={company} /><Editor tenant={tenant} company={company} /></React.Fragment>;
+  return <React.Fragment key={tenant+":"+company}><StudioSettings tenant={tenant} company={company}><Editor tenant={tenant} company={company} /></StudioSettings></React.Fragment>;
 }
 
 function Editor({tenant,company}) {
@@ -69,7 +69,7 @@ function Editor({tenant,company}) {
   }
 
   const visible=layout?.sections.filter(key=>!layout.hidden.includes(key)) ?? [];
-  return <details className="rounded-2xl border border-blue-200 bg-white shadow-sm overflow-hidden">
+  return <details open className="rounded-2xl border border-blue-200 bg-white shadow-sm overflow-hidden">
     <summary className="cursor-pointer bg-gradient-to-r from-blue-800 to-blue-600 p-4 text-sm font-bold text-white">
       Mobile Home · {company} {layout && ' · '+visible.length+' of 12 visible'}
     </summary>

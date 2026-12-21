@@ -20,7 +20,7 @@ function ink(hex) {
   return r*.2126+g*.7152+b*.0722 > .179 ? '#000' : '#fff';
 }
 
-function HomeControls({v,edit}) {
+function HomeControls({v,edit,section}) {
   const h=v.home;
   const update=(key,value)=>edit({home:{...h,[key]:value}});
   const field=(key,label,limit)=>(
@@ -40,24 +40,24 @@ function HomeControls({v,edit}) {
       </select>
     </label>);
   return <>
-    <div className="space-y-3">
+    {section==='Header' && <div className="space-y-3">
       <h4 className="font-bold">Store header</h4>
       {field('title','Store title',40)}
       {toggle('location','Delivery location')}
       {toggle('cart','Cart icon')}
       {toggle('search','Search bar')}
       {h.search && field('placeholder','Search placeholder',50)}
-    </div>
-    <div className="space-y-3 border-t pt-4">
+    </div>}
+    {section==='Product cards' && <div className="space-y-3 border-t pt-4">
       <h4 className="font-bold">Home grid & product cards</h4>
       {select('columns','Columns',[1,2,3])}
       {select('spacing','Spacing',['Regular','Compact'])}
       {select('card','Card style',['Border','Flat','Shadow'])}
       {toggle('price','Show prices')}
       {field('button','Add button label',16)}
-      <p className="text-xs text-slate-500">Manage section order and visibility in the layout editor below. It saves separately.</p>
-    </div>
-    <div className="space-y-3 border-t pt-4">
+      <p className="text-xs text-slate-500">Manage section order and visibility in the Home layout tool. It saves separately.</p>
+    </div>}
+    {section==='Announcement' && <div className="space-y-3 border-t pt-4">
       <h4 className="font-bold">Announcement bar</h4>
       <label className="block"><input type="checkbox" checked={v.enabled} onChange={e=>edit({enabled:e.target.checked})}/> Show home notice</label>
       <textarea className="border rounded-lg p-2 w-full" aria-label="Public notice" maxLength={160} value={v.notice} placeholder="Public notice · 160 characters" onChange={e=>edit({notice:e.target.value})}/>
@@ -65,14 +65,14 @@ function HomeControls({v,edit}) {
       {select('tone','Color',['Accent','Emergency'])}
       {select('motion','Motion',['Static','Scroll'])}
       {h.motion==='Scroll' && select('speed','Seconds per loop',[8,16,24])}
-    </div>
-    <div className="space-y-3 border-t pt-4">
+    </div>}
+    {section==='Popup' && <div className="space-y-3 border-t pt-4">
       <h4 className="font-bold">Home popup</h4>
       {toggle('popup','Show popup')}
       {field('headline','Popup title',60)}
       <textarea className="border rounded-lg p-2 w-full" maxLength={300} aria-label="Popup message" placeholder="Popup message · 300 characters" value={h.message} onChange={e=>update('message',e.target.value)}/>
       <p className="text-xs text-slate-500">All saved text is public, even when hidden.</p>
-    </div>
+    </div>}
   </>;
 }
 
@@ -88,7 +88,61 @@ function Announcement({v,accent}) {
   </div>;
 }
 
-function Preview({value:v}) {
+const groups={
+ Marketing:{campaign:'Show campaign',banner:'Offer headline',coupon:'Coupon code',cta:'Action label'},
+ Checkout:{checkout:'Accept orders',delivery:'Home delivery',pickup:'Store pickup',minimum:'Minimum order ₹',fee:'Delivery fee ₹',cod:'Cash on delivery',online:'Online payment'},
+ Features:{wishlist:'Wishlist',reviews:'Product reviews'},
+ Maintenance:{maintenance:'Maintenance mode',message:'Maintenance message',update:'Require app update',build:'Minimum Android build',updateText:'Update message'}
+};
+const sections=['Choose a tool','Theme','Image shapes','Header','Product cards','Home layout','Announcement','Popup',...Object.keys(groups),'Versions'];
+
+function Options({section,t,edit}) {
+  return <div className="space-y-3">
+    <h4 className="font-bold">{section}</h4>
+    {Object.entries(groups[section]).map(([key,label])=>{
+      const value=t[key];
+      const set=x=>edit({tools:{...t,[key]:x}});
+      return typeof value==='boolean'?
+        <label key={key} className="flex items-center gap-2"><input type="checkbox" checked={value} onChange={e=>set(e.target.checked)}/>{label}</label>:
+        <label key={key} className="block text-xs">{label}
+          <input className="w-full p-2 mt-1 border rounded-lg text-sm" type="text" inputMode={typeof value==='number'?'numeric':'text'}
+            value={value} maxLength={typeof value==='number'?8:120} onKeyDown={e=>{if(e.key==='Enter')e.preventDefault();}}
+            onChange={e=>{const x=e.target.value;if(typeof value!=='number')set(x);else if(/^\d*$/.test(x))set(Number(x));}}/>
+        </label>;
+    })}
+    <p className="text-xs text-slate-500">Preview uses sample data. Customer app sync and checkout enforcement are pending. Coupon codes are display text only.</p>
+  </div>;
+}
+
+function Summary({t,section,brand}) {
+  if(section==='Maintenance') return <div className="space-y-3 p-4">
+    <strong>{t.maintenance?'Under maintenance':'Store open'}</strong>
+    {t.maintenance && <p>{t.message}</p>}
+    {t.update?<div className="rounded-xl p-3" style={brand}>{t.updateText} · Build {t.build}+</div>:<p>No update required</p>}
+  </div>;
+  if(section==='Checkout') return <div className="p-4 space-y-3">
+    <strong>Checkout</strong>
+    <p>{[t.delivery&&'Delivery',t.pickup&&'Pickup'].filter(Boolean).join(' / ')||'No fulfilment option'}</p>
+    <p>Minimum ₹{t.minimum}</p>{t.delivery && <p>Delivery fee ₹{t.fee}</p>}
+    <p>{[t.cod&&'Cash on delivery',t.online&&'Online'].filter(Boolean).join(' / ')||'No payment method'}</p>
+    <div style={brand} className="rounded-lg text-center py-2">{t.checkout?'Place order':'Orders paused'}</div>
+  </div>;
+  return null;
+}
+
+function problem(v) {
+  if(!v) return '';
+  const t=v.tools;
+  if(!v.home.title.trim())return 'Header · Enter a store title';
+  if(!v.home.button.trim())return 'Product cards · Enter a button label';
+  if(v.enabled&&!v.notice.trim())return 'Announcement · Enter a notice';
+  if(v.home.popup&&(!v.home.headline.trim()||!v.home.message.trim()))return 'Popup · Enter title and message';
+  if(t.checkout&&(!(t.delivery||t.pickup)||!(t.cod||t.online)))return 'Checkout · Choose fulfilment and payment methods';
+  if(t.campaign&&(!t.banner.trim()||!t.cta.trim()))return 'Marketing · Enter headline and action';
+  if((t.maintenance&&!t.message.trim())||(t.update&&(!t.build||!t.updateText.trim())))return 'Maintenance · Check messages and minimum build';
+  return '';
+}
+function Preview({value:v,section}) {
   const h=v.home;
   const [dismissed,setDismissed]=useState(false);
   const compact=h.spacing==='Compact';
@@ -106,8 +160,12 @@ function Preview({value:v}) {
         {h.search && <div className="flex gap-2 mt-3 rounded-lg p-2 bg-white text-slate-600 items-center" style={{fontSize:'0.85em'}}><Search size={14}/>{h.placeholder}</div>}
       </div>
       {h.position==='Below' && <Announcement v={v} accent={accent}/>}
+      {['Checkout','Maintenance'].includes(section)?<Summary section={section} t={v.tools} brand={brand}/>:<>
       <div className="p-3">
-        <div className="rounded-xl p-3 flex justify-between items-center" style={accent}><div><small>WEEKLY PICKS</small><div className="font-bold" style={{fontSize:'1.3em'}}>Fresh finds</div></div><Leaf size={33}/></div>
+        {v.tools.campaign?<div className="rounded-xl p-3" style={accent}>
+          <strong>{v.tools.banner}</strong><p>{v.tools.coupon}</p><span className="inline-block p-1 rounded mt-2" style={brand}>{v.tools.cta}</span>
+        </div>:section==='Marketing'?<p>Campaign off</p>:
+        <div className="rounded-xl p-3 flex justify-between items-center" style={accent}><div><small>WEEKLY PICKS</small><div className="font-bold" style={{fontSize:'1.3em'}}>Fresh finds</div></div><Leaf size={33}/></div>}
         <div className="flex flex-wrap justify-around gap-2 mt-4">
           {shapeGroups.map(([key,label,Icon])=>
             <div key={key} className="text-center" style={{fontSize:10}}>
@@ -121,24 +179,27 @@ function Preview({value:v}) {
           {[[Apple,'Apples','₹99'],[Milk,'Milk','₹32'],[Leaf,'Mint','₹15']].slice(0,h.columns===3?3:2).map(([Icon,title,price])=>
             <div key={title} className="rounded-xl" style={{padding:compact?3:6,border:h.card==='Border'?'1px solid #94a3b8':'none',boxShadow:h.card==='Shadow'?'0 3px 10px #64748b55':'none'}}>
               <Icon className="mx-auto my-2" size={24}/>{title}
+              {v.tools.wishlist && <span aria-label="Wishlist"> ♡</span>}
+              {v.tools.reviews && <small className="block">★ 4.8</small>}
               {h.price && <strong className="block">{price}</strong>}
               <div className="mt-2 rounded-lg text-center p-1" style={brand}>{h.button}</div>
             </div>)}
         </div>
       </div>
-      {h.popup && !dismissed && <div className="absolute inset-0 bg-black/50 flex items-center p-3">
+      </>}
+      {(section==='Popup'||section==='Versions') && h.popup && !dismissed && <div className="absolute inset-0 bg-black/50 flex items-center p-3">
         <div className="w-full max-h-full overflow-auto rounded-xl bg-white text-slate-900 p-3">
           <strong>{h.headline}</strong><p className="my-2 whitespace-pre-wrap">{h.message}</p>
           <button type="button" className="rounded-lg p-2 w-full" style={brand} onClick={()=>setDismissed(true)}>Dismiss</button>
         </div>
       </div>}
     </div>
-    {h.popup && dismissed && <button type="button" className="block mx-auto mt-3 underline" onClick={()=>setDismissed(false)}>Replay popup</button>}
+    {(section==='Popup'||section==='Versions') && h.popup && dismissed && <button type="button" className="block mx-auto mt-3 underline" onClick={()=>setDismissed(false)}>Replay popup</button>}
   </div>;
 }
 
 function validate({data,error}) {
-  if (error || data?.version!==1 || !data.home || !Number.isSafeInteger(data.revision) ||
+  if (error || data?.version!==1 || !data.tools || !data.home || !Number.isSafeInteger(data.revision) ||
     ![data.brand,data.accent].every(x=>/^#[0-9a-f]{6}$/i.test(x)) ||
     !shapeGroups.every(([key])=>Object.hasOwn(radii,data[key])) ||
     !Object.keys(fonts).includes(data.font) || ![95,100,110].includes(data.scale) ||
@@ -147,52 +208,62 @@ function validate({data,error}) {
   return data;
 }
 
-export default function StudioSettings({tenant,company}) {
+export default function StudioSettings({tenant,company,children}) {
+  const [section,select]=useState(sections[0]);
+  const [space,setSpace]=useState(null);
   const [saved,setSaved]=useState(null);
   const [v,setValue]=useState(null);
   const [reload,setReload]=useState(0);
   const [busy,setBusy]=useState(true);
   const [status,setStatus]=useState('');
-  const invalid=v && (!v.home.title.trim() || !v.home.button.trim() ||
-    (v.enabled&&!v.notice.trim()) || (v.home.popup&&(!v.home.headline.trim()||!v.home.message.trim())));
-  const dirty=v && Object.keys(v).some(key=>v[key]!==saved[key]);
+  const invalid=problem(v);
+  const dirty=v && JSON.stringify(v)!==JSON.stringify(saved);
   const edit=patch=>{setStatus('');setValue({...v,...patch});};
+  const active=section!==sections[0] && section!=='Home layout';
+  function accept({data,error},message){
+    if(error) throw error;
+    const value=validate({data:data.draft||data.live});
+    setSpace(data);setSaved(value);setValue(value);setStatus(message);
+  }
   useEffect(()=>{
     let active=true;
     async function load(){
       setBusy(true);
       setStatus('Loading studio…');
       try {
-        const data=validate(await supabase.rpc('read_studio_config',{p_tenant:tenant,p_company:company}));
-        if(active){setSaved(data);setValue(data);setStatus('');}
+        const result=await supabase.rpc('studio_workspace',{p_tenant:tenant,p_company:company});
+        if(active)accept(result,'');
       } catch {
-        if(active) setStatus('Studio unavailable. Check your store connection.');
-      } finally { if(active) setBusy(false); }
+        if(active)setStatus('Studio unavailable. Check admin access and reload.');
+      } finally {if(active)setBusy(false);}
     }
     load();
-    return ()=>{ active=false; };
+    return ()=>{active=false;};
   },[tenant,company,reload]);
-  async function save(){
+  async function save(action){
+    if(action!=='draft'&&!window.confirm(action==='publish'?
+      'Publish all Studio changes for '+company+' and clear the shared draft?':'Discard the shared draft and local changes?'))return;
     setBusy(true);
     try {
-      const data=validate(await supabase.rpc('save_studio_home',{
-        p_home:v.home,
-        p_tenant:tenant,p_company:company,p_revision:v.revision,p_notice:v.notice.trim(),
-        p_brand_shape:v.brand_shape,p_category_shape:v.category_shape,p_subcategory_shape:v.subcategory_shape,
-        p_enabled:v.enabled,p_brand:v.brand,p_accent:v.accent,p_mode:v.mode,p_font:v.font,p_scale:v.scale
-      }));
-      setSaved(data);setValue(data);setStatus('Saved to Supabase');
-    } catch(error){
-      setStatus(error.code==='P0001'?'Settings changed elsewhere. Reload before saving.':'Save unconfirmed. Reload to verify.');
-    } finally {setBusy(false);}
+      const result=await supabase.rpc('studio_workspace',{p_tenant:tenant,p_company:company,
+        p_action:action,p_seq:space.seq,p_revision:space.live.revision,p_config:action==='discard'?null:v});
+      accept(result,{draft:'Draft saved',publish:'Published to Supabase',discard:'Draft discarded'}[action]);
+    }catch(error){
+      setStatus(error.code==='P0001'?'Changed elsewhere. Reload before saving.':'Save unconfirmed. Reload to verify.');
+    }finally{setBusy(false);}
   }
   return <section className="border rounded-2xl p-4 text-sm text-slate-800 space-y-4 bg-white">
     <div className="flex flex-wrap justify-between gap-2 items-center">
-      <div><h3 className="font-bold text-xl">App Studio</h3><span className="text-slate-500">{company} · Theme & appearance</span></div>
-      {v && <span className="rounded-full bg-slate-100 px-3 py-1 text-xs">{dirty?'Unsaved changes':'Revision '+v.revision}</span>}
+      <div><h3 className="font-bold text-xl">App Studio</h3><span className="text-slate-500">{company} · Store settings</span></div>
+      {v && <span className="text-xs rounded-full bg-slate-100 p-2">Live v{space.live.revision}{space.draft?' · Shared draft':''}{dirty?' · Unsaved':''}</span>}
     </div>
-    {v && <div className="grid lg:grid-cols-2 gap-5">
+    <select aria-label="Studio tools" className="rounded-xl bg-slate-900 text-white w-full p-3 font-bold" value={section} onChange={e=>select(e.target.value)}>
+      {sections.map(name=><option key={name}>{name}</option>)}
+    </select>
+    <div hidden={section!=='Home layout'}>{children}</div>
+    {v && active && <div className="grid lg:grid-cols-2 gap-5">
       <fieldset disabled={busy} className="min-w-0 space-y-4">
+        {section==='Theme' && <>
         <div className="flex flex-wrap gap-2">{presets.map(([name,brand,accent])=>
           <button type="button" key={name} aria-pressed={brand===v.brand && accent===v.accent}
             className="rounded-full border px-3 py-2 flex gap-1 items-center aria-pressed:border-slate-900"
@@ -204,6 +275,8 @@ export default function StudioSettings({tenant,company}) {
           <label key={key} className="capitalize flex-1">{key}<select className="block border rounded-lg bg-white p-2 w-full" value={v[key]} onChange={e=>edit({[key]:key==='scale'?Number(e.target.value):e.target.value})}>
             {items.map(item=><option key={item} value={item}>{item}{key==='scale'?'%':''}</option>)}</select></label>)}</div>
         <button type="button" className="underline" onClick={()=>edit(defaults)}>Reset theme</button>
+        </>}
+        {section==='Image shapes' &&
         <div className="space-y-3 border-y py-4">
           <div className="flex flex-wrap justify-between gap-2">
             <h4 className="font-bold">Image shapes</h4>
@@ -222,14 +295,31 @@ export default function StudioSettings({tenant,company}) {
               </div>
             </fieldset>)}
         </div>
-        <HomeControls v={v} edit={edit}/>
+        }
+        <HomeControls v={v} edit={edit} section={section}/>
+        {groups[section] && <Options section={section} t={v.tools} edit={edit}/>}
+        {section==='Versions' && <div className="space-y-3">
+          <h4 className="font-bold">Version history</h4>
+          <p>Preview a snapshot, then Publish to restore it as a new revision. Home layout saves separately.</p>
+          {[space.live,...space.history.map(row=>row.config)].map(item=>
+            <button type="button" key={item.revision} className="w-full text-left border rounded-xl p-3" onClick={()=>{
+              if(dirty&&!window.confirm('Replace unsaved edits with this preview?'))return;
+              setValue(item);setStatus('Previewing revision '+item.revision);
+            }}>Preview revision {item.revision} {item===space.live?'· Live':''} · {item.home.title}</button>)}
+          <p className="text-xs">Last 30 previous releases. Switch tools to inspect individual settings.</p>
+          <p>{v.tools.maintenance?'Maintenance':'Open'} · {v.tools.checkout?'Orders enabled':'Orders paused'} · Minimum ₹{v.tools.minimum} · Delivery ₹{v.tools.fee}</p>
+        </div>}
       </fieldset>
-      <Preview key={String(v.home.popup)} value={v}/>
+      <Preview key={section+String(v.home.popup)} value={v} section={section}/>
     </div>}
-    <div className="flex items-center flex-wrap gap-3">
-      {v && <button type="button" className="rounded-lg px-4 py-2 bg-slate-900 text-white disabled:opacity-50" disabled={busy||!dirty||invalid} onClick={save}>Save Studio</button>}
-      <button type="button" className="underline" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Discard Studio edits and reload?'))setReload(reload+1);}}>Reload</button>
-      <span role="status">{invalid?'Enter store title, button label and text for enabled alerts.':status}</span>
+    {active && v && <div className="flex items-center flex-wrap gap-3">
+      <button type="button" className="rounded-lg px-4 py-2 border disabled:opacity-50" disabled={busy||!dirty||!!invalid} onClick={()=>save('draft')}>Save draft</button>
+      <button type="button" className="rounded-lg px-4 py-2 bg-slate-900 text-white disabled:opacity-50" disabled={busy||(!dirty&&!space.draft)||!!invalid} onClick={()=>save('publish')}>Publish</button>
+      {space.draft && <button type="button" className="underline" disabled={busy} onClick={()=>save('discard')}>Discard draft</button>}
+    </div>}
+    <div className="flex flex-wrap gap-3 text-xs">
+      <span role="status">{invalid||status}</span>
+      {(active||!v) && <button type="button" className="underline" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Discard local edits?'))setReload(reload+1);}}>Reload</button>}
     </div>
   </section>;
 }

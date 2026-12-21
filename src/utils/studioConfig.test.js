@@ -49,6 +49,24 @@ test('Studio RPC isolation, validation and revision guards',async()=>{
     await assert.rejects(db.exec(write(changes)),/permission denied/);
     await assert.rejects(db.exec(shapes),/permission denied/);
     assert.deepEqual(await read(),{version:1,revision:4,home:{...home,...changes},brand_shape:'Square',category_shape:'Circle',subcategory_shape:'Rounded',enabled:true,notice:'Hello',brand:'#123456',accent:'#FFCC00',font:'Serif',scale:110,mode:'Dark'});
+    await db.exec('reset role');
+    await db.exec(readFileSync('qa/studio-releases.sql','utf8'));
+    await db.exec('set role authenticated');
+    const run=async(action,rev,seq,config)=> (await db.query("select studio_workspace(1,'A',$1,$2,$3,$4) as result",[action,rev,seq,config])).rows[0].result;
+    const original=await read();
+    const config={...original,tools:{...original.tools,campaign:true,fee:25,maintenance:true}};
+    await assert.rejects(run('publish',4,0,{...config,tools:{...config.tools,fee:-1}}),/check constraint/);
+    assert.deepEqual((await run('draft',4,0,config)).draft,config);
+    assert.deepEqual(await read(),original);
+    await assert.rejects(run('publish',4,0,config),/Reload/);
+    const result=await run('publish',4,1,config);
+    assert.equal(result.live.tools.fee,25);
+    assert.equal(result.draft,null);
+    assert.deepEqual(result.history[0].config,original);
+    await run('publish',5,2,result.history[0].config);
+    assert.deepEqual(await read(),{...original,revision:6});
+    await db.exec('set role anon');
+    await assert.rejects(run('read',null,null,null),/permission denied/);
     await db.exec("reset role; update companies set is_active=false where id=1");
     assert.equal(await read(),null);
   } finally { await db.close(); }
