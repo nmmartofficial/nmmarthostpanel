@@ -6,11 +6,11 @@ import { defaults, labels, moveSection, loadLayout, saveLayout, sameLayout } fro
 
 const initial = {sections:defaults,hidden:[]};
 
-export default function MobileHomeSettings({ user }) {
+export default function MobileHomeSettings({ user, uploadImage }) {
   const tenant = user?.tenant_id;
   const company = user?.company_code;
   if (!tenant || !company || !['admin','super_admin'].includes(String(user?.role).toLowerCase())) return null;
-  return <React.Fragment key={tenant+":"+company}><StudioSettings tenant={tenant} company={company}><Editor tenant={tenant} company={company} /></StudioSettings></React.Fragment>;
+  return <React.Fragment key={tenant+":"+company}><StudioSettings uploadImage={uploadImage} tenant={tenant} company={company}><Editor tenant={tenant} company={company} /></StudioSettings></React.Fragment>;
 }
 
 function Editor({tenant,company}) {

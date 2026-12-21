@@ -1,3 +1,5 @@
+import designDefaults from './studioDesign.json';
+import {DesignControls,designSections,designProblem,inWindow,NavPreview,SplashPreview,BannerPreview} from './DesignManagement';
 import React, { useEffect, useState } from 'react';
 import { ShoppingBag, Search, Smartphone, Leaf, Apple, Milk } from 'lucide-react';
 import { supabase } from '../supabase';
@@ -140,19 +142,34 @@ function problem(v) {
   if(t.checkout&&(!(t.delivery||t.pickup)||!(t.cod||t.online)))return 'Checkout · Choose fulfilment and payment methods';
   if(t.campaign&&(!t.banner.trim()||!t.cta.trim()))return 'Marketing · Enter headline and action';
   if((t.maintenance&&!t.message.trim())||(t.update&&(!t.build||!t.updateText.trim())))return 'Maintenance · Check messages and minimum build';
-  return '';
+  return designProblem(v.design);
 }
 function Preview({value:v,section}) {
   const h=v.home;
   const [dismissed,setDismissed]=useState(false);
   const compact=h.spacing==='Compact';
+  const [now,tick]=useState(Date.now);
+  useEffect(()=>{
+    const timer=setInterval(()=>tick(Date.now()),15000);
+    return ()=>clearInterval(timer);
+  },[]);
+  const d=v.design;
+  const festive=section===designSections[0]||inWindow(d,'fest',now);
+  const slider=section===designSections[3]||inWindow(d,'banner',now);
+  const color=festive?d.primary:v.brand;
+  const highlight=festive?d.accent:v.accent;
   const dark=v.mode==='Dark';
-  const brand={background:v.brand,color:ink(v.brand)};
-  const accent={background:v.accent,color:ink(v.accent)};
+  const brand={background:color,color:ink(color)};
+  const accent={background:highlight,color:ink(highlight)};
   return <div className="bg-slate-100 rounded-2xl p-4 min-w-0 lg:sticky lg:top-2 self-start w-full">
     <div className="flex justify-center gap-2 items-center text-xs font-bold mb-3"><Smartphone size={16}/>Live preview · Sample store</div>
+    {[0,3].map(i=>section===designSections[i]&&<p key={i} className="text-center mb-2 text-xs">
+      {inWindow(d,i?'banner':'fest',now)?'Active in this preview':(i?d.bannerOn:d.festOn)?'Outside schedule · Preview only':'Disabled · Preview only'}
+    </p>)}
+    {section===designSections[2]&&!d.splash&&<p className="text-xs text-center mb-2">Disabled · Preview only</p>}
     <div className="relative mx-auto max-w-[268px] rounded-[28px] border-[6px] border-slate-900 shadow-xl overflow-hidden"
       style={{fontFamily:fonts[v.font],fontSize:14*v.scale/100,background:dark?'#121b2a':'white',color:dark?'white':'#172034',overflowWrap:'anywhere'}}>
+      {section===designSections[2]?<SplashPreview d={d} ink={ink} title={h.title}/>:<>
       {h.position==='Above' && <Announcement v={v} accent={accent}/>}
       <div className="p-4" style={brand}>
         <div className="flex justify-between font-bold items-center">{h.title} {h.cart && <ShoppingBag size={18}/>}</div>
@@ -162,15 +179,17 @@ function Preview({value:v,section}) {
       {h.position==='Below' && <Announcement v={v} accent={accent}/>}
       {['Checkout','Maintenance'].includes(section)?<Summary section={section} t={v.tools} brand={brand}/>:<>
       <div className="p-3">
+        {festive && <div className="font-bold text-center p-1 mb-2 rounded-lg" style={brand}>{d.festival}</div>}
+        {slider && <BannerPreview d={d} accent={accent}/>}
         {v.tools.campaign?<div className="rounded-xl p-3" style={accent}>
           <strong>{v.tools.banner}</strong><p>{v.tools.coupon}</p><span className="inline-block p-1 rounded mt-2" style={brand}>{v.tools.cta}</span>
-        </div>:section==='Marketing'?<p>Campaign off</p>:
+        </div>:slider?null:section==='Marketing'?<p>Campaign off</p>:
         <div className="rounded-xl p-3 flex justify-between items-center" style={accent}><div><small>WEEKLY PICKS</small><div className="font-bold" style={{fontSize:'1.3em'}}>Fresh finds</div></div><Leaf size={33}/></div>}
-        <div className="flex flex-wrap justify-around gap-2 mt-4">
-          {shapeGroups.map(([key,label,Icon])=>
-            <div key={key} className="text-center" style={{fontSize:10}}>
-              <div data-preview={key} className="mx-auto grid place-items-center w-11 h-11 mb-1"
-                style={{...brand,borderRadius:radii[v[key]]}}><Icon size={22}/></div>
+        <div className="grid mt-4" style={{gridTemplateColumns:"repeat("+d.columns+", minmax(0,1fr))",gap:d.gap}}>
+          {Array.from({length:section===designSections[4]?d.columns*2:3},(_,i)=>shapeGroups[i%3]).map(([key,label,Icon],i)=>
+            <div key={i} className="text-center" style={{fontSize:10}}>
+              <div data-preview={key} className="mx-auto grid place-items-center aspect-square mb-1"
+                style={{...brand,width:"100%",maxWidth:d.size,border:d.border+"px solid "+d.outline,boxShadow:d.shadow?"0 4px 7px #0003":"none",borderRadius:radii[v[key]]}}><Icon size="60%"/></div>
               {label}
             </div>)}
         </div>
@@ -186,6 +205,8 @@ function Preview({value:v,section}) {
             </div>)}
         </div>
       </div>
+      </>}
+      <NavPreview d={d} brand={brand}/>
       </>}
       {(section==='Popup'||section==='Versions') && h.popup && !dismissed && <div className="absolute inset-0 bg-black/50 flex items-center p-3">
         <div className="w-full max-h-full overflow-auto rounded-xl bg-white text-slate-900 p-3">
@@ -208,7 +229,7 @@ function validate({data,error}) {
   return data;
 }
 
-export default function StudioSettings({tenant,company,children}) {
+export default function StudioSettings({tenant,company,children,uploadImage}) {
   const [section,select]=useState(sections[0]);
   const [space,setSpace]=useState(null);
   const [saved,setSaved]=useState(null);
@@ -222,7 +243,8 @@ export default function StudioSettings({tenant,company,children}) {
   const active=section!==sections[0] && section!=='Home layout';
   function accept({data,error},message){
     if(error) throw error;
-    const value=validate({data:data.draft||data.live});
+    const source=data.draft||data.live;
+    const value=validate({data:{...source,design:source.design||designDefaults}});
     setSpace(data);setSaved(value);setValue(value);setStatus(message);
   }
   useEffect(()=>{
@@ -257,8 +279,10 @@ export default function StudioSettings({tenant,company,children}) {
       <div><h3 className="font-bold text-xl">App Studio</h3><span className="text-slate-500">{company} · Store settings</span></div>
       {v && <span className="text-xs rounded-full bg-slate-100 p-2">Live v{space.live.revision}{space.draft?' · Shared draft':''}{dirty?' · Unsaved':''}</span>}
     </div>
-    <select aria-label="Studio tools" className="rounded-xl bg-slate-900 text-white w-full p-3 font-bold" value={section} onChange={e=>select(e.target.value)}>
-      {sections.map(name=><option key={name}>{name}</option>)}
+    <select disabled={busy} aria-label="Studio tools" className="rounded-xl bg-slate-900 text-white w-full p-3 font-bold" value={section} onChange={e=>select(e.target.value)}>
+      <option>{sections[0]}</option>
+      <optgroup label="Design management">{designSections.map(name=><option key={name}>{name}</option>)}</optgroup>
+      <optgroup label="App Studio">{sections.slice(1).map(name=><option key={name}>{name}</option>)}</optgroup>
     </select>
     <div hidden={section!=='Home layout'}>{children}</div>
     {v && active && <div className="grid lg:grid-cols-2 gap-5">
@@ -296,6 +320,7 @@ export default function StudioSettings({tenant,company,children}) {
             </fieldset>)}
         </div>
         }
+        {designSections.includes(section)&&<DesignControls key={section} section={section} d={v.design} edit={edit} uploadImage={uploadImage && (async (...args)=>{setBusy(true);try{return await uploadImage(...args);}finally{setBusy(false);}})}/>}
         <HomeControls v={v} edit={edit} section={section}/>
         {groups[section] && <Options section={section} t={v.tools} edit={edit}/>}
         {section==='Versions' && <div className="space-y-3">
@@ -304,7 +329,7 @@ export default function StudioSettings({tenant,company,children}) {
           {[space.live,...space.history.map(row=>row.config)].map(item=>
             <button type="button" key={item.revision} className="w-full text-left border rounded-xl p-3" onClick={()=>{
               if(dirty&&!window.confirm('Replace unsaved edits with this preview?'))return;
-              setValue(item);setStatus('Previewing revision '+item.revision);
+              setValue({...item,design:item.design||designDefaults});setStatus('Previewing revision '+item.revision);
             }}>Preview revision {item.revision} {item===space.live?'· Live':''} · {item.home.title}</button>)}
           <p className="text-xs">Last 30 previous releases. Switch tools to inspect individual settings.</p>
           <p>{v.tools.maintenance?'Maintenance':'Open'} · {v.tools.checkout?'Orders enabled':'Orders paused'} · Minimum ₹{v.tools.minimum} · Delivery ₹{v.tools.fee}</p>

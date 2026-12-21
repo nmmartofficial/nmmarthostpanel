@@ -1,0 +1,13 @@
+{
+  "festival":"Diwali","primary":"#842146","accent":"#FFD36E","festOn":false,"festStart":"","festEnd":"",
+  "nav":[
+    {"route":"Home","label":"Home","icon":"Home","visible":true},
+    {"route":"Categories","label":"Categories","icon":"Grid","visible":true},
+    {"route":"Wishlist","label":"Wishlist","icon":"Heart","visible":true},
+    {"route":"Cart","label":"Cart","icon":"Bag","visible":true}
+  ],
+  "splash":false,"logo":"","background":"#076B58","animation":"Fade","duration":2,
+  "bannerOn":false,"bannerStart":"","bannerEnd":"","ratio":"3:1","speed":5,
+  "slides":[{"title":"Fresh finds","image":"","link":"/offers"}],
+  "size":48,"border":1,"outline":"#CBD5E1","shadow":false,"gap":8,"columns":3
+}

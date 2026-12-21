@@ -1,0 +1,144 @@
+import React,{useEffect,useState} from 'react';
+import {Home,Grid,Heart,ShoppingBag,Star,ShoppingCart,User,Tag,ArrowUp,ArrowDown} from 'lucide-react';
+import defaults from './studioDesign.json';
+
+export const designSections=['Festival theme','Bottom navigation','Splash screen','Banner manager','Advanced images'];
+const icons={Home,Grid,Heart,Bag:ShoppingBag,Star,Cart:ShoppingCart,User,Tag};
+const palettes={Diwali:['#842146','#FFD36E'],Holi:['#6825A3','#80F5CF'],'Independence Day':['#126644','#FFB35C']};
+const imageOK=url=>!url||/^https:\/\/[a-zA-Z0-9.-]+(\/\S*)?$/.test(url);
+const input='block w-full min-w-0 mt-1 border rounded-lg p-2 text-sm bg-white';
+export function designProblem(d){
+  for(const [prefix,name] of [['fest','Festival'],['banner','Banner']]){
+    const start=d[prefix+'Start'],end=d[prefix+'End'];
+    if((start||end)&&(!start||!end||end<=start))return name+' · Choose an end time after the start';
+  }
+  if(d.nav.some(n=>!n.label.trim()))return 'Bottom navigation · Add each label';
+  if(!imageOK(d.logo))return 'Splash · Use an HTTPS image URL';
+  if(d.slides.some(s=>!s.title.trim()||!imageOK(s.image)||!(/^\/(?!\/)[a-zA-Z0-9_?=&/-]*$/.test(s.link)||(s.link&&imageOK(s.link)))))
+    return 'Banner · Check title, HTTPS image and destination';
+  return '';
+}
+export function inWindow(d,key,now){
+  const start=d[key+'Start'],end=d[key+'End'];
+  return d[key+'On']&&(!start&&!end||(Date.parse(start+':00+05:30')<=now&&now<Date.parse(end+':00+05:30')));
+}
+function move(list,i,delta){
+  const copy=[...list];
+  copy.splice(i+delta,0,...copy.splice(i,1));
+  return copy;
+}
+function Media({value,onChange,uploadImage,label}){
+  const [message,set]=useState('');
+  async function upload(e){
+    const file=e.target.files[0];
+    if(!file)return;
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5*1024*1024)return set('Choose a PNG, JPEG or WebP under 5 MB.');
+    set('Uploading…');
+    try{
+      const {url,error}=await uploadImage(file,'images',false);
+      if(error||!url||!imageOK(url))throw Error();
+      onChange(url);set('Uploaded. Save your draft to keep the URL.');
+    }catch{set('Upload failed. Retry or paste an HTTPS URL.');}
+  }
+  return <div className="space-y-2">
+    <label className="block text-xs">{label}<input className={input} type="text" placeholder="https://…" value={value} maxLength={1024} onChange={e=>onChange(e.target.value)}/></label>
+    {uploadImage&&<input className="w-full text-xs" type="file" aria-label={'Upload '+label} accept="image/png,image/jpeg,image/webp" onChange={upload}/>}
+    <small role="status">{message}</small>
+  </div>;
+}
+export function DesignControls({section,d,edit,uploadImage}){
+  const patch=change=>edit({design:{...d,...change}});
+  const toggle=(key,label)=><label className="flex items-center gap-2"><input type="checkbox" checked={d[key]} onChange={e=>patch({[key]:e.target.checked})}/>{label}</label>;
+  const select=(key,label,choices)=><label className="block text-xs">{label}<select value={d[key]} className={input}
+    onChange={e=>patch({[key]:typeof d[key]==='number'?Number(e.target.value):e.target.value})}>
+    {choices.map(x=><option key={x}>{x}</option>)}</select></label>;
+  const color=(key,label)=><label className="flex items-center gap-2 text-xs"><input type="color" value={d[key]}
+    onChange={e=>patch({[key]:e.target.value})}/>{label} · {d[key]}</label>;
+  const schedule=prefix=><div className="space-y-2 rounded-xl bg-slate-50 p-3">
+    <strong>Schedule · India time</strong>
+    {['Start','End'].map(x=><label key={x} className="block text-xs">{x}<input className={input} type="datetime-local"
+      value={d[prefix+x]} onChange={e=>patch({[prefix+x]:e.target.value})}/></label>)}
+    <button type="button" className="text-xs underline" onClick={()=>patch({[prefix+'Start']:'',[prefix+'End']:''})}>Clear dates · Always when enabled</button>
+  </div>;
+  const arrows=(key,i,name)=><div className="flex gap-2">{[-1,1].map(n=><button key={n} type="button"
+    className="p-2 rounded-lg bg-slate-100 disabled:opacity-30" aria-label={name+(n<0?' up':' down')}
+    disabled={!d[key][i+n]} onClick={()=>patch({[key]:move(d[key],i,n)})}>{n<0?<ArrowUp size={16}/>:<ArrowDown size={16}/>}</button>)}</div>;
+  const row=(key,i,change)=>patch({[key]:d[key].map((x,j)=>i===j?{...x,...change}:x)});
+  return <div className="space-y-4" onKeyDown={e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT')e.preventDefault();}}>
+    <h4 className="font-bold">{section}</h4>
+    {section===designSections[0]&&<>
+      {toggle('festOn','Enable festival theme')}
+      <div className="flex flex-wrap gap-2">{[...Object.keys(palettes),'Custom'].map(name=>
+        <button type="button" key={name} aria-pressed={name===d.festival} className="border px-3 py-2 rounded-xl aria-pressed:bg-slate-900 aria-pressed:text-white"
+          onClick={()=>patch({festival:name,primary:palettes[name]?.[0]||d.primary,accent:palettes[name]?.[1]||d.accent})}>{name}</button>)}</div>
+      {color('primary','Festival brand')}{color('accent','Festival accent')}{schedule('fest')}
+    </>}
+    {section===designSections[1]&&d.nav.map((n,i)=><div className="rounded-xl border p-3 space-y-2" key={n.route}>
+      <div className="flex flex-wrap items-center justify-between gap-1"><strong>{n.route}</strong>{arrows('nav',i,n.route)}</div>
+      <input className={input} maxLength={16} aria-label={n.route+' label'} value={n.label} onChange={e=>row('nav',i,{label:e.target.value})}/>
+      <select className={input} aria-label={n.route+' icon'} value={n.icon} onChange={e=>row('nav',i,{icon:e.target.value})}>
+        {Object.keys(icons).map(x=><option key={x}>{x}</option>)}</select>
+      {n.route!=='Home'&&<label className="flex gap-2"><input type="checkbox" checked={n.visible} onChange={e=>row('nav',i,{visible:e.target.checked})}/>Show {n.route}</label>}
+    </div>)}
+    {section===designSections[2]&&<>
+      {toggle('splash','Enable splash screen')}
+      <Media value={d.logo} label="Logo URL" uploadImage={uploadImage} onChange={logo=>patch({logo})}/>
+      {color('background','Background')}{select('animation','Animation',['Fade','Zoom','None'])}{select('duration','Seconds',[1,2,3,4])}
+    </>}
+    {section===designSections[3]&&<>
+      {toggle('bannerOn','Enable Studio slider')}
+      {select('ratio','Banner ratio',['3:1','2:1','16:9'])}{select('speed','Seconds per slide',[3,5,8,10])}
+      {d.slides.map((s,i)=><div className="border rounded-xl p-3 space-y-2" key={i}>
+        <div className="flex flex-wrap gap-2 justify-between items-center">Slide {i+1}{arrows('slides',i,'Slide '+(i+1))}</div>
+        <input className={input} aria-label={'Slide title '+(i+1)} maxLength={60} value={s.title} onChange={e=>row('slides',i,{title:e.target.value})}/>
+        <Media value={s.image} label={'Slide image '+(i+1)} uploadImage={uploadImage} onChange={image=>row('slides',i,{image})}/>
+        <label className="block text-xs">Destination · /route or HTTPS<input className={input} maxLength={300} value={s.link} onChange={e=>row('slides',i,{link:e.target.value})}/></label>
+        {d.slides.length>1&&<button type="button" className="text-red-700" onClick={()=>patch({slides:d.slides.filter((_,j)=>i!==j)})}>Remove slide</button>}
+      </div>)}
+      {d.slides.length<5&&<button type="button" className="underline" onClick={()=>patch({slides:[...d.slides,{...defaults.slides[0],title:'New offer'}]})}>Add slide</button>}
+      {schedule('banner')}
+    </>}
+    {section===designSections[4]&&<>
+      {select('size','Maximum image size · px',[36,48,60,72])}{select('columns','Items per row',[2,3,4,5,6])}
+      {select('gap','Spacing · px',[0,4,8,12])}{select('border','Border · px',[0,1,2,3])}{color('outline','Border color')}{toggle('shadow','Image shadow')}
+    </>}
+  </div>;
+}
+
+export function NavPreview({d,brand}){
+  return <div className="flex p-2" style={brand}>{d.nav.filter(n=>n.visible).map(n=>{
+    const Icon=icons[n.icon];
+    return <div key={n.route} className="flex-1 min-w-0 text-center" style={{fontSize:10}}><Icon className="mx-auto" size={18}/>{n.label}</div>;
+  })}</div>;
+}
+export function BannerPreview({d,accent}){
+  const [index,set]=useState(0);
+  const [pause,stop]=useState(false);
+  const count=d.slides.length;
+  useEffect(()=>{
+    if(count<2||pause||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    const timer=setInterval(()=>set(i=>(i+1)%count),d.speed*1000);
+    return ()=>clearInterval(timer);
+  },[count,d.speed,pause]);
+  const slide=d.slides[index%count];
+  return <>
+    <div style={{...accent,aspectRatio:d.ratio.replace(':',' / ')}} className="relative rounded-xl overflow-hidden flex items-center justify-center">
+      {slide.image&&imageOK(slide.image)&&<img alt="" referrerPolicy="no-referrer" className="absolute inset-0 w-full h-full object-cover" src={slide.image}/>}
+      <strong className="relative px-2 py-1 rounded-lg text-xs max-h-full overflow-auto" style={accent}>{slide.title}</strong>
+    </div>
+    <small className="block">{slide.link}</small>
+    {count>1&&<div className="flex justify-center gap-2 text-xs">
+      {d.slides.map((_,i)=><button type="button" key={i} className="underline" aria-pressed={i===index%count} onClick={()=>set(i)}>{i+1}</button>)}
+      <button type="button" onClick={()=>stop(!pause)}>{pause?'Play':'Pause'}</button></div>}
+  </>;
+}
+export function SplashPreview({d,title,ink}){
+  const [run,replay]=useState(0);
+  return <div className="grid place-items-center text-center py-12 px-4" style={{minHeight:350,background:d.background,color:ink(d.background)}}>
+    <div key={run+d.animation+d.duration} style={{animation:!window.matchMedia('(prefers-reduced-motion: reduce)').matches&&d.animation!=='None'?'studio'+d.animation+' '+d.duration+'s ease-out':'none'}}>
+      {d.logo&&imageOK(d.logo)?<img referrerPolicy="no-referrer" className="mx-auto w-24 h-24 object-contain" src={d.logo} alt="Logo"/>:<ShoppingBag size={50} className="mx-auto"/>}
+      <strong className="block mt-3">{title}</strong>
+    </div>
+    <button type="button" onClick={()=>replay(run+1)} className="underline text-xs">Replay · {d.duration}s</button>
+  </div>;
+}

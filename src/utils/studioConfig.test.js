@@ -67,6 +67,23 @@ test('Studio RPC isolation, validation and revision guards',async()=>{
     assert.deepEqual(await read(),{...original,revision:6});
     await db.exec('set role anon');
     await assert.rejects(run('read',null,null,null),/permission denied/);
+    await db.exec('reset role');
+    await db.exec(readFileSync('qa/studio-design.sql','utf8'));
+    await db.exec('set role authenticated');
+    const base=await read();
+    assert.deepEqual(base.design,JSON.parse(readFileSync('src/pages/studioDesign.json','utf8')));
+    const design={...base.design,festOn:true,bannerOn:true,bannerStart:'2090-01-01T00:00',bannerEnd:'2090-01-02T00:00',columns:5,splash:true};
+    for(const patch of [{nav:[]},{slides:[{title:'Offer',image:'',link:'//unsafe'}]},{gap:99},{bannerEnd:''},{logo:'javascript:bad'}]){
+      await assert.rejects(run('publish',6,3,{...base,design:{...design,...patch}}),/check constraint/);
+    }
+    await run('draft',6,3,{...base,design});
+    assert.deepEqual(await read(),base);
+    const published=await run('publish',6,4,{...base,design});
+    assert.equal(published.live.festival_active,true);
+    assert.equal(published.live.banner_active,false);
+    assert.deepEqual(published.live.design,design);
+    await run('publish',7,5,published.history[0].config);
+    assert.deepEqual((await read()).design,base.design);
     await db.exec("reset role; update companies set is_active=false where id=1");
     assert.equal(await read(),null);
   } finally { await db.close(); }
