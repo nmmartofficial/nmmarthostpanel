@@ -1,3 +1,5 @@
+> Historical Step 2 plan. Studio 3–4 supersedes the setup below. The combined SQL has already been applied to AppHost. Do not reapply. Customer app integration is deferred.
+
 # Studio 02 — configuration and rollout
 
 Apply the two source overlays to the matching repositories in STUDIO-01.md. Neither deployment nor database changes happen when extracting the archive.

@@ -10,7 +10,7 @@ export default function MobileHomeSettings({ user }) {
   const tenant = user?.tenant_id;
   const company = user?.company_code;
   if (!tenant || !company || !['admin','super_admin'].includes(String(user?.role).toLowerCase())) return null;
-  return <React.Fragment key={tenant+":"+company}><Editor tenant={tenant} company={company} /><StudioSettings tenant={tenant} company={company} /></React.Fragment>;
+  return <React.Fragment key={tenant+":"+company}><StudioSettings tenant={tenant} company={company} /><Editor tenant={tenant} company={company} /></React.Fragment>;
 }
 
 function Editor({tenant,company}) {
