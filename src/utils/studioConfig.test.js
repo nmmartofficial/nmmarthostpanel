@@ -9,6 +9,7 @@ test('Studio RPC isolation, validation and revision guards',async()=>{
     await db.exec(readFileSync('qa/store-fixture.sql','utf8'));
     await db.exec(readFileSync('qa/studio-config.sql','utf8'));
     await db.exec(readFileSync('qa/studio-shapes.sql','utf8'));
+    await db.exec(readFileSync('qa/studio-home.sql','utf8'));
     const read=async()=> (await db.query("select read_studio_config(1,'A') as config")).rows[0].config;
     const save="select save_studio_config(1,'A',0,true,'Hello','#123456','#FFCC00','Serif',110,'Dark')";
     await db.exec('set role anon');
@@ -34,9 +35,20 @@ test('Studio RPC isolation, validation and revision guards',async()=>{
     assert.equal((await read()).revision,2);
     await db.exec(shapes);
     await assert.rejects(db.exec(shapes),/Reload/);
+    const home=(await read()).home;
+    const write=patch=>shapes.replace('save_studio_appearance','save_studio_home')
+      .replace('2,true','3,true').slice(0,-1)+",'"+JSON.stringify({...home,...patch})+"'::jsonb)";
+    for(const patch of [{popup:true},{columns:4},{title:''},{motion:'Bad'},{extra:1},{cart:null}]){
+      await assert.rejects(db.exec(write(patch)),/check constraint/);
+      assert.equal((await read()).revision,3);
+    }
+    const changes={title:'Market',columns:3,popup:true,message:'Hello',motion:'Scroll'};
+    await db.exec(write(changes));
+    await assert.rejects(db.exec(write(changes)),/Reload/);
     await db.exec('set role anon');
+    await assert.rejects(db.exec(write(changes)),/permission denied/);
     await assert.rejects(db.exec(shapes),/permission denied/);
-    assert.deepEqual(await read(),{version:1,revision:3,brand_shape:'Square',category_shape:'Circle',subcategory_shape:'Rounded',enabled:true,notice:'Hello',brand:'#123456',accent:'#FFCC00',font:'Serif',scale:110,mode:'Dark'});
+    assert.deepEqual(await read(),{version:1,revision:4,home:{...home,...changes},brand_shape:'Square',category_shape:'Circle',subcategory_shape:'Rounded',enabled:true,notice:'Hello',brand:'#123456',accent:'#FFCC00',font:'Serif',scale:110,mode:'Dark'});
     await db.exec("reset role; update companies set is_active=false where id=1");
     assert.equal(await read(),null);
   } finally { await db.close(); }
