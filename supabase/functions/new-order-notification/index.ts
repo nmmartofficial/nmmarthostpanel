@@ -12,6 +12,7 @@ type ServiceAccount = {
 type Device = {
   id: string;
   device_token: string;
+  sound: boolean;
 };
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
@@ -107,7 +108,14 @@ Deno.serve(async (req) => {
   try { payload = await req.json(); } catch { return deny(); }
   if (!isObject(payload)) return deny();
   let record: JsonObject;
-  if (typeof payload.ticket === 'string' && /^[a-f0-9]{64}$/.test(payload.ticket)) {
+  const bell = typeof payload.bell === 'string' && /^[a-f0-9-]{36}$/.test(payload.bell);
+  if (bell) {
+    const db = createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+      {auth:{persistSession:false,autoRefreshToken:false}});
+    const {data,error}=await db.rpc('bell_claim',{p_ticket:payload.bell});
+    if(error || !isObject(data)) return deny();
+    record=data;
+  } else if (typeof payload.ticket === 'string' && /^[a-f0-9]{64}$/.test(payload.ticket)) {
     const url = Deno.env.get('SUPABASE_URL');
     const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
     if (!url || !key) return jsonResponse({success:false},503);
@@ -119,8 +127,9 @@ Deno.serve(async (req) => {
     record = data;
   } else return deny();
   const orderId = requiredString(record.id);
-  const orderNumber = requiredString(record.order_number);
-  const totalAmount = requiredString(record.total_amount);
+  const kind=bell ? String(record.kind) : 'new_order';
+  const orderNumber = bell ? orderId : requiredString(record.order_number);
+  const totalAmount = bell ? "0" : requiredString(record.total_amount);
   const tenantId = requiredString(record.tenant_id);
   const companyCode = requiredString(record.company_code);
 
@@ -162,15 +171,14 @@ Deno.serve(async (req) => {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
+  async function report(delivery:string) {
+    if (bell) await supabase.from('bell_events').update({delivery}).eq('id',orderId);
+  }
   let devices: Device[];
   try {
-    const { data, error } = await supabase
-      .from("admin_device_tokens")
-      .select("id, device_token")
-      .eq("tenant_id", tenantId)
-      .eq("company_code", companyCode)
-      .eq("is_active", true)
-      .eq("platform", "web");
+    const {data,error}=await supabase.rpc('bell_targets',{
+      t:tenantId,c:companyCode,k:kind,d:bell?record.device:null,u:bell?record.member:null
+    });
 
     if (error) throw error;
     devices = (data || []) as Device[];
@@ -185,6 +193,7 @@ Deno.serve(async (req) => {
   }
 
   if (devices.length === 0) {
+    await report("No eligible devices");
     console.info("new-order-notification: processed", {
       order_id: orderId,
       tenant_id: tenantId,
@@ -220,12 +229,13 @@ Deno.serve(async (req) => {
   const messageData = {
     order_id: orderId,
     order_number: orderNumber,
-    notification_type: "new_order",
+    notification_type: kind,
     tenant_id: tenantId,
     company_code: companyCode,
   };
-  const notificationTitle = "🔔 New Order Received";
-  const notificationBody = `Dear NM Mart, you have received a new order.\nOrder #${orderNumber} • ₹${totalAmount}`;
+  const notificationTitle = kind==="test" ? "Notification test" : kind==="low_stock" ? "Low stock" :
+    kind==="cancelled" ? "Order cancelled" : "🔔 New Order Received";
+  const notificationBody = bell ? String(record.body) : `Dear NM Mart, you have received a new order.\nOrder #${orderNumber} • ₹${totalAmount}`;
 
   const sendResults = await Promise.all(devices.map(async (device) => {
     try {
@@ -244,15 +254,15 @@ Deno.serve(async (req) => {
             },
             webpush: {
               notification: {
-                tag: `nm-order-${orderId}`,
+                tag: bell ? `nm-bell-${orderId}` : `nm-order-${orderId}`,
                 renotify: false,
-                silent: false,
+                silent: !device.sound,
               },
               fcm_options: {
                 link: ADMIN_ORDERS_URL,
               },
             },
-            data: messageData,
+            data: {...messageData, sound:String(device.sound)},
           },
         }),
       });
@@ -321,6 +331,7 @@ Deno.serve(async (req) => {
     devices_deactivated: devicesDeactivated,
   });
 
+  await report(notificationsSent ? "Accepted by Firebase" : "Failed");
   return jsonResponse({
     success: failedCount === 0,
     devices_found: devices.length,

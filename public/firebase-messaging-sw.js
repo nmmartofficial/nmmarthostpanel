@@ -17,6 +17,8 @@ firebase.initializeApp(JSON.parse(configParameter));
 const messaging = firebase.messaging();
 
 messaging.onBackgroundMessage(async payload => {
+  // Firebase displays notification payloads automatically in the background.
+  if (payload.notification) return;
   const notification = payload.notification || {};
   const data = payload.data || {};
   const isNewOrder = data.notification_type === 'new_order';
@@ -29,7 +31,7 @@ messaging.onBackgroundMessage(async payload => {
       ? `nm-order-${data.order_id || data.order_number}`
       : undefined,
     renotify: false,
-    silent: false,
+    silent: data.sound === 'false',
     data
   };
 

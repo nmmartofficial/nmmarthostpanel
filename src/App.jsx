@@ -1,3 +1,4 @@
+import AdminBell from './pages/AdminBell';
 import React, { useState, useEffect, useMemo, useRef, useCallback, memo, lazy, Suspense } from 'react';
 import { 
   Package, Layers, Grid, List, Tag, Building2, 
@@ -391,6 +392,12 @@ export default function App({ company, isTenantMode, companySlug }) {
   const [showTimeoutWarning, setShowTimeoutWarning] = useState(false);
   const sessionTimeoutRef = useRef(null);
   const warningTimeoutRef = useRef(null);
+  const [pushReady,setPushReady]=useState(0);
+  useEffect(()=>{
+    const refresh=()=>setPushReady(x=>x+1);
+    window.addEventListener('nm-push-ready',refresh);
+    return ()=>window.removeEventListener('nm-push-ready',refresh);
+  },[]);
   const orderNotificationSoundRef = useRef({
     audioContext: null,
     unlocked: false,
@@ -456,16 +463,22 @@ export default function App({ company, isTenantMode, companySlug }) {
     let unsubscribe = () => {};
 
     const playOrderNotificationSound = (payload) => {
-      const presentation = buildNewOrderNotificationOptions(payload);
+      const data=payload.data||{};
+      if(String(data.tenant_id)!==String(currentUser?.tenant_id)||data.company_code!==currentUser?.company_code)return null;
+      const presentation = buildNewOrderNotificationOptions(payload) ||
+        (['cancelled','low_stock','test'].includes(data.notification_type) ? {
+          title:payload.notification?.title||'NM Mart',
+          options:{data,body:payload.notification?.body,tag:'nm-bell-'+data.order_id}
+        }:null);
       if (!presentation) return null;
 
-      const orderId = presentation.options.data.order_id || presentation.options.data.order_number;
+      const orderId = data.notification_type+':'+(data.order_id || data.order_number);
       const soundAlreadyPlayed = Boolean(
         orderId && orderNotificationSoundRef.current.playedOrderIds.has(String(orderId))
       );
       const audioContext = orderNotificationSoundRef.current.audioContext;
       const customSoundPlayed = Boolean(
-        !soundAlreadyPlayed &&
+        data.sound!=='false' && !soundAlreadyPlayed &&
         orderNotificationSoundRef.current.unlocked &&
         audioContext?.state === 'running' &&
         playNewOrderNotificationChime(audioContext)
@@ -498,7 +511,7 @@ export default function App({ company, isTenantMode, companySlug }) {
 
             await registration.showNotification(soundResult.presentation.title, {
               ...soundResult.presentation.options,
-              silent: soundResult.soundAlreadyPlayed || soundResult.customSoundPlayed
+              silent: payload.data?.sound==='false' || soundResult.soundAlreadyPlayed || soundResult.customSoundPlayed
             });
           } catch (error) {
             console.error('Unable to show foreground new-order notification:', error);
@@ -514,7 +527,7 @@ export default function App({ company, isTenantMode, companySlug }) {
       isActive = false;
       unsubscribe();
     };
-  }, [isAuthenticated, currentUser?.role]);
+  }, [isAuthenticated, currentUser?.role,currentUser?.company_code,currentUser?.tenant_id,pushReady]);
 
   const handleLogout = useCallback(() => {
     secureStorage.clear();
@@ -2028,6 +2041,10 @@ export default function App({ company, isTenantMode, companySlug }) {
           </div>
 
           <div className="flex items-center gap-3">
+            {isAllowed('Notifications') && (isAuthorizedPushRecipient(currentUser)
+              ? <AdminBell key={[currentUser?.id,currentUser?.tenant_id,currentUser?.company_code].join(':')}
+                  user={currentUser} onOpen={()=>setActiveTab('Notifications')} unread={notifications.filter(n=>!n.is_read).length}/>
+              : <button aria-label="Notifications" onClick={()=>setActiveTab('Notifications')}><Bell size={18}/></button>)}
             {/* Mobile Hamburger Button */}
             <button
               onClick={() => {
@@ -2055,19 +2072,7 @@ export default function App({ company, isTenantMode, companySlug }) {
               >
                 <Maximize2 size={16} />
               </button>
-              {isAllowed('Notifications') && (
-                <button
-                  aria-label="Notifications" onClick={() => setActiveTab('Notifications')}
-                  className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-md transition-all relative"
-                >
-                  <Bell size={16} />
-                  {notifications.filter(n => !n.is_read).length > 0 && (
-                    <span className="absolute top-1 right-1 w-3 h-3 bg-red-500 text-white text-[7px] font-black rounded-full border border-white flex items-center justify-center">
-                      {notifications.filter(n => !n.is_read).length}
-                    </span>
-                  )}
-                </button>
-              )}
+
             </div>
 
             {/* Profile Section on Right */}
