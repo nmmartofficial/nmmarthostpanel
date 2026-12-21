@@ -1,3 +1,4 @@
+import StudioSettings from "./StudioSettings";
 import React, { useEffect, useState } from 'react';
 import { ArrowUp, ArrowDown, Smartphone } from 'lucide-react';
 import { supabase } from '../supabase';
@@ -9,7 +10,7 @@ export default function MobileHomeSettings({ user }) {
   const tenant = user?.tenant_id;
   const company = user?.company_code;
   if (!tenant || !company || !['admin','super_admin'].includes(String(user?.role).toLowerCase())) return null;
-  return <Editor key={tenant+':'+company} tenant={tenant} company={company} />;
+  return <React.Fragment key={tenant+":"+company}><Editor tenant={tenant} company={company} /><StudioSettings tenant={tenant} company={company} /></React.Fragment>;
 }
 
 function Editor({tenant,company}) {
