@@ -328,8 +328,6 @@ export default function AppConfigView({
           if (metadata.category === 'financial' && /percentage|tax_rate/.test(field) && value > 100) {
             throw new Error(`${metadata.label} cannot be greater than 100%.`);
           }
-        } else if (metadata.type === 'color' && !/^#[0-9a-f]{6}$/i.test(String(value))) {
-          throw new Error(`${metadata.label} must be a six-digit hex color.`);
         } else if (metadata.type === 'textarea') {
           try {
             value = JSON.parse(value);
@@ -411,9 +409,6 @@ export default function AppConfigView({
     brand_name: { label: 'Brand Name', type: 'text', category: 'branding' },
     logo_url: { label: 'Logo URL', type: 'text', category: 'branding' },
     delivery_time_msg: { label: 'Standard Delivery Msg', type: 'text', category: 'branding' },
-    primary_color: { label: 'Primary Color', type: 'color', category: 'theme' },
-    secondary_color: { label: 'Secondary Color', type: 'color', category: 'theme' },
-    accent_color: { label: 'Accent Color', type: 'color', category: 'theme' },
     min_order_free_delivery: { label: 'Free Delivery Threshold', type: 'number', category: 'financial' },
     delivery_charge: { label: 'Base Delivery Fee', type: 'number', category: 'financial' },
     handling_charge: { label: 'Order Handling Fee', type: 'number', category: 'financial' },
@@ -441,8 +436,6 @@ export default function AppConfigView({
         const rowGroup = String(appConfigRows.find((row) => row.key === field)?.group_name || '').toLowerCase();
         const actualCategory = rowGroup.includes('brand')
           ? 'branding'
-          : rowGroup.includes('theme') || rowGroup.includes('appearance')
-            ? 'theme'
             : rowGroup.includes('finan') || rowGroup.includes('payment')
               ? 'financial'
               : rowGroup.includes('setting') || rowGroup.includes('general')
@@ -454,7 +447,6 @@ export default function AppConfigView({
   };
 
   const brandingFields = getFieldsByCategory('branding');
-  const themeFields = getFieldsByCategory('theme');
   const financialFields = getFieldsByCategory('financial');
   const settingsFields = getFieldsByCategory('settings');
 
@@ -590,36 +582,6 @@ export default function AppConfigView({
                       </div>
                     </div>
                   </div>
-                </div>
-              </div>
-            )}
-
-            {/* Theme Colors */}
-            {themeFields.length > 0 && (
-              <div className="border border-slate-100 rounded-xl overflow-hidden">
-                <div className="bg-slate-50 px-4 py-3 border-b border-slate-100">
-                  <h4 className="text-[10px] font-black text-slate-700 uppercase tracking-widest">App Theme Colors</h4>
-                </div>
-                <div className="p-6 grid grid-cols-1 sm:grid-cols-3 gap-6">
-                  {themeFields.map(f => (
-                    <div key={f.name} className="space-y-2">
-                      <label className="text-[9px] font-black text-slate-800 uppercase tracking-widest ml-1">{f.label}</label>
-                      <div className="flex items-center gap-3">
-                        <input
-                          type="color"
-                          value={formData[f.name] || '#FFFFFF'}
-                          onChange={(e) => setFormData({ ...formData, [f.name]: e.target.value })}
-                          className="w-16 h-10 rounded-lg border-2 border-slate-200 cursor-pointer"
-                        />
-                        <input
-                          type="text"
-                          value={formData[f.name] || ''}
-                          onChange={(e) => setFormData({ ...formData, [f.name]: e.target.value })}
-                          className="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-[10px] font-black focus:ring-1 focus:ring-blue-500 transition-all text-slate-900 uppercase"
-                        />
-                      </div>
-                    </div>
-                  ))}
                 </div>
               </div>
             )}
