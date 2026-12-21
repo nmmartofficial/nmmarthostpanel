@@ -1,4 +1,8 @@
 import CustomerNotificationCenter from './CustomerNotificationCenter';
+import StudioStoreHours, {StoreHoursPreview} from './StudioStoreHours';
+import StudioPublishCheck from './StudioPublishCheck';
+import {storeHoursDefaults,storeHoursProblem} from '../utils/studioStoreHours';
+import {getStudioPublishIssues} from '../utils/studioPublishCheck';
 import engagementDefaults from './studioEngagement.json';
 import {EngagementControls,EngagementPreview,engagementSections} from './StudioEngagement';
 import {engagementProblem} from '../utils/studioEngagement';
@@ -102,6 +106,8 @@ const groups={
  Features:{wishlist:'Wishlist',reviews:'Product reviews'},
  Maintenance:{maintenance:'Maintenance mode',message:'Maintenance message',update:'Require app update',build:'Minimum Android build',updateText:'Update message'}
 };
+const hoursSection='Store Hours & Holiday Manager';
+const publishSection='Preview & Publish Check';
 const sections=['Choose a tool','Theme','Image shapes','Header','Product cards','Home layout','Announcement','Popup',...Object.keys(groups),'Versions'];
 
 function Options({section,t,edit}) {
@@ -148,7 +154,7 @@ function problem(v) {
   if(t.checkout&&(!(t.delivery||t.pickup)||!(t.cod||t.online)))return 'Checkout · Choose fulfilment and payment methods';
   if(t.campaign&&(!t.banner.trim()||!t.cta.trim()))return 'Marketing · Enter headline and action';
   if((t.maintenance&&!t.message.trim())||(t.update&&(!t.build||!t.updateText.trim())))return 'Maintenance · Check messages and minimum build';
-  return designProblem(v.design)||shoppingProblem(v.shopping)||engagementProblem(v.engagement);
+  return designProblem(v.design)||shoppingProblem(v.shopping)||engagementProblem(v.engagement)||storeHoursProblem(v.store_hours);
 }
 function Preview({value:v,section}) {
   const h=v.home;
@@ -245,16 +251,23 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
   const [busy,setBusy]=useState(true);
   const [status,setStatus]=useState('');
   const invalid=problem(v);
-  const dirty=v && JSON.stringify(v)!==JSON.stringify(saved);
+  const dirty=Boolean(v && JSON.stringify(v)!==JSON.stringify(saved));
+  const reviewIssues=v ? getStudioPublishIssues(v) : [];
+  const reviewBlocker=reviewIssues.find(issue=>issue.severity==='error');
+  const issues=invalid ? [{severity:'error',section:'Studio validation',message:invalid},...reviewIssues] : reviewIssues;
   const edit=patch=>{setStatus('');setValue({...v,...patch});};
   const notificationCenter=section==='Customer Notification Center';
   const needsEngagement=notificationCenter || engagementSections.includes(section);
   const engagementReady=Boolean(space?.live?.engagement);
-  const active=section!==sections[0] && section!=='Home layout' && !notificationCenter && (!needsEngagement || engagementReady);
+  const hoursReady=Boolean(space?.live?.store_hours);
+  const active=section!==sections[0] && section!=='Home layout' && !notificationCenter &&
+    (!needsEngagement || engagementReady) && (section!==hoursSection || hoursReady);
+  const hydrate=(source,live)=>({...source,design:source.design||designDefaults,shopping:source.shopping||shoppingDefaults,
+    engagement:source.engagement||engagementDefaults,store_hours:source.store_hours||live?.store_hours||storeHoursDefaults});
   function accept({data,error},message){
     if(error) throw error;
     const source=data.draft||data.live;
-    const value=validate({data:{...source,design:source.design||designDefaults,shopping:source.shopping||shoppingDefaults,engagement:source.engagement||engagementDefaults}});
+    const value=validate({data:hydrate(source,data.live)});
     setSpace(data);setSaved(value);setValue(value);setStatus(message);
   }
   useEffect(()=>{
@@ -273,12 +286,18 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
     return ()=>{active=false;};
   },[tenant,company,reload]);
   async function save(action){
+    if(action==='publish' && (invalid||reviewBlocker)){
+      select(publishSection);
+      setStatus('Fix the publish checks before publishing.');
+      return;
+    }
     if(action!=='draft'&&!window.confirm(action==='publish'?
       'Publish all Studio changes for '+company+' and clear the shared draft?':'Discard the shared draft and local changes?'))return;
     setBusy(true);
     try {
       const config={...v};
       if(!engagementReady)delete config.engagement;
+      if(!hoursReady)delete config.store_hours;
       const result=await supabase.rpc('studio_workspace',{p_tenant:tenant,p_company:company,
         p_action:action,p_seq:space.seq,p_revision:space.live.revision,p_config:action==='discard'?null:config});
       accept(result,{draft:'Draft saved',publish:'Published to Supabase',discard:'Draft discarded'}[action]);
@@ -296,12 +315,15 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
       <optgroup label="Design management">{designSections.map(name=><option key={name}>{name}</option>)}</optgroup>
       <optgroup label="Shopping experience">{shoppingSections.map(name=><option key={name}>{name}</option>)}</optgroup>
       <optgroup label="Customer experience">{[...engagementSections,'Customer Notification Center'].map(name=><option key={name}>{name}</option>)}</optgroup>
+      <optgroup label="Store operations & publishing">{[hoursSection,publishSection].map(name=><option key={name}>{name}</option>)}</optgroup>
       <optgroup label="App Studio">{sections.slice(1).map(name=><option key={name}>{name}</option>)}</optgroup>
     </select>
     <div hidden={section!=='Home layout'}>{children}</div>
     {needsEngagement&&!engagementReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Not connected yet. This tool needs an AppHost database update before it can save or send anything.</p>}
     {notificationCenter&&engagementReady&&<CustomerNotificationCenter key={tenant+':'+company} tenant={tenant} company={company}/>}
-    {v && active && <div className="grid lg:grid-cols-2 gap-5">
+    {section===hoursSection&&!hoursReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Store hours are not connected to this backend yet.</p>}
+    {v&&section===publishSection&&<StudioPublishCheck config={v} issues={issues} dirty={dirty} revision={space.live.revision} draftExists={Boolean(space.draft)} />}
+    {v && active && section!==publishSection && <div className="grid lg:grid-cols-2 gap-5">
       <fieldset disabled={busy} className="min-w-0 space-y-4">
         {section==='Theme' && <>
         <div className="flex flex-wrap gap-2">{presets.map(([name,brand,accent])=>
@@ -336,6 +358,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
             </fieldset>)}
         </div>
         }
+        {section===hoursSection&&<StudioStoreHours value={v.store_hours} onChange={store_hours=>edit({store_hours})}/>}
         {shoppingSections.includes(section)&&<ShoppingControls section={section} v={v} edit={edit}/>}
         {designSections.includes(section)&&<DesignControls key={section} section={section} d={v.design} edit={edit} uploadImage={uploadImage && (async (...args)=>{setBusy(true);try{return await uploadImage(...args);}finally{setBusy(false);}})}/>}
         {engagementSections.includes(section)&&<EngagementControls key={section} section={section} e={v.engagement} edit={edit} tenant={tenant} company={company}/>}
@@ -347,17 +370,18 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
           {[space.live,...space.history.map(row=>row.config)].map(item=>
             <button type="button" key={item.revision} className="w-full text-left border rounded-xl p-3" onClick={()=>{
               if(dirty&&!window.confirm('Replace unsaved edits with this preview?'))return;
-              setValue({...item,design:item.design||designDefaults,shopping:item.shopping||shoppingDefaults,engagement:item.engagement||engagementDefaults});setStatus('Previewing revision '+item.revision);
+              setValue(hydrate(item,space.live));setStatus('Previewing revision '+item.revision);
             }}>Preview revision {item.revision} {item===space.live?'· Live':''} · {item.home.title}</button>)}
           <p className="text-xs">Last 30 previous releases. Switch tools to inspect individual settings.</p>
           <p>{v.tools.maintenance?'Maintenance':'Open'} · {v.tools.checkout?'Orders enabled':'Orders paused'} · Minimum ₹{v.tools.minimum} · Delivery ₹{v.tools.fee}</p>
         </div>}
       </fieldset>
-      {engagementSections.includes(section)?<EngagementPreview section={section} e={v.engagement}/>:<Preview key={section+String(v.home.popup)} value={v} section={section}/>}
+      {section===hoursSection?<StoreHoursPreview value={v.store_hours}/>:engagementSections.includes(section)?<EngagementPreview section={section} e={v.engagement}/>:<Preview key={section+String(v.home.popup)} value={v} section={section}/>}
     </div>}
     {active && v && <div className="flex items-center flex-wrap gap-3">
       <button type="button" className="rounded-lg px-4 py-2 border disabled:opacity-50" disabled={busy||!dirty||!!invalid} onClick={()=>save('draft')}>Save draft</button>
-      <button type="button" className="rounded-lg px-4 py-2 bg-slate-900 text-white disabled:opacity-50" disabled={busy||(!dirty&&!space.draft)||!!invalid} onClick={()=>save('publish')}>Publish</button>
+      {section!==publishSection && <button type="button" className="rounded-lg px-4 py-2 border" disabled={busy} onClick={()=>select(publishSection)}>Review publish</button>}
+      <button type="button" className="rounded-lg px-4 py-2 bg-slate-900 text-white disabled:opacity-50" disabled={busy||(!dirty&&!space.draft)||!!invalid||!!reviewBlocker} onClick={()=>save('publish')}>Publish</button>
       {space.draft && <button type="button" className="underline" disabled={busy} onClick={()=>save('discard')}>Discard draft</button>}
     </div>}
     <div className="flex flex-wrap gap-3 text-xs">
