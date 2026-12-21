@@ -84,6 +84,23 @@ test('Studio RPC isolation, validation and revision guards',async()=>{
     assert.deepEqual(published.live.design,design);
     await run('publish',7,5,published.history[0].config);
     assert.deepEqual((await read()).design,base.design);
+    await db.exec('reset role');
+    await db.exec(readFileSync('qa/studio-shopping.sql','utf8'));
+    await db.exec('set role authenticated');
+    const start=await read();
+    assert.deepEqual(start.shopping,JSON.parse(readFileSync('src/pages/studioShopping.json','utf8')));
+    const shopping={...start.shopping,slider:false,progress:true,terms:'Tea, Rice',bestColor:'#AABBCC',notify:true};
+    for(const patch of [{position:'Bad'},{slider:'on'},{limit:0},{threshold:-1},{bestColor:'red'},{terms:','},{notifyLabel:''},{extra:true}]){
+      await assert.rejects(run('publish',8,6,{...start,shopping:{...shopping,...patch}}),/check constraint/);
+    }
+    const draft=await run('draft',8,6,{...start,design,shopping});
+    assert.deepEqual(await read(),start);
+    const release=await run('publish',8,7,draft.draft);
+    assert.deepEqual(release.live.shopping,shopping);
+    assert.deepEqual(release.live.design,design);
+    await run('publish',9,8,release.history[0].config);
+    assert.deepEqual((await read()).shopping,start.shopping);
+    assert.deepEqual((await read()).design,start.design);
     await db.exec("reset role; update companies set is_active=false where id=1");
     assert.equal(await read(),null);
   } finally { await db.close(); }

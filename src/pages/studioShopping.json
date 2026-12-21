@@ -1,0 +1,9 @@
+{
+  "slider":true,"description":true,"rating":true,"buy":true,"add":true,
+  "buyLabel":"Buy now","addLabel":"Add to cart","gallery":"Square",
+  "savings":true,"savingText":"You saved {amount}","progress":false,"threshold":499,"suggestions":true,
+  "trending":true,"terms":"Milk, Apples, Rice","autocomplete":true,"history":false,
+  "badges":true,"style":"Pill","best":true,"bestColor":"#075985","fresh":true,"freshColor":"#166534",
+  "trend":true,"trendColor":"#9333EA","limited":true,"limitedColor":"#B91C1C","limit":5,
+  "position":"Last","grey":true,"notify":false,"notifyLabel":"Notify me","unavailable":"Out of stock"
+}

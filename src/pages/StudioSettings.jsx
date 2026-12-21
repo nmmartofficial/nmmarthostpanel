@@ -1,3 +1,5 @@
+import shoppingDefaults from './studioShopping.json';
+import {ShoppingControls,ShoppingPreview,shoppingSections,shoppingProblem} from './ShoppingExperience';
 import designDefaults from './studioDesign.json';
 import {DesignControls,designSections,designProblem,inWindow,NavPreview,SplashPreview,BannerPreview} from './DesignManagement';
 import React, { useEffect, useState } from 'react';
@@ -142,7 +144,7 @@ function problem(v) {
   if(t.checkout&&(!(t.delivery||t.pickup)||!(t.cod||t.online)))return 'Checkout · Choose fulfilment and payment methods';
   if(t.campaign&&(!t.banner.trim()||!t.cta.trim()))return 'Marketing · Enter headline and action';
   if((t.maintenance&&!t.message.trim())||(t.update&&(!t.build||!t.updateText.trim())))return 'Maintenance · Check messages and minimum build';
-  return designProblem(v.design);
+  return designProblem(v.design)||shoppingProblem(v.shopping);
 }
 function Preview({value:v,section}) {
   const h=v.home;
@@ -174,10 +176,11 @@ function Preview({value:v,section}) {
       <div className="p-4" style={brand}>
         <div className="flex justify-between font-bold items-center">{h.title} {h.cart && <ShoppingBag size={18}/>}</div>
         {h.location && <small>Deliver to · Home</small>}
-        {h.search && <div className="flex gap-2 mt-3 rounded-lg p-2 bg-white text-slate-600 items-center" style={{fontSize:'0.85em'}}><Search size={14}/>{h.placeholder}</div>}
+        {h.search && section!==shoppingSections[2] && <div className="flex gap-2 mt-3 rounded-lg p-2 bg-white text-slate-600 items-center" style={{fontSize:'0.85em'}}><Search size={14}/>{h.placeholder}</div>}
       </div>
       {h.position==='Below' && <Announcement v={v} accent={accent}/>}
-      {['Checkout','Maintenance'].includes(section)?<Summary section={section} t={v.tools} brand={brand}/>:<>
+      {shoppingSections.includes(section)?<ShoppingPreview section={section} v={v} brand={brand} accent={accent} ink={ink}/>:
+        ['Checkout','Maintenance'].includes(section)?<Summary section={section} t={v.tools} brand={brand}/>:<>
       <div className="p-3">
         {festive && <div className="font-bold text-center p-1 mb-2 rounded-lg" style={brand}>{d.festival}</div>}
         {slider && <BannerPreview d={d} accent={accent}/>}
@@ -244,7 +247,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
   function accept({data,error},message){
     if(error) throw error;
     const source=data.draft||data.live;
-    const value=validate({data:{...source,design:source.design||designDefaults}});
+    const value=validate({data:{...source,design:source.design||designDefaults,shopping:source.shopping||shoppingDefaults}});
     setSpace(data);setSaved(value);setValue(value);setStatus(message);
   }
   useEffect(()=>{
@@ -282,6 +285,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
     <select disabled={busy} aria-label="Studio tools" className="rounded-xl bg-slate-900 text-white w-full p-3 font-bold" value={section} onChange={e=>select(e.target.value)}>
       <option>{sections[0]}</option>
       <optgroup label="Design management">{designSections.map(name=><option key={name}>{name}</option>)}</optgroup>
+      <optgroup label="Shopping experience">{shoppingSections.map(name=><option key={name}>{name}</option>)}</optgroup>
       <optgroup label="App Studio">{sections.slice(1).map(name=><option key={name}>{name}</option>)}</optgroup>
     </select>
     <div hidden={section!=='Home layout'}>{children}</div>
@@ -320,6 +324,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
             </fieldset>)}
         </div>
         }
+        {shoppingSections.includes(section)&&<ShoppingControls section={section} v={v} edit={edit}/>}
         {designSections.includes(section)&&<DesignControls key={section} section={section} d={v.design} edit={edit} uploadImage={uploadImage && (async (...args)=>{setBusy(true);try{return await uploadImage(...args);}finally{setBusy(false);}})}/>}
         <HomeControls v={v} edit={edit} section={section}/>
         {groups[section] && <Options section={section} t={v.tools} edit={edit}/>}
@@ -329,7 +334,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
           {[space.live,...space.history.map(row=>row.config)].map(item=>
             <button type="button" key={item.revision} className="w-full text-left border rounded-xl p-3" onClick={()=>{
               if(dirty&&!window.confirm('Replace unsaved edits with this preview?'))return;
-              setValue({...item,design:item.design||designDefaults});setStatus('Previewing revision '+item.revision);
+              setValue({...item,design:item.design||designDefaults,shopping:item.shopping||shoppingDefaults});setStatus('Previewing revision '+item.revision);
             }}>Preview revision {item.revision} {item===space.live?'· Live':''} · {item.home.title}</button>)}
           <p className="text-xs">Last 30 previous releases. Switch tools to inspect individual settings.</p>
           <p>{v.tools.maintenance?'Maintenance':'Open'} · {v.tools.checkout?'Orders enabled':'Orders paused'} · Minimum ₹{v.tools.minimum} · Delivery ₹{v.tools.fee}</p>
