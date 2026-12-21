@@ -248,7 +248,9 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
   const dirty=v && JSON.stringify(v)!==JSON.stringify(saved);
   const edit=patch=>{setStatus('');setValue({...v,...patch});};
   const notificationCenter=section==='Customer Notification Center';
-  const active=section!==sections[0] && section!=='Home layout' && !notificationCenter;
+  const needsEngagement=notificationCenter || engagementSections.includes(section);
+  const engagementReady=Boolean(space?.live?.engagement);
+  const active=section!==sections[0] && section!=='Home layout' && !notificationCenter && (!needsEngagement || engagementReady);
   function accept({data,error},message){
     if(error) throw error;
     const source=data.draft||data.live;
@@ -275,8 +277,10 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
       'Publish all Studio changes for '+company+' and clear the shared draft?':'Discard the shared draft and local changes?'))return;
     setBusy(true);
     try {
+      const config={...v};
+      if(!engagementReady)delete config.engagement;
       const result=await supabase.rpc('studio_workspace',{p_tenant:tenant,p_company:company,
-        p_action:action,p_seq:space.seq,p_revision:space.live.revision,p_config:action==='discard'?null:v});
+        p_action:action,p_seq:space.seq,p_revision:space.live.revision,p_config:action==='discard'?null:config});
       accept(result,{draft:'Draft saved',publish:'Published to Supabase',discard:'Draft discarded'}[action]);
     }catch(error){
       setStatus(error.code==='P0001'?'Changed elsewhere. Reload before saving.':'Save unconfirmed. Reload to verify.');
@@ -295,7 +299,8 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
       <optgroup label="App Studio">{sections.slice(1).map(name=><option key={name}>{name}</option>)}</optgroup>
     </select>
     <div hidden={section!=='Home layout'}>{children}</div>
-    {notificationCenter&&<CustomerNotificationCenter key={tenant+':'+company} tenant={tenant} company={company}/>}
+    {needsEngagement&&!engagementReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Not connected yet. This tool needs an AppHost database update before it can save or send anything.</p>}
+    {notificationCenter&&engagementReady&&<CustomerNotificationCenter key={tenant+':'+company} tenant={tenant} company={company}/>}
     {v && active && <div className="grid lg:grid-cols-2 gap-5">
       <fieldset disabled={busy} className="min-w-0 space-y-4">
         {section==='Theme' && <>
