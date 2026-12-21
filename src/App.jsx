@@ -599,6 +599,7 @@ export default function App({ company, isTenantMode, companySlug }) {
   const [reportStatus, setReportStatus] = useState({});
   const [reportReady, setReportReady] = useState(isLocalPosTestMode && !isLocalPosReadOnlyMode);
   const reportZone = storeZone(authCompany?.timezone);
+  const [counterCart, setCounterCart] = useState([]);
   const [purchaseDraftIds, setPurchaseDraftIds] = useState([]);
   const [inventoryError, setInventoryError] = useState('');
   const productsRef = useRef(products);
@@ -1579,7 +1580,7 @@ export default function App({ company, isTenantMode, companySlug }) {
     productsRef.current = [];
     productsScopeRef.current = null;
     hasLoadedInitialDataRef.current = false;
-    [setOrders,setOrderItems,setUsers,setProducts,setCategories,setSubcategories,setBrands,
+    [setCounterCart,setPurchaseDraftIds,setOrders,setOrderItems,setUsers,setProducts,setCategories,setSubcategories,setBrands,
       setWallets,setWalletTx,setAdminUsers,setCoupons,setOffers,setPincodes,setCart,setWishlist,
       setNotifications,setInventoryLogs,setExpenses,setLoyaltyPoints,setLoyaltyTransactions,
       setLoyaltyTiers,setBanners,setCredits,setDeliveryBoys,setDeliveryCustomers,setPurchases,
@@ -1836,14 +1837,7 @@ export default function App({ company, isTenantMode, companySlug }) {
 
         {/* Self Checkout in Full Screen */}
         <Suspense fallback={<ModuleLoadingFallback title="Loading Self Checkout..." />}>
-          <SelfCheckoutView
-            orders={orders}
-            products={products}
-            fetchInitialData={fetchInitialData}
-            appConfig={appConfig}
-            customerMode={customerMode}
-            setCustomerMode={setCustomerMode}
-          />
+          <SelfCheckoutView products={products} appConfigRows={appConfigRows} inventoryError={inventoryError} />
         </Suspense>
       </div>
     ) : (
@@ -2446,7 +2440,7 @@ export default function App({ company, isTenantMode, companySlug }) {
             <Suspense fallback={<ModuleLoadingFallback title={`Loading ${activeTab}...`} />}>
               {renderTabContent(activeTab, {
                   activeTab, setActiveTab, currentUser,
-                  isAllowed, isTenantMode, reportStatus, reportReady, reportZone, purchaseDraftIds, setPurchaseDraftIds,
+                  isAllowed, isTenantMode, reportStatus, reportReady, reportZone, counterCart, setCounterCart, purchaseDraftIds, setPurchaseDraftIds,
                   stats, appConfig, appConfigRows, appConfigLoadError, banners, categories, subcategories, brands, products, orders, orderItems: orderItems || [], users, coupons, dataReady: hasLoadedInitialDataRef.current, loading, inventoryError,
                   offers, pincodes, homeConfig, walletTx, wallets, addresses, cart, wishlist, adminUsers, credits, deliveryBoys, deliveryCustomers,
                   purchases, departments, units, accounts, inventoryLogs, expenses, festivals, previewFestival, activeFestival,
@@ -8575,7 +8569,11 @@ function renderTabContent(activeTab, props) {
     case 'Analytics': return <AnalyticsView {...props} orderItems={props.orderItems || []} />;
     case 'CustomerAnalytics': return <CustomerAnalyticsView {...props} />;
     case 'POS': return <POSView orders={props.orders} {...props} />;
-    case 'SelfCheckout': return <SelfCheckoutView orders={props.orders} products={props.products} fetchInitialData={props.fetchInitialData} appConfig={props.appConfig} customerMode={props.customerMode} setCustomerMode={props.setCustomerMode} />;
+    case 'SelfCheckout': return <SelfCheckoutView {...props} onHandoff={props.isAllowed('POS') ? cart => {
+      props.setCounterCart(cart);
+      props.setActiveTab('POS');
+    } : undefined} />;
+
     case 'LoyaltyManagement': return <LoyaltyManagementView {...props} />;
     case 'ProfitLoss': return <ProfitLossView reportZone={props.reportZone} orders={props.orders} purchases={props.purchases} expenses={props.expenses} currentUser={props.currentUser} />;
 
@@ -8601,7 +8599,7 @@ function renderTabContent(activeTab, props) {
     case 'AdminUsers': return <AdminUsersView title="Admin Users" table={DB_SCHEMA.ADMIN_USERS.table} data={props.adminUsers} {...props} />;
     case 'Pincodes': return <PincodesView title="Pincode Master" table={DB_SCHEMA.PINCODES.table} data={props.pincodes} {...props} />;
     case 'Addresses': return <AddressesView title="Address Master" table={DB_SCHEMA.ADDRESSES.table} data={props.addresses} {...props} />;
-    case 'WalletMaster': return <WalletMasterView />;
+    case 'WalletMaster': return <WalletMasterView currentUser={props.currentUser} />;
     case 'Departments': return <DepartmentsView title="Department Master" table={DB_SCHEMA.DEPARTMENTS.table} data={props.departments} {...props} />;
     case 'HSNMaster': return <HSNMasterView title="HSN Master" table={DB_SCHEMA.HSN_MASTER.table} data={props.hsnMaster} {...props} />;
     case 'Units': return <UnitsView title="Unit Master" table={DB_SCHEMA.UNITS.table} data={props.units} {...props} />;

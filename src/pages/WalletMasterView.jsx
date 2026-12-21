@@ -1,3 +1,5 @@
+import { reserveRequest } from '../utils/pos/retryJournal';
+import { validTender } from '../utils/pos/calculations';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -136,7 +138,8 @@ const Badge = ({ children, className = '' }) => (
   </span>
 );
 
-const WalletMasterView = () => {
+const WalletMasterView = ({currentUser}) => {
+  const adjusting = useRef(false);
   const [customers, setCustomers] = useState([]);
   const [summary, setSummary] = useState(null);
   const [loginCandidates, setLoginCandidates] = useState([]);
@@ -448,7 +451,7 @@ const WalletMasterView = () => {
 
   const requestAdjustment = () => {
     const amount = Number(walletAmount);
-    if (!selectedCustomer || !Number.isFinite(amount) || amount <= 0 || !walletReason.trim()) {
+    if (!selectedCustomer || !validTender(walletAmount) || amount <= 0 || !walletReason.trim()) {
       toast.error('Enter a positive amount and a reason');
       return;
     }
@@ -468,19 +471,33 @@ const WalletMasterView = () => {
   };
 
   const confirmAdjustment = async () => {
-    if (!pendingAdjustment) return;
+    if (!pendingAdjustment || adjusting.current) return;
+    adjusting.current = true;
+    let confirmed = false;
     const adjustment = pendingAdjustment;
     setSaving(true);
     try {
-      const result = await dbSync.executeAtomic('admin_adjust_wallet_atomic', {
+      if (String(currentUser?.tenant_id) !== String(adjustment.customer.tenant_id) ||
+          currentUser?.company_code !== adjustment.customer.company_code) throw new Error('Refresh the active store first.');
+      const args = {
         p_user_id: adjustment.customer.user_id,
         p_tenant_id: adjustment.customer.tenant_id,
         p_company_code: adjustment.customer.company_code,
         p_amount: adjustment.amount,
         p_type: adjustment.type,
         p_reason: adjustment.reason,
-      }, DB_SCHEMA.WALLET_MASTER.table, 'ADMIN_WALLET_ADJUST');
+      };
+      const journal = await reserveRequest(currentUser, 'wallet.' + args.p_user_id, args, crypto.randomUUID());
+      const guarded = import.meta.env.VITE_POS_RECEIPTS_V2 === 'true';
+      if (journal.retry && (!guarded || journal.changed)) {
+        if (window.confirm('Verify the earlier wallet entry in the ledger. Clear its pending warning only after reconciliation?')) journal.finish();
+        throw new Error('No new wallet entry submitted. Refresh and review the balance.');
+      }
+      if (guarded) args.p_request_id = journal.key;
+      const result = await dbSync.executeAtomic('admin_adjust_wallet_atomic', args, DB_SCHEMA.WALLET_MASTER.table, 'ADMIN_WALLET_ADJUST');
       if (result !== true) throw new Error('Wallet update was not confirmed by the backend');
+      confirmed = true;
+      journal.finish();
       toast.success(`Wallet ${adjustment.type} completed successfully`);
       setWalletAmount('');
       setWalletReason('');
@@ -488,8 +505,9 @@ const WalletMasterView = () => {
       await loadData();
       await fetchCustomerDetail(adjustment.customer, detailPeriod);
     } catch (adjustmentError) {
-      toast.error(adjustmentError?.message || 'Wallet adjustment failed');
+      toast.error(confirmed ? 'Wallet saved. Refresh before another adjustment.' : adjustmentError?.message || 'Check the ledger before retrying.');
     } finally {
+      adjusting.current = false;
       setSaving(false);
     }
   };

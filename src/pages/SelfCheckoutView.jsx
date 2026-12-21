@@ -1,28 +1,19 @@
-import React, { useState, useMemo, useRef, useCallback, useEffect, Suspense } from 'react';
-import { 
-  ShoppingCart, X, Plus, Minus, Camera, CheckCircle2, IndianRupee, QrCode, Smartphone, ShoppingBag, ArrowLeft, Maximize2, Minimize2, RefreshCw, Printer } from 'lucide-react';
+import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react';
+import { ShoppingCart, X, Plus, Minus, Camera, Smartphone, ShoppingBag, ArrowLeft, Maximize2, Minimize2 } from "lucide-react";
 import { motion, AnimatePresence } from 'framer-motion';
-import { handleERPAction, ACTION_TYPES, ERP_MODULES } from '../erpController';
-import { DB_SCHEMA } from '../dbSchema';
-import { cn } from '../utils/helpers';
 import { toast } from 'sonner';
-import { supabase } from '../supabase';
-import { buildAtomicCheckoutPayload } from '../utils/pos/atomicCheckout';
-import { isLocalPosTestMode } from '../utils/localPosTestMode';
-import { ThermalReceipt } from '../components';
+import { getCartUnitPrice } from '../utils/pos/calculations';
+import { availableUnits, reviewCart, scannedProduct } from '../utils/pos/selfCheckout';
 
-export default function SelfCheckoutView({ products, fetchInitialData, appConfig, orders, customerMode, setCustomerMode }) {
-  const [cart, setCart] = useState([]);
-  const [receiptCart, setReceiptCart] = useState([]);
+export default function SelfCheckoutView({ products, appConfigRows = [], inventoryError, onHandoff }) {
+  const [rows, setRows] = useState([]);
+  const {cart, bill, error} = useMemo(() => reviewCart(rows, products, appConfigRows), [rows, products, appConfigRows]);
+  const blocked = inventoryError || error;
   const [showScanner, setShowScanner] = useState(false);
   const [ScannerComponent, setScannerComponent] = useState(null);
-  const [paymentMethod, setPaymentMethod] = useState('UPI');
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [lastOrder, setLastOrder] = useState(null);
   const [showBarcodeInput, setShowBarcodeInput] = useState('');
-  const [currentStep, setCurrentStep] = useState(1); // 1: Scan Items, 2: Payment, 3: Complete
+  const [currentStep, setCurrentStep] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [checkoutSessionId, setCheckoutSessionId] = useState(null);
 
   const barcodeInputRef = useRef(null);
 
@@ -58,124 +49,34 @@ export default function SelfCheckoutView({ products, fetchInitialData, appConfig
     }
   }, [currentStep]);
 
-  const barcodeMap = useMemo(() => {
-    const map = new Map();
-    (products || []).forEach(p => {
-      if (p.barcode) map.set(p.barcode.trim(), p);
-      if (p.hsn_code) map.set(p.hsn_code.trim(), p);
-      if (p.hsncode) map.set(p.hsncode.trim(), p);
-    });
-    return map;
-  }, [products]);
-
-  const subTotal = cart.reduce((sum, item) => sum + (item.sale_rate * item.quantity), 0);
-  const tax = cart.reduce((sum, item) => {
-    const itemTotal = item.sale_rate * item.quantity;
-    const itemTaxRate = item.gst_percent || item.gst || appConfig?.tax_rate || 5;
-    return sum + (itemTotal * itemTaxRate) / 100;
-  }, 0);
-  const finalTotal = Math.round(subTotal + tax);
-  const totalGst = tax;
-  const rawTotal = subTotal + tax;
-  const roundOff = finalTotal - rawTotal;
-
-  const addToCart = useCallback((product) => {
-    console.log('[SelfCheckout] addToCart called with product:', product);
-    if (!product) {
-      console.warn('[SelfCheckout] addToCart: No product provided!');
-      return;
+  const updateQty = (id, quantity) => {
+    if (quantity > availableUnits(cart.find(row => row.id === id))) return toast.error('Not enough stock.');
+    setRows(prev => prev.map(row => row.id === id ? {...row, quantity} : row).filter(row => row.quantity > 0));
+  };
+  const removeFromCart = id => updateQty(id, 0);
+  const scanning = useRef(false);
+  const scan = code => {
+    try {
+      const product = scannedProduct(products, code);
+      const limit = availableUnits(product);
+      if (cart.some(row => row.id === product.id && row.quantity >= limit)) throw new Error('Not enough stock.');
+      setRows(prev => prev.some(row => row.id === product.id)
+        ? prev.map(row => row.id === product.id ? {...row, quantity: Math.min(limit, row.quantity + 1)} : row)
+        : [...prev, {id: product.id, name: product.itname || product.name, quantity: 1}]);
+      setShowBarcodeInput('');
+    } catch (err) {
+      toast.error(err.message);
     }
-    const productName = product.itname || product.name;
-    const productStock = product.opstock || product.stock || 0;
-    const productSaleRate = product.onlinerate || product.sale_rate || 0;
-
-    console.log('[SelfCheckout] Product details:', { productName, productStock, productSaleRate });
-
-    if (productStock <= 0) {
-      console.warn('[SelfCheckout] addToCart: Product out of stock!');
-      toast.error('Out of stock!');
-      return;
-    }
-
-    setCart(prev => {
-      const existing = prev.find(item => item.id === product.id);
-      console.log('[SelfCheckout] Existing item in cart:', existing);
-      if (existing) {
-        if (existing.quantity >= productStock) {
-          console.warn('[SelfCheckout] addToCart: Not enough stock!');
-          toast.error('Not enough stock!');
-          return prev;
-        }
-        console.log('[SelfCheckout] Incrementing quantity of existing item');
-        return prev.map(item => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item);
-    }
-    console.log('[SelfCheckout] Adding new item to cart');
-    return [...prev, { 
-      ...product, 
-      name: productName, 
-      sale_rate: productSaleRate,
-      itname: productName,
-      onlinerate: productSaleRate,
-      opstock: productStock,
-      stock: productStock,
-      gst: product.gst,
-      gst_percent: product.gst_percent,
-      quantity: 1 
-    }];
-    });
-    toast.success(`Added ${productName} to cart`);
-  }, []);
-
-  const removeFromCart = useCallback((productId) => {
-    console.log('[SelfCheckout] removeFromCart called with productId:', productId);
-    setCart(prev => prev.filter(item => item.id !== productId));
-  }, []);
-
-  const updateQty = useCallback((productId, newQty) => {
-    console.log('[SelfCheckout] updateQty called with productId:', productId, 'newQty:', newQty);
-    if (newQty === 0) {
-      console.log('[SelfCheckout] updateQty: Quantity is 0, removing from cart');
-      removeFromCart(productId);
-      return;
-    }
-    setCart(prev => prev.map(item => item.id === productId ? { ...item, quantity: newQty } : item));
-  }, [removeFromCart]);
-
-  const handleBarcodeKeyDown = useCallback((e) => {
-    console.log('[SelfCheckout] handleBarcodeKeyDown called, key:', e.key);
-    if (e.key === 'Enter') {
-      const code = showBarcodeInput.trim();
-      console.log('[SelfCheckout] Barcode entered:', code);
-      if (!code) {
-        console.warn('[SelfCheckout] No barcode entered!');
-        return;
-      }
-      const product = barcodeMap.get(code);
-      console.log('[SelfCheckout] Product found for barcode:', product);
-      if (product) {
-        addToCart(product);
-        setShowBarcodeInput('');
-      } else {
-        toast.error('Product not found!');
-      }
-    }
-  }, [addToCart, barcodeMap, showBarcodeInput]);
-
-  const handleCameraScan = useCallback((detectedCodes) => {
-    console.log('[SelfCheckout] handleCameraScan called, detectedCodes:', detectedCodes);
-    if (detectedCodes.length > 0) {
-      const code = detectedCodes[0].rawValue;
-      console.log('[SelfCheckout] Scanned barcode:', code);
-      const product = barcodeMap.get(code);
-      console.log('[SelfCheckout] Product found for scanned barcode:', product);
-      if (product) {
-        addToCart(product);
-        setShowScanner(false);
-      } else {
-        toast.error('Product not found!');
-      }
-    }
-  }, [addToCart, barcodeMap]);
+  };
+  const handleBarcodeKeyDown = event => {
+    if (event.key === 'Enter' && !event.repeat) scan(event.currentTarget.value);
+  };
+  const handleCameraScan = codes => {
+    if (!codes?.length || scanning.current) return;
+    scanning.current = true;
+    setShowScanner(false);
+    scan(codes[0].rawValue);
+  };
 
   // Load Scanner component dynamically when needed
   useEffect(() => {
@@ -186,82 +87,10 @@ export default function SelfCheckoutView({ products, fetchInitialData, appConfig
     }
   }, [showScanner, ScannerComponent]);
 
-  const completePayment = async () => {
-    if (cart.length === 0) return;
-    if (isLocalPosTestMode) {
-      toast.error('Local POS Test Mode - Live checkout is disabled.');
-      return;
-    }
-
-    setIsProcessing(true);
-    const currentTxId = checkoutSessionId || `tx_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
-    if (!checkoutSessionId) setCheckoutSessionId(currentTxId);
-
-    try {
-      const checkoutPayload = buildAtomicCheckoutPayload({
-        cart,
-        selectedUser: null,
-        customerInfo: { name: 'Self Checkout Customer', mob: '', add: '' },
-        subtotal: subTotal,
-        totalAmount: finalTotal,
-        discount: 0,
-        deliveryCharge: 0,
-        paymentMethod: paymentMethod.toLowerCase(),
-        paidAmount: finalTotal,
-        totalGst,
-        roundOff,
-        transactionId: currentTxId,
-        orderType: 'self_checkout'
-      });
-
-      const orderRes = await handleERPAction(ERP_MODULES.ORDER_MASTER, ACTION_TYPES.ATOMIC_ORDER, checkoutPayload);
-      if (!orderRes.success) throw new Error(orderRes.error);
-
-      const orderId = Number(orderRes.data);
-      const { data: fetchedOrder } = await supabase
-        .from(DB_SCHEMA.ORDERS.table)
-        .select('*')
-        .eq('id', orderId)
-        .single();
-
-      const createdOrder = fetchedOrder || {
-        ...checkoutPayload.order_header,
-        id: orderId,
-        order_number: `SELF-${orderId}`,
-        total_amount: finalTotal
-      };
-
-      setLastOrder(createdOrder);
-      setReceiptCart([...cart]);
-      setCart([]);
-      setCheckoutSessionId(null);
-      setCurrentStep(3);
-      fetchInitialData();
-      toast.success('Payment successful! Thank you for shopping!');
-    } catch (error) {
-      console.error('[SelfCheckout] Payment error:', error);
-      toast.error(error.message || 'Payment failed!');
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
   const clearCart = () => {
-    if (cart.length === 0) return;
-    if (window.confirm('Are you sure you want to clear the cart?')) {
-      setCart([]);
-      setCheckoutSessionId(null);
-      toast.success('Cart cleared!');
-    }
+    if (window.confirm('Clear all items?')) setRows([]);
   };
-
-  const reset = () => {
-    setCurrentStep(1);
-    setLastOrder(null);
-    setCheckoutSessionId(null);
-    setReceiptCart([]);
-    setTimeout(() => barcodeInputRef.current?.focus(), 100);
-  };
+  const reset = () => setCurrentStep(1);
 
   return (
     <div className="h-full flex flex-col bg-gradient-to-br from-indigo-50 to-purple-50 p-4 md:p-8">
@@ -334,7 +163,7 @@ export default function SelfCheckoutView({ products, fetchInitialData, appConfig
                   >
                     <div className="flex-1">
                       <div className="flex items-center justify-between">
-                        <h3 className="font-black text-slate-800">{item.name}</h3>
+                        <h3 className="font-black text-slate-800">{item.itname || item.name}</h3>
                         <div className="flex items-center gap-2">
                           <button
                             onClick={() => updateQty(item.id, item.quantity - 1)}
@@ -352,9 +181,9 @@ export default function SelfCheckoutView({ products, fetchInitialData, appConfig
                         </div>
                       </div>
                       <div className="flex items-center justify-between mt-2">
-                        <p className="text-xs text-slate-500 font-bold">₹{item.sale_rate.toLocaleString()} each</p>
+                        <p className="text-xs text-slate-500 font-bold">₹{(getCartUnitPrice(item) ?? 0).toFixed(2)} each</p>
                         <div className="flex items-center gap-2">
-                          <p className="font-black text-slate-800 text-lg">₹{(item.sale_rate * item.quantity).toLocaleString()}</p>
+                          <p className="font-black text-slate-800 text-lg">₹{((getCartUnitPrice(item) ?? 0) * item.quantity).toFixed(2)}</p>
                           <button
                             onClick={() => removeFromCart(item.id)}
                             className="p-1 text-red-500 hover:bg-red-50 rounded-full"
@@ -381,11 +210,11 @@ export default function SelfCheckoutView({ products, fetchInitialData, appConfig
                   onChange={(e) => setShowBarcodeInput(e.target.value)}
                   onKeyDown={handleBarcodeKeyDown}
                   placeholder="Enter barcode"
-                  className="flex-1 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none font-bold text-slate-800"
+                  className="min-w-0 flex-1 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none font-bold text-slate-800"
                   autoFocus
                 />
                 <button
-                  onClick={() => setShowScanner(true)}
+                  onClick={() => { scanning.current = false; setShowScanner(true); }}
                   className="px-4 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-all font-bold flex items-center gap-2"
                 >
                   <Camera size={18} />
@@ -397,24 +226,25 @@ export default function SelfCheckoutView({ products, fetchInitialData, appConfig
               <div className="space-y-3">
                 <div className="flex justify-between text-sm font-bold text-slate-600">
                   <span>Subtotal</span>
-                  <span>₹{subTotal.toLocaleString()}</span>
+                  <span>₹{bill.subTotal.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between text-sm font-bold text-slate-600">
-                  <span>Tax ({appConfig?.tax_rate || 5}%)</span>
-                  <span>₹{tax.toLocaleString()}</span>
+                  <span>Included GST</span>
+                  <span>{blocked ? '—' : '₹' + (bill.totalGst ?? 0).toFixed(2)}</span>
                 </div>
                 <div className="h-px bg-slate-200" />
                 <div className="flex justify-between text-xl font-black text-slate-800">
                   <span>Total</span>
-                  <span className="text-indigo-600">₹{finalTotal.toLocaleString()}</span>
+                  <span className="text-indigo-600">{blocked ? '—' : '₹' + bill.finalTotal.toFixed(2)}</span>
                 </div>
               </div>
+              {blocked && <p role="alert" className="text-red-700">{blocked}</p>}
               <button
                 onClick={() => setCurrentStep(2)}
-                disabled={cart.length === 0 || isProcessing}
+                disabled={cart.length === 0 || Boolean(blocked)}
                 className="w-full mt-6 bg-gradient-to-r from-indigo-600 to-purple-600 text-white py-4 rounded-2xl font-black text-lg hover:from-indigo-700 hover:to-purple-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Proceed to Payment
+                Review unpaid cart
               </button>
             </div>
           </div>
@@ -422,97 +252,14 @@ export default function SelfCheckoutView({ products, fetchInitialData, appConfig
       )}
 
       {currentStep === 2 && (
-        <div className="max-w-2xl mx-auto bg-white rounded-3xl shadow-2xl border border-slate-200 p-8">
-          <div className="text-center mb-8">
-            <div className="w-20 h-20 mx-auto bg-gradient-to-br from-yellow-400 to-orange-500 rounded-full flex items-center justify-center text-white shadow-lg mb-4">
-              <IndianRupee size={40} />
-            </div>
-            <h2 className="text-2xl font-black text-slate-800 mb-2">Complete Payment</h2>
-            <p className="text-slate-500 text-sm font-bold">Total: ₹{finalTotal.toLocaleString()}</p>
-          </div>
-          
-          <div className="grid grid-cols-1 gap-4 mb-8">
-            {['UPI', 'Cash', 'Card'].map((method) => (
-              <button
-                key={method}
-                onClick={() => setPaymentMethod(method)}
-                className={cn(
-                  "p-6 rounded-2xl border-2 text-left font-black transition-all hover:shadow-md",
-                  paymentMethod === method
-                    ? "border-indigo-500 bg-indigo-50 text-indigo-700"
-                    : "border-slate-200 bg-slate-50 text-slate-700"
-                )}
-              >
-                <div className="flex items-center gap-3">
-                  {method === 'UPI' && <QrCode size={24} />}
-                  {method === 'Cash' && <IndianRupee size={24} />}
-                  {method === 'Card' && <ShoppingCart size={24} />}
-                  <div>
-                    <p className="font-black text-lg">{method}</p>
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
-
-          {paymentMethod === 'UPI' && (
-            <div className="bg-slate-50 rounded-2xl p-8 text-center">
-              <QrCode size={64} className="mx-auto text-slate-400 mb-4" />
-              <p className="font-bold text-slate-600 mb-2">Scan to Pay</p>
-              <p className="text-xs text-slate-400">₹{finalTotal.toLocaleString()}</p>
-            </div>
-          )}
-          
-          <button
-            onClick={completePayment}
-            disabled={isProcessing}
-            className="w-full bg-gradient-to-r from-green-500 to-emerald-600 text-white py-4 rounded-2xl font-black text-lg hover:from-green-600 hover:to-emerald-700 transition-all disabled:opacity-50"
-          >
-            {isProcessing ? 'Completing...' : 'Pay Now'}
-          </button>
-        </div>
-      )}
-
-      {currentStep === 3 && (
-        <div className="flex-1 flex items-center justify-center">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 p-10 text-center"
-          >
-            <div className="w-24 h-24 mx-auto bg-gradient-to-br from-green-400 to-emerald-600 rounded-full flex items-center justify-center text-white shadow-2xl mb-6">
-              <CheckCircle2 size={48} />
-            </div>
-            <h2 className="text-3xl font-black text-slate-800 mb-3">Thank You!</h2>
-            <p className="text-slate-500 font-bold mb-8">Your payment was successful</p>
-            {lastOrder && (
-              <div className="bg-slate-50 rounded-2xl p-6 mb-8 text-left">
-                <div className="flex justify-between items-center mb-2">
-                  <p className="text-xs font-black text-slate-600 uppercase">Order Number</p>
-                  <p className="text-sm font-black text-slate-800">#{lastOrder.order_number}</p>
-                </div>
-                <div className="flex justify-between items-center">
-                  <p className="text-xs font-black text-slate-600 uppercase">Total Paid</p>
-                  <p className="text-lg font-black text-indigo-600">₹{lastOrder.total_amount}</p>
-                </div>
-              </div>
-            )}
-            <div className="flex flex-col gap-3">
-              <button
-                onClick={() => window.print()}
-                className="w-full bg-slate-100 text-slate-700 py-4 rounded-2xl font-black text-lg hover:bg-slate-200 transition-all flex items-center justify-center gap-2"
-              >
-                <Printer size={20} /> Print Receipt
-              </button>
-              <button
-                onClick={reset}
-                className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 text-white py-4 rounded-2xl font-black text-lg hover:from-indigo-700 hover:to-purple-700 transition-all shadow-xl shadow-indigo-500/20"
-              >
-                Start New Order
-              </button>
-            </div>
-          </motion.div>
-        </div>
+        <section className="mx-auto max-w-xl overflow-auto rounded-2xl bg-white p-6 shadow-sm">
+          <h2 className="text-xl font-bold">Unpaid · Payment at counter</h2>
+          <p className="my-3">Show this list to the cashier. Prices and offers are confirmed at the register.</p>
+          {cart.map(item => <p key={item.id}>{item.itname || item.name} × {item.quantity} · {item.barcode}</p>)}
+          {blocked ? <p role="alert">{blocked}</p> : <p className="my-4 font-bold">Estimate ₹{bill.finalTotal.toFixed(2)}</p>}
+          {onHandoff && <button disabled={Boolean(blocked)} onClick={() => onHandoff(cart)}
+            className="rounded-lg bg-indigo-700 p-3 text-white disabled:opacity-50">Review in staff POS</button>}
+        </section>
       )}
 
       <AnimatePresence>
@@ -543,20 +290,6 @@ export default function SelfCheckoutView({ products, fetchInitialData, appConfig
         )}
       </AnimatePresence>
 
-      <div className="hidden print:block">
-        {lastOrder && (
-          <ThermalReceipt
-            orderData={lastOrder}
-            cart={receiptCart}
-            subTotal={lastOrder.subtotal}
-            discountAmount={lastOrder.discount}
-            deliveryChargeAmount={lastOrder.delivery_charge}
-            finalTotal={lastOrder.total_amount}
-            roundOff={lastOrder.round_off}
-            appConfig={appConfig}
-          />
-        )}
-      </div>
     </div>
   );
 }

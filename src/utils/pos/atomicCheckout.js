@@ -115,6 +115,13 @@ export const buildAtomicCheckoutPayload = ({
     paymentAmounts
   });
 
+  const change = (Math.round(Number(paidAmount) * 100) - Math.round(Number(totalAmount) * 100)) / 100;
+  const tenders = paymentAmounts ? {
+    cash: (Math.round(Number(paymentAmounts.Cash || 0) * 100) - Math.round(change * 100)) / 100,
+    upi: Number(paymentAmounts.UPI || 0),
+    card: Number(paymentAmounts.Card || 0)
+  } : undefined;
+
   return {
     transaction_id: transactionId || newCheckoutKey(),
     order_header: {
@@ -176,7 +183,10 @@ export const buildAtomicCheckoutPayload = ({
     } : null,
     coupon_code: String(couponCode || '').trim().toUpperCase() || null,
     payment: {
-      amount: Number(paidAmount),
+      amount: Number(totalAmount),
+      received: Number(paidAmount),
+      change,
+      tenders,
       method: normalizedPaymentMethod,
       reference_no: referenceNo
     }

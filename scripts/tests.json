@@ -33,6 +33,7 @@
   "src/utils/pos/heldBillsBackend.test.js",
   "src/utils/pos/posCartPricing.test.js",
   "src/utils/pos/posOfferPricing.test.js",
+  "src/utils/pos/register.test.js",
   "src/utils/pos/posPayment.test.js",
   "src/utils/pos/receiptHelpers.test.js",
   "src/utils/pos/shiftStats.test.js",

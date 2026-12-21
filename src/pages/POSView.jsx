@@ -50,7 +50,10 @@ import {
 } from '../features/pos/settings/posLayoutSettings';
 import { savePOSLayoutSettingsToSupabase } from '../features/pos/settings/posLayoutSettingsBackend';
 
+import { reserveRequest } from '../utils/pos/retryJournal';
+
 function POSViewContent({
+  counterCart = [], setCounterCart,
   products,
   categories,
   brands,
@@ -77,7 +80,10 @@ function POSViewContent({
   }
 
   // --- Main POS States ---
-  const [cart, setCart] = useState([]);
+  const [cart, setCart] = useState(() => counterCart);
+  useEffect(() => {
+    if (counterCart.length) setCounterCart([]);
+  }, [counterCart, setCounterCart]);
   const [customerInfo, setCustomerInfo] = useState({ name: '', mob: '', add: '' });
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
@@ -233,12 +239,16 @@ function POSViewContent({
         };
         shiftIdempotencyRef.current[keyName] = pendingRequest;
       }
+      const journal = await reserveRequest(currentUser, 'shift.' + operation, parameters, pendingRequest.key);
+      if (journal.changed) throw new Error('Check the pending shift movement before changing its details.');
+      pendingRequest.key = journal.key;
       const { data, error } = await supabase.rpc(operation, {
         ...parameters,
         p_idempotency_key: pendingRequest.key
       });
       if (error) throw error;
       await refreshCashierShift();
+      journal.finish();
       delete shiftIdempotencyRef.current[keyName];
       return data;
     } catch (error) {
@@ -249,7 +259,7 @@ function POSViewContent({
       shiftRequestRef.current = false;
       setIsShiftProcessing(false);
     }
-  }, [refreshCashierShift]);
+  }, [currentUser, refreshCashierShift]);
 
   const openCashierShift = useCallback((openingCash) => runShiftOperation(
     'pos_cashier_shift_open',
@@ -705,6 +715,24 @@ function POSViewContent({
           taxBreakdown,
           discountOverrideApprovalId
         });
+        if (inventoryError || loading || cart.some(line => {
+          const product = products.find(p => String(p.id) === String(line.id));
+          return !product || product.is_active === false ||
+            ((product.stock ?? product.opstock) != null && line.quantity > Number(product.stock ?? product.opstock));
+        })) throw new Error('Refresh inventory and check available quantities before payment.');
+        const {transaction_id, ...bill} = checkoutPayload;
+        const journal = await reserveRequest(currentUser, 'sale', bill, transaction_id);
+        if (journal.retry && (journal.changed || import.meta.env.VITE_POS_RECEIPTS_V2 !== 'true')) {
+          if (!window.confirm('Previous checkout pending. Check Orders and the payment provider first. Confirm ONLY if the previous sale was not saved.')) {
+            throw new Error('Checkout paused for reconciliation.');
+          }
+          if (journal.changed) {
+            journal.finish();
+            checkoutKeyRef.current = null;
+            throw new Error('Previous request cleared. Review the new bill before submitting again.');
+          }
+        }
+        checkoutPayload.transaction_id = journal.key;
         const orderRes = await handleERPAction(ERP_MODULES.ORDER_MASTER, ACTION_TYPES.ATOMIC_ORDER, checkoutPayload);
         if (!orderRes.success) throw new Error(orderRes.error);
         const orderId = Number(orderRes.data);
@@ -713,6 +741,7 @@ function POSViewContent({
         }
         savedOrderId = orderId;
         confirm();
+        journal.finish();
         setLastSavedOrderId(orderId);
         setLastOrderData(null);
         setInvoiceError('');
@@ -737,7 +766,7 @@ function POSViewContent({
       toast.error(error.message);
       setCheckoutStep('idle');
     }
-  }, [cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, addSessionActivity, addHardwareLog, setLastHardwareAction, fetchInitialData, loadPersistedInvoice]);
+  }, [products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, addSessionActivity, addHardwareLog, setLastHardwareAction, fetchInitialData, loadPersistedInvoice]);
 
   const handleCompletePayment = useCallback(() => handleCheckout(getPaymentMethod(paymentAmounts)), [handleCheckout, paymentAmounts]);
 

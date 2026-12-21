@@ -1,3 +1,4 @@
+import { reserveRequest } from '../../utils/pos/retryJournal';
 import { canArchive, statusOptions, isOnline } from './orderProtection.js';
 import { paymentRows } from './paymentRows.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -130,6 +131,7 @@ export default function OrdersView({
   const [returnSubmitting, setReturnSubmitting] = useState(false);
   const [returnError, setReturnError] = useState('');
   const [returnResult, setReturnResult] = useState(null);
+  const submittingReturn = useRef(false);
   const returnRequestsRef = useRef(new Map());
 
   /*
@@ -1519,7 +1521,7 @@ return {
 
   const handleReturnOrder = async (event) => {
     event.preventDefault();
-    if (returnSubmitting || returnResult) return;
+    if (submittingReturn.current || returnSubmitting || returnResult) return;
     const requestedItems = returnableItems
       .filter((item) => Number(item.return_quantity) > 0)
       .map((item) => ({
@@ -1532,7 +1534,8 @@ return {
       return;
     }
     if (returnableItems.some((item) => (
-      Number(item.return_quantity) > Number(item.remaining_quantity)
+      Number(item.return_quantity) > 0 && (!Number.isFinite(Number(item.remaining_quantity))
+        || Number(item.return_quantity) > Number(item.remaining_quantity))
     ))) {
       setReturnError('A return quantity exceeds the remaining quantity sold.');
       return;
@@ -1550,6 +1553,7 @@ return {
       return;
     }
 
+    submittingReturn.current = true;
     setReturnSubmitting(true);
     setReturnError('');
     try {
@@ -1581,6 +1585,15 @@ return {
         };
         returnRequestsRef.current.set(orderKey, pendingRequest);
       }
+      if (String(currentUser?.tenant_id) !== String(tenantId) || companyCode !== currentUser?.company_code) {
+        throw new Error('Select an order from your active store.');
+      }
+      const journal = await reserveRequest(currentUser, 'return.' + orderKey, requestPayload, pendingRequest.key);
+      if (journal.changed) {
+        returnRequestsRef.current.delete(orderKey);
+        throw new Error('Verify the earlier return. Only retry the original items and reason.');
+      }
+      pendingRequest.key = journal.key;
       const { data, error } = await supabase.rpc('process_pos_return', {
         ...pendingRequest.payload,
         p_idempotency_key: pendingRequest.key
@@ -1591,6 +1604,7 @@ return {
       }
       returnRequestsRef.current.delete(orderKey);
       setReturnResult(data);
+      journal.finish();
       try {
         const { data: refreshedItems, error: refreshError } = await supabase.rpc('pos_order_returnable_items', {
           p_order_id: selectedOrder.id,
@@ -1613,6 +1627,7 @@ return {
       console.error('POS return request failed:', error);
       setReturnError(error?.message || 'Return request failed.');
     } finally {
+      submittingReturn.current = false;
       setReturnSubmitting(false);
     }
   };

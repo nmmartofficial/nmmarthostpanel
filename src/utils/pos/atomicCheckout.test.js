@@ -18,7 +18,9 @@ test('builds an atomic cash checkout payload without a client order number', () 
   assert.equal(payload.order_header.order_number, undefined);
   assert.equal(payload.order_header.payment_method, 'cash');
   assert.equal(payload.items[0].quantity, 2);
-  assert.equal(payload.payment.amount, 120);
+  assert.equal(payload.payment.amount, 100);
+  assert.equal(payload.payment.received, 120);
+  assert.equal(payload.payment.change, 20);
 });
 
 test('rejects insufficient payment before RPC dispatch', () => {

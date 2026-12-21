@@ -450,7 +450,7 @@ test('master high-risk mappings use canonical fields and wallet is atomic', () =
   assert.doesNotMatch(app, /name: 'min_order_value'/);
   assert.match(app, /name: 'customer_id'/);
   assert.match(app, /name: 'phone'/);
-  assert.match(app, /case 'WalletMaster': return <WalletMasterView \/>/);
+  assert.ok(app.includes("case 'WalletMaster': return <WalletMasterView currentUser={props.currentUser} />"));
   assert.doesNotMatch(app, /name: 'password'/);
   assert.doesNotMatch(schema, /ADMIN_USERS:\s*\{[\s\S]*password\s*:/);
   assert.match(controller, /ACTION_TYPES\.WALLET_ADJUST/);

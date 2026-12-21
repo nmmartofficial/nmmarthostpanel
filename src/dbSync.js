@@ -949,7 +949,12 @@ export const dbSync = {
 
     try {
       const rpcArgs = functionName === 'admin_adjust_wallet_atomic' ? payload : { p_payload: payload };
-      const { data, error } = await supabase.rpc(functionName, rpcArgs);
+      let rpc = functionName;
+      if (import.meta.env.VITE_POS_RECEIPTS_V2 === 'true') {
+        if (functionName === 'place_order_atomic') rpc = 'place_order_once';
+        if (functionName === 'admin_adjust_wallet_atomic' && payload.p_request_id) rpc = 'adjust_wallet_once';
+      }
+      const { data, error } = await supabase.rpc(rpc, rpcArgs);
       if (error) {
         const atomicError = new Error(error.message || `${action} failed`);
         atomicError.code = error.code;

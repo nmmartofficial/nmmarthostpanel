@@ -44,7 +44,7 @@ def scenario(browser, width, orders_launch=False):
             data = user
         if key == 'pos_cashier_shift_current':
             data = dict(id=10,status='open')
-        if key == 'place_order_atomic':
+        if key in ('place_order_atomic', 'place_order_once'):
             sales.append(request.post_data_json['p_payload'])
             if len(sales) == 1:
                 return route.fulfill(status=409,json={'message':'Synthetic checkout retry'},
@@ -82,6 +82,24 @@ def scenario(browser, width, orders_launch=False):
     page.wait_for_url(origin+'/dashboard')
     page.get_by_text('Top Categories',exact=True).first.wait_for(state='attached')
     print(width,'dashboard OK')
+    page.goto(origin+'/self-checkout')
+    page.get_by_text('2 products loaded',exact=False).first.wait_for(state='attached')
+    barcode = page.get_by_placeholder('Enter barcode')
+    def scan(code):
+        barcode.fill(code)
+        barcode.press('Enter')
+    scan('00123')
+    page.get_by_text('Item out of stock.').first.wait_for()
+    scan('00456')
+    page.get_by_text('₹7.14', exact=True).first.wait_for()
+    page.get_by_text('Review unpaid cart').click()
+    page.get_by_text('Estimate ₹150.00').wait_for()
+    assert not sales
+    page.get_by_text('Review in staff POS').click()
+    page.wait_for_url(origin+'/sale-entry')
+    page.get_by_text('1 items',exact=False).first.wait_for(state='attached')
+    assert not sales
+    print(width,'self-checkout handoff OK')
     page.goto(origin+'/sale-entry')
     search=page.locator('input[aria-label="Product search"]').first
     page.get_by_text('2 products loaded',exact=False).first.wait_for(state='attached')
@@ -104,11 +122,20 @@ def scenario(browser, width, orders_launch=False):
     cash.fill('150')
     complete.click()
     page.get_by_text('Synthetic checkout retry',exact=False).first.wait_for()
+    if width == 1366:
+        page.reload()
+        page.get_by_text('2 products loaded',exact=False).first.wait_for(state='attached')
+        search.fill('00456')
+        search.press('Enter')
+        page.get_by_text('1 items',exact=False).first.wait_for(state='attached')
+        page.get_by_text('Complete Bill / Payment',exact=True).click()
+        cash.fill('150')
     complete.click()
     page.wait_for_function("!document.body.innerText.includes('COMPLETE SALE (ENTER)')")
     assert len(sales) == 2 and sales[0]['transaction_id'] == sales[1]['transaction_id'], len(sales)
     assert sales[1]['order_header']['total_amount'] == sales[1]['payment']['amount'] == 150
     assert sales[1]['order_header']['company_code'] == 'TEST'
+    assert sales[1]['payment']['tenders'] == dict(cash=150,upi=0,card=0)
     print(width,'checkout retry OK')
     outage = True
     page.goto(origin+'/stock-alerts')
@@ -116,7 +143,7 @@ def scenario(browser, width, orders_launch=False):
     retry.wait_for()
     assert 'NO CURRENT ALERTS' not in page.locator('body').inner_text().upper()
     outage = False
-    retry.click()
+    retry.click(timeout=45000)
     page.locator('tbody button').first.wait_for()
     page.get_by_placeholder('Search items...').fill('missing')
     page.get_by_text('No matching alerts').wait_for()
