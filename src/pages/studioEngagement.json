@@ -1,0 +1,6 @@
+{
+  "flash": {"enabled":false,"title":"Flash sale","start":"","end":"","offerId":""},
+  "floating": {"enabled":false,"action":"WhatsApp","target":"","label":"Contact us","corner":"bottom-right","color":"#076B58","size":48,"page":"All"},
+  "text": {"en":{"homeTitle":"","search":"","add":"","checkout":"","emptyCart":""},"hi":{"homeTitle":"","search":"","add":"","checkout":"","emptyCart":""}},
+  "pages": []
+}

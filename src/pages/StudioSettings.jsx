@@ -1,3 +1,7 @@
+import CustomerNotificationCenter from './CustomerNotificationCenter';
+import engagementDefaults from './studioEngagement.json';
+import {EngagementControls,EngagementPreview,engagementSections} from './StudioEngagement';
+import {engagementProblem} from '../utils/studioEngagement';
 import shoppingDefaults from './studioShopping.json';
 import {ShoppingControls,ShoppingPreview,shoppingSections,shoppingProblem} from './ShoppingExperience';
 import designDefaults from './studioDesign.json';
@@ -144,7 +148,7 @@ function problem(v) {
   if(t.checkout&&(!(t.delivery||t.pickup)||!(t.cod||t.online)))return 'Checkout · Choose fulfilment and payment methods';
   if(t.campaign&&(!t.banner.trim()||!t.cta.trim()))return 'Marketing · Enter headline and action';
   if((t.maintenance&&!t.message.trim())||(t.update&&(!t.build||!t.updateText.trim())))return 'Maintenance · Check messages and minimum build';
-  return designProblem(v.design)||shoppingProblem(v.shopping);
+  return designProblem(v.design)||shoppingProblem(v.shopping)||engagementProblem(v.engagement);
 }
 function Preview({value:v,section}) {
   const h=v.home;
@@ -243,11 +247,12 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
   const invalid=problem(v);
   const dirty=v && JSON.stringify(v)!==JSON.stringify(saved);
   const edit=patch=>{setStatus('');setValue({...v,...patch});};
-  const active=section!==sections[0] && section!=='Home layout';
+  const notificationCenter=section==='Customer Notification Center';
+  const active=section!==sections[0] && section!=='Home layout' && !notificationCenter;
   function accept({data,error},message){
     if(error) throw error;
     const source=data.draft||data.live;
-    const value=validate({data:{...source,design:source.design||designDefaults,shopping:source.shopping||shoppingDefaults}});
+    const value=validate({data:{...source,design:source.design||designDefaults,shopping:source.shopping||shoppingDefaults,engagement:source.engagement||engagementDefaults}});
     setSpace(data);setSaved(value);setValue(value);setStatus(message);
   }
   useEffect(()=>{
@@ -286,9 +291,11 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
       <option>{sections[0]}</option>
       <optgroup label="Design management">{designSections.map(name=><option key={name}>{name}</option>)}</optgroup>
       <optgroup label="Shopping experience">{shoppingSections.map(name=><option key={name}>{name}</option>)}</optgroup>
+      <optgroup label="Customer experience">{[...engagementSections,'Customer Notification Center'].map(name=><option key={name}>{name}</option>)}</optgroup>
       <optgroup label="App Studio">{sections.slice(1).map(name=><option key={name}>{name}</option>)}</optgroup>
     </select>
     <div hidden={section!=='Home layout'}>{children}</div>
+    {notificationCenter&&<CustomerNotificationCenter key={tenant+':'+company} tenant={tenant} company={company}/>}
     {v && active && <div className="grid lg:grid-cols-2 gap-5">
       <fieldset disabled={busy} className="min-w-0 space-y-4">
         {section==='Theme' && <>
@@ -326,6 +333,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         }
         {shoppingSections.includes(section)&&<ShoppingControls section={section} v={v} edit={edit}/>}
         {designSections.includes(section)&&<DesignControls key={section} section={section} d={v.design} edit={edit} uploadImage={uploadImage && (async (...args)=>{setBusy(true);try{return await uploadImage(...args);}finally{setBusy(false);}})}/>}
+        {engagementSections.includes(section)&&<EngagementControls key={section} section={section} e={v.engagement} edit={edit} tenant={tenant} company={company}/>}
         <HomeControls v={v} edit={edit} section={section}/>
         {groups[section] && <Options section={section} t={v.tools} edit={edit}/>}
         {section==='Versions' && <div className="space-y-3">
@@ -334,13 +342,13 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
           {[space.live,...space.history.map(row=>row.config)].map(item=>
             <button type="button" key={item.revision} className="w-full text-left border rounded-xl p-3" onClick={()=>{
               if(dirty&&!window.confirm('Replace unsaved edits with this preview?'))return;
-              setValue({...item,design:item.design||designDefaults,shopping:item.shopping||shoppingDefaults});setStatus('Previewing revision '+item.revision);
+              setValue({...item,design:item.design||designDefaults,shopping:item.shopping||shoppingDefaults,engagement:item.engagement||engagementDefaults});setStatus('Previewing revision '+item.revision);
             }}>Preview revision {item.revision} {item===space.live?'· Live':''} · {item.home.title}</button>)}
           <p className="text-xs">Last 30 previous releases. Switch tools to inspect individual settings.</p>
           <p>{v.tools.maintenance?'Maintenance':'Open'} · {v.tools.checkout?'Orders enabled':'Orders paused'} · Minimum ₹{v.tools.minimum} · Delivery ₹{v.tools.fee}</p>
         </div>}
       </fieldset>
-      <Preview key={section+String(v.home.popup)} value={v} section={section}/>
+      {engagementSections.includes(section)?<EngagementPreview section={section} e={v.engagement}/>:<Preview key={section+String(v.home.popup)} value={v} section={section}/>}
     </div>}
     {active && v && <div className="flex items-center flex-wrap gap-3">
       <button type="button" className="rounded-lg px-4 py-2 border disabled:opacity-50" disabled={busy||!dirty||!!invalid} onClick={()=>save('draft')}>Save draft</button>
