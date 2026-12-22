@@ -1,3 +1,4 @@
+import { printSavedThermalInvoice } from '../components/printSavedThermalInvoice';
 import { billingMessage } from '../utils/pos/calculations';
 import React, { useState, useEffect, useMemo, useRef, useCallback, Suspense } from 'react';
 import { AlertOctagon, RotateCcw } from 'lucide-react';
@@ -682,8 +683,7 @@ function POSViewContent({
     setPrintStatus('printing');
     addHardwareLog('Print Request Initiated', 'Receipt Printer');
     try {
-      if (typeof window.print !== 'function') throw new Error('Printing is unavailable in this browser.');
-      window.print();
+      await printSavedThermalInvoice(lastOrderData, appConfig);
       setPrintStatus('success');
       setSessionActivitiesCount(prev => ({ ...prev, reprints: prev.reprints + 1 }));
       addSessionActivity('Reprint', `Bill: #${lastOrderData?.order_number}`, 'Receipt');
@@ -696,7 +696,7 @@ function POSViewContent({
     } finally {
       setTimeout(() => setPrintStatus('idle'), 3000);
     }
-  }, [printStatus, lastOrderData, addHardwareLog, addSessionActivity, setSessionActivitiesCount]);
+  }, [printStatus, lastOrderData, appConfig, addHardwareLog, addSessionActivity, setSessionActivitiesCount]);
 
   const loadPersistedInvoice = useCallback(async (orderId = lastSavedOrderId) => {
     if (!orderId) return;

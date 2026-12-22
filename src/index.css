@@ -148,7 +148,7 @@ input[type="number"] {
 @media print {
   @page {
     margin: 0;
-    size: 80mm auto; /* Standard 3-inch roll */
+    /* Dedicated thermal print writes exact width and height. */
   }
   
   body * {
@@ -171,9 +171,7 @@ input[type="number"] {
 
   /* Thermal printer cut space */
   .print-footer-cut {
-    height: 30mm; /* Extra space to allow paper to come out of the cutter */
-    display: block !important;
-    visibility: visible !important;
+    display: none !important;
   }
 
   /* Hide everything else */

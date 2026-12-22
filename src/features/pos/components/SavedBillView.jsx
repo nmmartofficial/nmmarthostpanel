@@ -72,10 +72,10 @@ export default function SavedBillView({onClose}) {
     try{await navigator.clipboard.writeText(invoice.order_number);setNotice('Bill number copied.');}
     catch{setNotice('Could not copy. You can select the bill number in the table.');}
   };
-  const print=()=>{
+  const print=async()=>{
     if(!invoice)return;
     try{
-      printSavedThermalInvoice(invoice,appConfig);
+      await printSavedThermalInvoice(invoice,appConfig);
       setNotice('Print preview opened. No new bill was created.');
     }catch(err){setNotice(err?.message||'Could not open the print dialog.');}
   };

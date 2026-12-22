@@ -1,3 +1,4 @@
+import { printMeasuredThermalPage } from '../../utils/pos/thermalPrintPage';
 import { reserveRequest } from '../../utils/pos/retryJournal';
 import { canArchive, statusOptions, isOnline } from './orderProtection.js';
 import { paymentRows } from './paymentRows.js';
@@ -958,12 +959,7 @@ return {
             font-size: 10px;
           }
 
-          .cut-space {
-            height: 8mm;
-          }
-
           @page {
-            size: 80mm auto;
             margin: 0;
           }
 
@@ -980,7 +976,7 @@ return {
               max-width: 80mm;
 
               margin: 0;
-              padding: 3mm 3.5mm 5mm;
+              padding: 3mm 3.5mm 2mm;
             }
 
             .no-print {
@@ -1286,57 +1282,21 @@ return {
           </div>
 
 
-          <!-- SPACE FOR AUTO CUT -->
-
-          <div class="cut-space"></div>
-
         </div>
-
-
-        <script>
-
-          window.addEventListener(
-            'load',
-            function () {
-
-              setTimeout(
-                function () {
-
-                  window.focus();
-
-                  window.print();
-
-                },
-                500
-              );
-
-            }
-          );
-
-
-          window.addEventListener(
-            'afterprint',
-            function () {
-
-              setTimeout(
-                function () {
-
-                  window.close();
-
-                },
-                500
-              );
-
-            }
-          );
-
-        </script>
-
       </body>
     </html>
   `);
 
   printWindow.document.close();
+  // Match the base receipt width/padding to the printer roll before reading size.
+  const receipt = printWindow.document.querySelector('.receipt');
+  if (receipt) Object.assign(receipt.style,{ width:'80mm', maxWidth:'80mm',padding:'3mm 3.5mm 2mm' });
+  try {
+    await printMeasuredThermalPage(printWindow,'.receipt');
+  } catch (error) {
+    printWindow.close();
+    alert(error.message || 'Could not print this bill.');
+  }
 };
   /*
    * ============================================================

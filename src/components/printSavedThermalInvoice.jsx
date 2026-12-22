@@ -1,9 +1,10 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ThermalReceipt from './ThermalReceipt';
+import { printMeasuredThermalPage } from '../utils/pos/thermalPrintPage';
 
 const thermalStyle = `
-  @page { margin: 0; size: auto; }
+  @page { margin: 0; }
   * { box-sizing: border-box; }
   body { margin:0; background:white; color:black; }
   .print-receipt { width:76mm; max-width:100%; margin:0; padding:2mm; font:10px/1.3 monospace; overflow-wrap:anywhere; }
@@ -24,10 +25,10 @@ const thermalStyle = `
   .pt-1,.py-1 { padding-top:2px; }
   .pb-1,.py-1 { padding-bottom:2px; }
   .break-inside-avoid { break-inside:avoid; }
-  .print-footer-cut { height:12mm; }
+  .print-footer-cut { display:none; }
 `;
 
-export function printSavedThermalInvoice(orderData, appConfig) {
+export async function printSavedThermalInvoice(orderData, appConfig) {
   if (!orderData?.order_number || !Array.isArray(orderData.items) || !orderData.items.length) {
     throw new Error('Load the saved invoice before printing.');
   }
@@ -39,9 +40,7 @@ export function printSavedThermalInvoice(orderData, appConfig) {
     popup.document.open();
     popup.document.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>NM Mart receipt</title><style>'+thermalStyle+'</style></head><body>'+markup+'</body></html>');
     popup.document.close();
-    popup.addEventListener('afterprint', () => popup.close(), { once: true });
-    popup.focus();
-    popup.setTimeout(() => { if (!popup.closed) popup.print(); }, 75);
+    await printMeasuredThermalPage(popup,'.print-receipt');
   } catch (error) {
     popup.close();
     throw error;
