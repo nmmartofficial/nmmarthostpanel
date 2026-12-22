@@ -441,7 +441,7 @@ const CartPanel = memo(() => {
             onClick={() => setShowHoldQueue(true)}
             className="inline-flex min-h-10 items-center justify-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[10px] font-bold uppercase text-slate-700"
           >
-            <Clock size={13} /> Held ({heldBills.length}) · F4
+            <Clock size={13} /> Held bills / Return ({heldBills.length}) · F4
           </button>}
           {canOpenOrders && billingButtons.ordersReturns !== false && <a
             href={ordersHref} target="_blank" rel="noopener noreferrer"

@@ -25,11 +25,25 @@ const createClient = (responses) => {
   return {
     calls,
     client: {
-      rpc: async (procedure, parameters) => {
+      rpc: (procedure, parameters) => {
         calls.push({ procedure, parameters });
         const response = responses[procedure];
-        if (response instanceof Error) return { data: null, error: response };
-        return { data: typeof response === 'function' ? response(parameters) : response, error: null };
+        if (procedure === 'pos_held_bills_list') {
+          let after = null, limit = 500;
+          return {
+            order(field, options) { assert.equal(field,'id'); assert.equal(options?.ascending,true); return this; },
+            limit(n) { limit = n; return this; },
+            gt(field,value) { assert.equal(field,'id'); after = value; return this; },
+            then(resolve) {
+              const list = (response || []).filter(value => !after || value.id > after)
+                .sort((a,b) => a.id.localeCompare(b.id)).slice(0,Math.min(limit,395));
+              return Promise.resolve({data:list,error:null}).then(resolve);
+            }
+          };
+        }
+        return Promise.resolve(response instanceof Error
+          ? { data: null, error: response }
+          : { data: typeof response === 'function' ? response(parameters) : response, error: null });
       }
     }
   };
@@ -114,4 +128,16 @@ test('sorts and displays persisted held-bill timestamps rather than UUID arithme
   assert.deepEqual(sortHeldBills([older, newer], 'newest'), [newer, older]);
   assert.deepEqual(sortHeldBills([older, newer], 'oldest'), [older, newer]);
   assert.notEqual(formatHoldAge(newer.created_at), 'Time unavailable');
+});
+
+
+test('more than one API page retains identical bills with different IDs', async () => {
+  const originals = Array.from({length:1101},(_,i) => ({
+    ...row, id:'00000000-0000-4000-8000-'+String(i).padStart(12,'0'),
+  }));
+  const { client, calls } = createClient({pos_held_bills_list:originals});
+  const bills = await listStoreHeldBills(client,user);
+  assert.deepEqual(bills.map(bill => bill.id),originals.map(bill => bill.id));
+  assert.equal(bills.every(bill => bill.total === 25.5 && bill.cart[0].id === 42),true);
+  assert.equal(calls.length,4);
 });

@@ -40,9 +40,28 @@ const callHeldBillRpc = async (client, procedure, parameters) => {
 };
 
 export const listStoreHeldBills = async (client, currentUser) => {
-  const data = await callHeldBillRpc(client, 'pos_held_bills_list', requireStoreScope(currentUser));
-  if (!Array.isArray(data)) throw new Error('Held bill list response was invalid.');
-  return data.map((row) => normalizeHeldBill(row, currentUser));
+  const scope = requireStoreScope(currentUser);
+  const bills = [];
+  let after = null;
+  // Supabase caps one response. Read consecutive UUID ranges so old held bills
+  // are still searchable, even when the queue exceeds the API response limit.
+  while (true) {
+    let page = client.rpc('pos_held_bills_list', scope).order('id', { ascending: true }).limit(500);
+    if (after !== null) page = page.gt('id', after);
+    const { data, error } = await page;
+    if (error) throw error;
+    if (!Array.isArray(data)) throw new Error('Held bill list response was invalid.');
+    if (!data.length) break;
+    for (const row of data) {
+      const bill = normalizeHeldBill(row, currentUser);
+      if (after !== null && bill.id.toLowerCase() <= after.toLowerCase()) {
+        throw new Error('Held bill queue could not be loaded in order. Refresh and try again.');
+      }
+      bills.push(bill);
+      after = bill.id;
+    }
+  }
+  return bills;
 };
 
 export const saveStoreHeldBill = async (client, currentUser, bill) => {

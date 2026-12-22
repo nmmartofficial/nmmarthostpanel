@@ -115,6 +115,27 @@ try{
   assert.equal((await one("select public.place_order_atomic('{}'::jsonb) id")).id,777);
   console.log('Negative stock QA: zero and negative sales, replay, log, partial restock, scope and atomic rollback passed.');
  }
+ if (process.argv.includes('--with-order-number-contract')) {
+  await auth(a1);
+  await db.exec("drop trigger if exists fixture_abort on payment_transactions");
+  await db.exec("alter table public.orders alter column order_number type varchar(30); alter trigger fixture_order_bill on public.orders rename to orders_assign_bill_number_before_insert; update public.products set stock=4 where id=101;");
+  const attempt=p(30,1,100,0,100);
+  const before=await totals();
+  await assert.rejects(submit(attempt),e=>e.code==='22001' && e.message.includes('character varying(30)'));
+  assert.deepEqual(await totals(),before);
+  assert.equal((await status(30)).state.status,'unknown');
+  const hash=(await one("select md5(pg_get_functiondef('nm_settlement.place_pos_order_v2(jsonb)'::regprocedure)) hash")).hash;
+  await db.exec("begin;"+file('../touch-sale-stock/pos-order-number-contract.sql')
+    .replace('a6ab83a8100d7de36dc7c6d4c900708f',hash)+"commit;");
+  const saved=await submit(attempt);
+  assert.deepEqual(await submit(attempt),saved);
+  assert.equal((await status(30)).state.status,'saved');
+  assert.match((await one('select order_number from public.orders where id=$1',[saved.id])).order_number,/^NM[0-9]{3}$/);
+  const after=await totals();
+  for(const k of ['orders','lines','logs','payments','receipts']) assert.equal(after[k],before[k]+1);
+  assert.equal(after.stock,3);
+  console.log('Reproduced production varchar(30) error; retrying the same bill after the patch saved exactly one bill/payment and reduced stock once.');
+ }
  console.log('12 fixture scenarios pass: grants, old route isolation, sale, replay, cash close, no-shift, scope, stock denial, tombstone, failed ledger rollback, numeric approval, reuse denial.');
 }catch(e){console.error({message:e.message,where:e.where,code:e.code,detail:e.detail,stack:e.stack?.split('\n').slice(0,4)});process.exitCode=1;}
 finally{await db.close();}

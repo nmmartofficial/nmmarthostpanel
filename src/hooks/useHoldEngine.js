@@ -25,7 +25,7 @@ export const useHoldEngine = ({
   const [showHoldQueue, setShowHoldQueue] = useState(false);
   const [holdSearch, setHoldSearch] = useState('');
   const [holdSort, setHoldSort] = useState('newest');
-  const [selectedHoldIdx, setSelectedHoldIdx] = useState(-1);
+  const [selectedHoldId, setSelectedHoldId] = useState(null);
   const [holdSuccessMsg, setHoldSuccessMsg] = useState(false);
   const [heldBillsLoading, setHeldBillsLoading] = useState(false);
   const [heldBillsError, setHeldBillsError] = useState('');
@@ -99,6 +99,15 @@ export const useHoldEngine = ({
     return sortHeldBills(list, holdSort);
   }, [visibleHeldBills, holdSearch, holdSort]);
 
+  const selectedHoldIdx = filteredHeldBills.findIndex(bill => bill.id === selectedHoldId);
+  const setSelectedHoldIdx = useCallback(next => {
+    setSelectedHoldId(previous => {
+      const previousIndex = filteredHeldBills.findIndex(bill => bill.id === previous);
+      const index = typeof next === 'function' ? next(previousIndex) : next;
+      return filteredHeldBills[index]?.id ?? null;
+    });
+  }, [filteredHeldBills]);
+
   const handleHoldBill = useCallback(async ({ focusAfter = true } = {}) => {
     if (cart.length === 0 || operationRef.current) return false;
     operationRef.current = true;
@@ -107,7 +116,7 @@ export const useHoldEngine = ({
       let heldBill;
       if (isLocalPosTestMode) {
         heldBill = {
-          id: now.getTime(),
+          id: globalThis.crypto.randomUUID(),
           cart,
           customerInfo,
           time: formatTime(now),
