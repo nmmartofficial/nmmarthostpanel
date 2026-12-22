@@ -148,6 +148,30 @@ try{
   assert.equal((await one("select has_function_privilege('anon','public.pos_last_counter_bill(bigint,text)','EXECUTE') a")).a,false);
   console.log('Ticker uses authoritative split tender and rejects the wrong store and anonymous access.');
  }
+ if (process.argv.includes('--with-up-gst')){
+  await auth(a1);
+  await db.exec("drop trigger if exists fixture_abort on payment_transactions");
+  const gh=(await one("select md5(pg_get_functiondef('nm_settlement.place_pos_order_v2(jsonb)'::regprocedure)) h")).h;
+  await db.exec("begin;"+file('../touch-sale-up-gst/pos-up-gst.sql')
+    .replace('c6ab905e8f80b0c4172aa7b7f971ceef',gh).replace("v_company_code='NMM001'","v_company_code='NM'")+"commit;");
+  await db.exec("insert into public.app_config(tenant_id,company_code,key,value,is_active) values (1,'NM','pos_local_gstin','09AAAAA0000A1Z0',true); update public.products set stock=4,gst_percent=18,gst=18 where id=101;");
+  const local=p(80,1,100,0,100,{header:{total_gst:15.25}});
+  const saved=await submit(local);
+  const receipt=await one("select pos_seller_gstin,pos_supply_state,cgst_amount::float8 cgst,sgst_amount::float8 sgst,igst_amount::float8 igst,cess_amount::float8 cess,total_gst::float8 gst from orders where id=$1",[saved.id]);
+  assert.deepEqual(receipt,{pos_seller_gstin:'09AAAAA0000A1Z0',pos_supply_state:'09',cgst:7.63,sgst:7.62,igst:0,cess:0,gst:15.25});
+  assert.deepEqual(await submit(local),saved);
+  const before=await totals();
+  await db.exec("update public.products set cess_percent=12 where id=101");
+  await assert.rejects(submit(p(81,1,100,0,100,{header:{total_gst:15.25}})),/POS_LOCAL_GST_CESS_REVIEW/);
+  assert.deepEqual(await totals(),before);
+  await db.exec("update public.products set cess_percent=0 where id=101");
+  await assert.rejects(submit(p(82,1,100,0,100,{header:{total_gst:15.25,delivery_charge:5,delivery_charge_percent:5}})),/POS_LOCAL_GST_SERVICE_REVIEW/);
+  await db.exec("update public.app_config set value='27AAAAA0000A1Z0' where key='pos_local_gstin'");
+  await assert.rejects(submit(p(84,1,100,0,100,{header:{total_gst:15.25}})),/POS_LOCAL_GST_SETUP_INVALID/);
+  assert.deepEqual(await totals(),before);
+  assert.equal((await one("select count(*)::int count from orders where id<$1 and pos_seller_gstin is not null",[saved.id])).count,0);
+  console.log('UP GST snapshots, exact CGST+SGST, safe retry, CESS/service/seller mismatch guards, and historical orders validated.');
+ }
  console.log('12 fixture scenarios pass: grants, old route isolation, sale, replay, cash close, no-shift, scope, stock denial, tombstone, failed ledger rollback, numeric approval, reuse denial.');
 }catch(e){console.error({message:e.message,where:e.where,code:e.code,detail:e.detail,stack:e.stack?.split('\n').slice(0,4)});process.exitCode=1;}
 finally{await db.close();}

@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '../utils/helpers';
-import { calcCartLineTotal, getCartUnitPrice } from '../utils/pos/calculations';
+import { billingMessage, calcCartLineTotal, getCartUnitPrice } from '../utils/pos/calculations';
 import CounterKeypad from '../features/pos/components/CounterKeypad';
 import { usePOS } from '../context';
 
@@ -388,9 +388,7 @@ const CartPanel = memo(() => {
         )}
         {taxError && (
           <p role="alert" className="mx-3 mt-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">
-            {taxError === 'POS_GST_CONFIGURATION_REQUIRED'
-              ? 'Store GST-inclusive configuration is unavailable.'
-              : 'A valid GST rate is required for each item.'}
+            {billingMessage(null, taxError)}
           </p>
         )}
         {billingError && (

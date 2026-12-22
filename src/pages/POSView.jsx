@@ -427,6 +427,11 @@ function POSViewContent({
     }
   }, [cart, offers, coupons]);
 
+  const posSellerGstin = useMemo(() => {
+    const raw = appConfigRows.find(row => row?.key === 'pos_local_gstin' && row.is_active !== false)?.value;
+    const candidate = String(raw ?? '').replace(/^"|"$/g, '').trim().toUpperCase();
+    return /^09[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/.test(candidate) ? candidate : null;
+  }, [appConfigRows]);
   const billingCalculations = useBillingCalculations({
     cart, billDiscount, deliveryChargePercent, flatDiscount,
     redeemPoints, paymentAmounts, discountInput,
@@ -438,8 +443,17 @@ function POSViewContent({
     pointsDiscountVal, totalDiscount, manualDiscount, finalTotal, roundOff, savingAmount, newNetTotal,
     paidTotal, changeReturn, remainingToPay, remainingAmount, isPaymentValid, cartSummary,
     paymentValidationError,
-    taxBreakdown, taxError, billingError, promotionDiscount
+    taxBreakdown: baseTaxBreakdown, taxError: existingTaxError, billingError, promotionDiscount
   } = billingCalculations;
+  const taxError = existingTaxError || (posSellerGstin && cart.some(item =>
+    Math.max(Number(item.cess_percent) || 0, Number(item.cess) || 0) !== 0
+  ) ? 'POS_LOCAL_GST_CESS_REVIEW' : posSellerGstin && deliveryChargeAmount > 0 ? 'POS_LOCAL_GST_SERVICE_REVIEW' : null);
+  const taxBreakdown = useMemo(() => {
+    if (!posSellerGstin || !baseTaxBreakdown || taxError || totalGst == null) return baseTaxBreakdown;
+    const paise = Math.round(totalGst * 100);
+    const cgst = Math.ceil(paise / 2);
+    return { ...baseTaxBreakdown, cgst: cgst / 100, sgst: (paise - cgst) / 100 };
+  }, [posSellerGstin, baseTaxBreakdown, totalGst, taxError]);
 
   const holdEngine = useHoldEngine({
     cart, customerInfo, finalTotal,
@@ -941,7 +955,7 @@ function POSViewContent({
     products, categories, brands, subcategories, units, uploadImage, canCreateItem, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab,
     posLayoutSettings, savePOSLayoutSettings,
     inventoryLoading: loading, inventoryError, allowNegativeStock, canOpenReports, canOpenOrders, onExitCounter, exitLocked, orderSyncError,
-    gstPricingMode, taxError, billingError, couponError: promotionResult.couponError, currentUser,
+    gstPricingMode, posSellerGstin, taxError, billingError, couponError: promotionResult.couponError, currentUser,
     cashierShift, isShiftLoading, isShiftProcessing, shiftError,
     shiftActionError: shiftActionError?.scope === cashierScope ? shiftActionError.message : '',
     openCashierShift, recordCashierMovement, closeCashierShift, refreshCashierShift,
@@ -1008,7 +1022,7 @@ function POSViewContent({
   }), [
     products, categories, brands, subcategories, units, uploadImage, canCreateItem, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab, loading, inventoryError, allowNegativeStock, canOpenReports, canOpenOrders, onExitCounter, exitLocked, orderSyncError,
     posLayoutSettings, savePOSLayoutSettings,
-    gstPricingMode, taxError, billingError, promotionResult.couponError, currentUser,
+    gstPricingMode, posSellerGstin, taxError, billingError, promotionResult.couponError, currentUser,
     cashierShift, isShiftLoading, isShiftProcessing, shiftError, shiftActionError, cashierScope,
     openCashierShift, recordCashierMovement, closeCashierShift, refreshCashierShift,
     couponCode, activePromotion, promotionDiscount, handleApplyCoupon,

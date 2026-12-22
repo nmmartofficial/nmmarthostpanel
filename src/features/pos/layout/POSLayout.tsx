@@ -76,6 +76,7 @@ const POSLayout: React.FC = () => {
     setShowPaymentModal,
     isProcessing,
     cashierShift,
+    posSellerGstin,
     isShiftLoading,
     shiftError,
     scanStatus,
@@ -274,6 +275,7 @@ const POSLayout: React.FC = () => {
         }} className="min-h-10 rounded-md border border-indigo-200 bg-indigo-50 px-3 text-xs font-black text-indigo-950">
           Online Orders {orderSyncError ? '· check sync' : '('+onlineOrders.length+')'}
         </button>}
+        {posSellerGstin && <span className="rounded-md bg-blue-50 px-2 py-1 text-xs font-bold text-blue-950" title={posSellerGstin}>Local GST · Uttar Pradesh (09)</span>}
         <span className="ml-auto whitespace-nowrap text-xs font-semibold text-slate-600">
           Date <strong className="text-slate-900">{clockNow.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' })}</strong>
         </span>

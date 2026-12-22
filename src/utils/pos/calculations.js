@@ -31,6 +31,9 @@ export function billingMessage(billingError, taxError) {
     INVALID_POS_PROMOTION_DISCOUNT: 'The offer no longer matches this cart. Reapply it before payment.',
     POS_DISCOUNT_ALLOCATION_INVALID: 'The discount could not be split across these items. Adjust the discount.',
     INVALID_POS_CART_LINE: 'Check for duplicate or missing products before payment.',
+    POS_LOCAL_GST_CESS_REVIEW: 'This bill contains an item with legacy CESS configured. Check its tax setup before payment.',
+    POS_LOCAL_GST_SERVICE_REVIEW: 'Service charges need a separate tax setup before this bill can be saved.',
+    POS_LOCAL_GST_SETUP_INVALID: 'Uttar Pradesh GST registration is not configured correctly.',
     POS_GST_CONFIGURATION_REQUIRED: 'Store GST-inclusive configuration is unavailable.',
     POS_GST_RATE_REQUIRED: 'Check the price, quantity and GST rate of each item.'
   };

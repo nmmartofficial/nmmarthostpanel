@@ -28,7 +28,8 @@ export default function ThermalReceipt({ orderData, appConfig }) {
         <div className="text-[9px] font-bold leading-tight">
           {appConfig?.address && <p>{appConfig.address}</p>}
           {(appConfig?.mobile || appConfig?.phone) && <p>Mob: {appConfig.mobile || appConfig.phone}</p>}
-          {appConfig?.gst_no && <p>GSTIN: {appConfig.gst_no}</p>}
+          {(orderData.pos_seller_gstin || appConfig?.gst_no) && <p>GSTIN: {orderData.pos_seller_gstin || appConfig.gst_no}</p>}
+          {orderData.pos_supply_state === '09' && <p>Place of supply: Uttar Pradesh (09)</p>}
         </div>
       </div>
 
@@ -86,6 +87,10 @@ export default function ThermalReceipt({ orderData, appConfig }) {
         {deliveryCharge != null && Number(deliveryCharge) !== 0 && (
           <div className="flex justify-between"><span>Delivery</span><span>₹{formatAmount(deliveryCharge)}</span></div>
         )}
+        {orderData.pos_seller_gstin && orderData.cgst_amount != null && orderData.sgst_amount != null && <>
+          <div className="flex justify-between"><span>CGST (included)</span><span>₹{formatAmount(orderData.cgst_amount)}</span></div>
+          <div className="flex justify-between"><span>SGST (included)</span><span>₹{formatAmount(orderData.sgst_amount)}</span></div>
+        </>}
         {gstAmount != null && <div className="flex justify-between"><span>Total GST (included)</span><span>₹{formatAmount(gstAmount)}</span></div>}
         {Number(roundOff) !== 0 && <div className="flex justify-between italic"><span>Round off</span><span>₹{formatAmount(roundOff)}</span></div>}
         <div className="flex justify-between text-[12px] border-y border-black py-0.5 my-0.5">
