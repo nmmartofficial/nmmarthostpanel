@@ -30,7 +30,7 @@ export default function StockLogsView({ inventoryLogs, products }) {
       const typeF = (typeFilter || 'All').toLowerCase();
       const matchesSearch = (log.product_name || '').toLowerCase().includes(search) ||
                           (log.barcode || '').toLowerCase().includes(search) ||
-                          (log.reference_id || '').toLowerCase().includes(search);
+                          String(log.reference_id ?? '').toLowerCase().includes(search);
       const matchesType = typeF === 'all' || (log.change_type || '').toLowerCase() === typeF;
       return matchesSearch && matchesType;
     });

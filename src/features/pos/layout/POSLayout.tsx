@@ -57,6 +57,7 @@ const POSLayout: React.FC = () => {
     isShiftLoading,
     shiftError,
     scanStatus,
+    canOpenReports,
     posLayoutSettings,
     savePOSLayoutSettings
   } = usePOS();
@@ -89,12 +90,12 @@ const POSLayout: React.FC = () => {
     const intervalId = window.setInterval(() => setClockNow(new Date()), 30_000);
     return () => window.clearInterval(intervalId);
   }, []);
-  const handleExit = () => {
+  const navigateFromCounter = (tab: string) => {
     if (cart.length > 0) {
       toast.error('Complete or hold the active bill before exiting. Nothing was discarded.');
       return;
     }
-    setActiveTab?.('Dashboard');
+    setActiveTab?.(tab);
   };
 
   return (
@@ -143,6 +144,10 @@ const POSLayout: React.FC = () => {
             </span>
           </div>
           <div className="flex shrink-0 gap-1.5">
+            {canOpenReports && <button type="button" onClick={() => navigateFromCounter('TouchSaleReports')}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-white/40 bg-white/10 px-2.5 text-xs font-bold text-white hover:bg-white/20">
+              <ClipboardList size={15} /> Reports
+            </button>}
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
@@ -153,7 +158,7 @@ const POSLayout: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={handleExit}
+              onClick={() => navigateFromCounter('Dashboard')}
               className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-red-500 bg-red-600 px-2.5 text-[10px] font-bold uppercase text-white hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               aria-label="Exit Sale Entry and return to admin"
             >

@@ -13,7 +13,7 @@ const ProductGrid = memo(({ productsOverride, showPrices = false }) => {
     isTouchMode = false,
     inventoryLoading: loading = false,
     inventoryError = '',
-    posLayoutSettings
+    posLayoutSettings, allowNegativeStock = false
   } = usePOS();
   const gridRef = useRef(null);
   const configuredColumns = Math.max(2, Number(posLayoutSettings?.productGridColumns) || 3);
@@ -43,7 +43,7 @@ const ProductGrid = memo(({ productsOverride, showPrices = false }) => {
   }, [configuredColumns, minimumTileWidth, visibleProducts.length]);
 
   return (
-    <div className="flex-1 flex flex-col min-w-0">
+    <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
       {loading && inventory.length > 0 && (
         <div role="status" className="border-b border-blue-200 bg-blue-50 px-4 py-2 text-xs font-medium text-blue-800">
           Refreshing inventory. Previously loaded items remain available.
@@ -79,7 +79,7 @@ const ProductGrid = memo(({ productsOverride, showPrices = false }) => {
       ) : (
         <div
           ref={gridRef}
-          className="grid flex-1 content-start gap-[var(--pos-grid-gap,8px)] overflow-y-auto bg-slate-50/50 p-3 custom-scrollbar"
+          className="grid min-h-0 flex-1 content-start gap-[var(--pos-grid-gap,8px)] overflow-y-auto bg-slate-50/50 p-3 custom-scrollbar"
           style={{
             gridTemplateColumns: `repeat(${gridColumns}, minmax(0, 1fr))`,
             fontSize: `calc(11px * ${Number(posLayoutSettings?.fontScale) || 1})`
@@ -93,6 +93,7 @@ const ProductGrid = memo(({ productsOverride, showPrices = false }) => {
               isSelected={selectedProduct?.id === product.id}
               isTouchMode={isTouchMode}
               showPrice={showPrices}
+              allowNegativeStock={allowNegativeStock}
               fontScale={Number(posLayoutSettings?.fontScale) || 1}
             />
           ))}

@@ -137,7 +137,7 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
       className
     )}>
       <div className="shrink-0 space-y-2 border-b border-slate-200 bg-slate-50 p-3">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="grid min-w-0 grid-cols-2 items-center gap-2">
           <BarcodeInput placeholder="Scan barcode and press Enter" />
           <ProductSearch />
         </div>
@@ -200,13 +200,13 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
         </div>
       </div>
       {showProductList ? (
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-3 py-2">
             <h2 className="text-xs font-black uppercase tracking-wider text-slate-800">
               {showTrending ? 'Trending Items' : 'Products'}
             </h2>
             <span className="text-[10px] font-medium text-slate-500">
-              {showTrending ? 'Ranked by loaded paid sales' : `${shownProducts.length} available`}
+              {showTrending ? 'Ranked by loaded paid sales' : `${shownProducts.length} items`}
             </span>
           </div>
           {showTrending && (!hasTrendingData || trendingProducts.length === 0) ? (
@@ -225,7 +225,7 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
         </div>
       )}
 
-      <section className="shrink-0 border-t border-slate-200 bg-white p-2.5 shadow-[0_-2px_8px_rgba(15,23,42,0.06)]">
+      <section className="shrink-0 relative z-10 border-t-2 border-blue-100 bg-white p-3">
         {posLayoutSettings?.paymentPlacement === 'on-demand' ? (
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -242,7 +242,7 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
             </button>
           </div>
         ) : <>
-        <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wide text-blue-900">
+        <div className="mb-1.5 flex items-center gap-1.5 text-xs font-black uppercase tracking-wide text-blue-900">
           <CreditCard size={13} /> Payment Mode
           {isSplitPayment && <span className="ml-auto text-[9px] font-bold text-blue-600">Split tender</span>}
         </div>

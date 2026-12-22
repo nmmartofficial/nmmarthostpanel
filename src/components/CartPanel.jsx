@@ -91,6 +91,11 @@ const CartRow = memo(({
       <td className="px-2 py-1.5 text-center font-semibold text-slate-500">{index + 1}</td>
       <td className="min-w-[var(--pos-cart-item-column-min-width,160px)] max-w-[260px] px-2 py-1.5">
         <span className="block truncate font-bold text-slate-800" title={name}>{name}</span>
+        {item.stock != null && Number(item.stock) < Number(item.quantity) && (
+          <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 text-[10px] font-bold text-amber-900">
+            Stock {item.stock} · after bill {Math.round((Number(item.stock) - Number(item.quantity)) * 1000) / 1000}
+          </span>
+        )}
         {(item.barcode || item.sku || item.item_code) && (
           <span className="block truncate text-[9px] text-slate-400">{item.barcode || item.sku || item.item_code}</span>
         )}

@@ -429,7 +429,7 @@ export const TABLE_CONSTRAINTS = {
 export const USER_ROLES = {
   ADMIN: {
     id:'admin', label:'Store Admin',
-    allowedTabs:['Dashboard','Products','Units','Categories','Subcategories','Brands','HSNMaster','MRPStripPrinter','GSTCalculator','DigitalBills','Departments','Accounts','Banners','Credits','DeliveryBoys','DeliveryCustomers','Coupons','Offers','Pincodes','Addresses','WalletMaster','Suppliers','StockAlerts','StockReduction','PurchaseEntry','StockLogs','InventoryReconciliation','CustomerAnalytics','LoyaltyManagement','ProfitLoss','Expenses','Orders','POS','SelfCheckout','AppConfig','StoreItemDisplay','StoreSubCatDisplay','StoreMainCatDisplay','TestBluetooth','Purchase','Transaction','Notifications','SupportTickets','Analytics','Users']
+    allowedTabs:['Dashboard','Products','Units','Categories','Subcategories','Brands','HSNMaster','MRPStripPrinter','GSTCalculator','DigitalBills','Departments','Accounts','Banners','Credits','DeliveryBoys','DeliveryCustomers','Coupons','Offers','Pincodes','Addresses','WalletMaster','Suppliers','StockAlerts','StockReduction','PurchaseEntry','StockLogs','InventoryReconciliation','TouchSaleReports','CustomerAnalytics','LoyaltyManagement','ProfitLoss','Expenses','Orders','POS','SelfCheckout','AppConfig','StoreItemDisplay','StoreSubCatDisplay','StoreMainCatDisplay','TestBluetooth','Purchase','Transaction','Notifications','SupportTickets','Analytics','Users']
   },
   MANAGER: { id:'manager', label:'Manager', allowedTabs:['Dashboard','Products','Categories','Brands','Subcategories','Purchase','PurchaseEntry','POS','Users','DeliveryCustomers','Orders','Suppliers','StockLogs','StockAlerts'] },
   CASHIER: { id:'cashier', label:'Cashier', allowedTabs:['POS'] },

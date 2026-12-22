@@ -37,7 +37,7 @@ export const APP_TAB_IDS = [
   'Addresses', 'WalletMaster', 'Suppliers',
   'StockAlerts', 'StockReduction', 'PurchaseEntry', 'StockLogs',
   'InventoryReconciliation',
-  'CustomerAnalytics', 'LoyaltyManagement', 'ProfitLoss', 'Expenses',
+  'TouchSaleReports', 'CustomerAnalytics', 'LoyaltyManagement', 'ProfitLoss', 'Expenses',
   'Orders', 'POS', 'SelfCheckout', 'AppConfig', 'CompanyManagement',
   'StoreItemDisplay', 'StoreSubCatDisplay', 'StoreMainCatDisplay',
   'TestBluetooth', 'AI',

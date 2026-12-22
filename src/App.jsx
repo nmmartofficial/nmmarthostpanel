@@ -75,7 +75,7 @@ import { cn, generateUUID } from './utils/helpers';
 const DEFAULT_NAVIGATION_CONFIG = {
   master: ['Products', 'Units', 'Categories', 'Subcategories', 'Brands', 'HSNMaster', 'Departments', 'Accounts', 'UserMaster', 'Banners', 'Credits', 'DeliveryBoys', 'DeliveryCustomers', 'Coupons', 'Offers', 'Pincodes', 'Addresses', 'WalletMaster', 'Suppliers'],
   inventory: ['Products', 'StockAlerts', 'StockReduction', 'PurchaseEntry', 'StockLogs', 'InventoryReconciliation'],
-  reports: ['CustomerAnalytics', 'LoyaltyManagement', 'ProfitLoss', 'Expenses'],
+  reports: ['TouchSaleReports', 'CustomerAnalytics', 'LoyaltyManagement', 'ProfitLoss', 'Expenses'],
   views: ['Orders', 'POS', 'SelfCheckout', 'DigitalBills', 'Notifications'],
   tools: ['AppConfig', 'DigitalBills', 'StoreItemDisplay', 'StoreSubCatDisplay', 'StoreMainCatDisplay', 'TestBluetooth', 'AI', 'CompanyManagement', 'GSTCalculator']
 };
@@ -223,6 +223,7 @@ const DigitalBillsView = lazy(() => import('./pages/DigitalBillsView'));
 const NotificationsView = lazy(() => import('./features/admin/NotificationsView'));
 const SupportTicketsView = lazy(() => import('./features/admin/SupportTicketsView'));
 const AppConfigView = lazy(() => import('./features/admin/AppConfigView'));
+const TouchSaleReports = lazy(() => import('./pages/TouchSaleReports'));
 const AnalyticsView = lazy(() => import('./features/analytics/AnalyticsView'));
 const POSView = lazy(() => import('./features/pos/POSView'));
 const ProfitLossView = lazy(() => import('./features/analytics/ProfitLossView'));
@@ -1761,6 +1762,7 @@ export default function App({ company, isTenantMode, companySlug }) {
   ];
 
   const reportDefaultItems = [
+    { id: 'TouchSaleReports', label: 'Touch Sale Reports', icon: <Receipt size={14} /> },
     { id: 'CustomerAnalytics', label: 'Customer Analytics', icon: <Users size={14} /> },
     { id: 'LoyaltyManagement', label: 'Loyalty Management', icon: <Trophy size={14} /> },
     { id: 'ProfitLoss', label: 'Profit & Loss Analysis', icon: <TrendingUp size={14} /> },
@@ -1798,7 +1800,7 @@ export default function App({ company, isTenantMode, companySlug }) {
   );
 
   const reportItemsNav = reportDefaultItems.filter(item =>
-    isAllowed(item.id) && (!navigationConfig.reports.length || navigationConfig.reports.includes(item.id))
+    isAllowed(item.id) && (item.id === 'TouchSaleReports' || !navigationConfig.reports.length || navigationConfig.reports.includes(item.id))
   );
 
   const viewItems = viewDefaultItems.filter(item =>
@@ -8571,6 +8573,7 @@ function renderTabContent(activeTab, props) {
     case 'StoreItemDisplay': return <StoreDisplaySelectionView kind="item" title="Store Item Display" sourceItems={props.products} categories={props.categories} subcategories={props.subcategories} currentUser={props.currentUser} dataReady={props.dataReady} />;
     case 'TestBluetooth': return <TestBluetoothView />;
     case 'AI': return <FreeThemeControlView currentUser={props.currentUser} isTenantMode={props.isTenantMode} />;
+    case 'TouchSaleReports': return <TouchSaleReports {...props} />;
     case 'Analytics': return <AnalyticsView {...props} orderItems={props.orderItems || []} />;
     case 'CustomerAnalytics': return <CustomerAnalyticsView {...props} />;
     case 'POS': return <POSView orders={props.orders} {...props} />;

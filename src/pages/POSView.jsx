@@ -52,6 +52,7 @@ import { savePOSLayoutSettingsToSupabase } from '../features/pos/settings/posLay
 import { reserveRequest } from '../utils/pos/retryJournal';
 import { switchHeldCart } from '../utils/pos/heldCartSwitch';
 import {getPendingCheckout,reserveCheckoutAttempt,clearConfirmedCheckout,reconcileCheckout} from '../utils/pos/checkoutRecovery';
+import { canBillNegativeStock } from '../features/pos/negativeStock';
 import CheckoutRecoveryDialog from '../components/CheckoutRecoveryDialog';
 
 function POSViewContent({
@@ -72,7 +73,8 @@ function POSViewContent({
   orders,
   orderItems = [],
   loading = false,
-  inventoryError = ''
+  inventoryError = '',
+  isAllowed
 }) {
   // --- Performance Diagnostics ---
   const renderCount = useRef(0);
@@ -154,10 +156,13 @@ function POSViewContent({
   const custSearchRef = useRef(null);
 
   const { addToCart } = usePosActions();
+  const allowNegativeStock = canBillNegativeStock(currentUser);
+  const canOpenReports = Boolean(isAllowed?.('TouchSaleReports'));
   const handleAddToCart = useCallback((product) => {
     const currentProduct = products.find((item) => String(item.id) === String(product?.id)) || product;
     const currentQuantity = cart.find((item) => String(item.id) === String(currentProduct?.id))?.quantity || 0;
-    if (!isPOSQuantityWithinStock(currentProduct, currentQuantity + 1)) {
+    if (!currentProduct || currentProduct.is_active === false || currentProduct.is_deleted === true) return;
+    if (!allowNegativeStock && !isPOSQuantityWithinStock(currentProduct, currentQuantity + 1)) {
       toast.error(Number(currentProduct?.stock) <= 0
         ? 'This product is out of stock'
         : 'Requested quantity exceeds available stock');
@@ -165,7 +170,7 @@ function POSViewContent({
     }
     setSelectedProduct(currentProduct);
     addToCart(currentProduct, setCart, setLastAddedId, setSelectedCartId);
-  }, [addToCart, cart, products]);
+  }, [addToCart, cart, products, allowNegativeStock]);
 
   // --- Engine Hooks ---
   const sessionActivity = useSessionActivity({ orders });
@@ -455,26 +460,27 @@ function POSViewContent({
     if (!Number.isFinite(Number(newQty))) return;
     const item = cart.find(i => i.id === productId);
     const product = products.find((entry) => String(entry.id) === String(productId));
-    if (item && !isPOSQuantityWithinStock(product || item, newQty)) {
+    if (item && !allowNegativeStock && !isPOSQuantityWithinStock(product || item, newQty)) {
       toast.error('Requested quantity exceeds available stock');
       return;
     }
     if (item) addSessionActivity('Qty Changed', `${item.name} (${item.quantity} → ${newQty})`, 'Sales');
     setCart(prev => setPOSCartItemQuantity(prev, productId, newQty));
-  }, [removeFromCart, cart, products, addSessionActivity]);
+  }, [removeFromCart, cart, products, addSessionActivity, allowNegativeStock]);
 
   const changeQty = useCallback((productId, amount) => {
     const item = cart.find(entry => entry.id === productId);
     if (!item) return;
     const nextQuantity = Number(item.quantity) + amount;
     const product = products.find((entry) => String(entry.id) === String(productId));
-    if (!isPOSQuantityWithinStock(product || item, nextQuantity)) {
+    if (!Number.isFinite(nextQuantity)) return;
+    if (!allowNegativeStock && !isPOSQuantityWithinStock(product || item, nextQuantity)) {
       toast.error('Requested quantity exceeds available stock');
       return;
     }
     addSessionActivity('Qty Changed', `${item.name} (${item.quantity} → ${Math.max(0, nextQuantity)})`, 'Sales');
     setCart(prev => changePOSCartItemQuantity(prev, productId, amount));
-  }, [cart, products, addSessionActivity]);
+  }, [cart, products, addSessionActivity, allowNegativeStock]);
 
   const resumingRef = useRef(false);
   const [holdResumeRequest, setHoldResumeRequest] = useState(null);
@@ -790,9 +796,9 @@ function POSViewContent({
         });
         if (inventoryError || loading || cart.some(line => {
           const product = products.find(p => String(p.id) === String(line.id));
-          return !product || product.is_active === false ||
-            ((product.stock ?? product.opstock) != null && line.quantity > Number(product.stock ?? product.opstock));
-        })) throw new Error('Refresh inventory and check available quantities before payment.');
+          return !product || product.is_active === false || product.is_deleted === true ||
+            (!allowNegativeStock && (product.stock ?? product.opstock) != null && line.quantity > Number(product.stock ?? product.opstock));
+        })) throw new Error('Refresh inventory and check that all items are active before payment.');
         const journal = await reserveCheckoutAttempt(currentUser,checkoutPayload);
         setRecoveryTick(n=>n+1);
         if(journal.changed) throw new Error('The bill has changed. Check the original request before continuing.');
@@ -825,7 +831,7 @@ function POSViewContent({
       toast.error(error.message);
       setCheckoutStep('idle');
     }
-  }, [touchSaleV2Enabled,pendingCheckout,holdResumeRequest, products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, completeSavedCheckout]);
+  }, [allowNegativeStock, touchSaleV2Enabled,pendingCheckout,holdResumeRequest, products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, completeSavedCheckout]);
 
   const handleCompletePayment = useCallback(() => handleCheckout(getPaymentMethod(paymentAmounts)), [handleCheckout, paymentAmounts]);
 
@@ -898,7 +904,7 @@ function POSViewContent({
     // Basic Data
     products, categories, brands, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab,
     posLayoutSettings, savePOSLayoutSettings,
-    inventoryLoading: loading, inventoryError,
+    inventoryLoading: loading, inventoryError, allowNegativeStock, canOpenReports,
     gstPricingMode, taxError, billingError, couponError: promotionResult.couponError, currentUser,
     cashierShift, isShiftLoading, isShiftProcessing, shiftError,
     shiftActionError: shiftActionError?.scope === cashierScope ? shiftActionError.message : '',
@@ -964,7 +970,7 @@ function POSViewContent({
     renderCount: renderCount.current,
     uptime: Math.floor((Date.now() - mountTime.current) / 1000)
   }), [
-    products, categories, brands, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab, loading, inventoryError,
+    products, categories, brands, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab, loading, inventoryError, allowNegativeStock, canOpenReports,
     posLayoutSettings, savePOSLayoutSettings,
     gstPricingMode, taxError, billingError, promotionResult.couponError, currentUser,
     cashierShift, isShiftLoading, isShiftProcessing, shiftError, shiftActionError, cashierScope,

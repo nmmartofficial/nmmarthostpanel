@@ -1,0 +1,96 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { RefreshCw, ShoppingCart } from 'lucide-react';
+import { supabase } from '../supabase';
+import { dayKey } from '../utils/reporting';
+import { loadTouchSaleReport, reportWindow } from '../features/pos/touchSaleReports';
+
+const money = amount => (amount / 100).toLocaleString('en-IN', {style:'currency',currency:'INR'});
+const quantity = value => Number(value).toLocaleString('en-IN', {maximumFractionDigits:3});
+const button = 'min-h-10 rounded-lg border px-4 py-2 text-sm font-bold';
+const modes = [['day','Day-wise sales'],['month','Monthly sales'],['stock','Stock report']];
+
+export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed }) {
+  const today = dayKey(new Date());
+  const [mode,setMode] = useState('day');
+  const [day,setDay] = useState(today);
+  const [month,setMonth] = useState(today.slice(0,7));
+  const [refresh,setRefresh] = useState(0);
+  const [search,setSearch] = useState('');
+  const [stockFilter,setStockFilter] = useState('all');
+  const [state,setState] = useState(null);
+  const window = useMemo(() => mode === 'stock' ? null : reportWindow(mode,day,month),[mode,day,month]);
+  const key = JSON.stringify([mode,window,currentUser?.id,currentUser?.tenant_id,currentUser?.company_code,refresh]);
+  const active = state?.key === key ? state : null;
+  useEffect(() => {
+    if (mode !== 'stock' && !window) return;
+    let cancelled = false;
+    loadTouchSaleReport(supabase,currentUser,window,() => cancelled).then(
+      data => { if (!cancelled) setState({key,data}); },
+      () => { if (!cancelled) setState({key,error:'Could not load this report from Supabase. Please refresh.'}); }
+    );
+    return () => { cancelled = true; };
+  },[key,currentUser,mode,window]);
+  const data = active?.data;
+  const term = search.trim().toLowerCase();
+  const stock = (data?.stock || []).filter(row =>
+    (stockFilter === 'all' || (row.stock != null && (stockFilter === 'negative' ? Number(row.stock) < 0 : Number(row.stock) === 0))) &&
+    (!term || [row.name,row.barcode].some(v => String(v ?? '').toLowerCase().includes(term)))
+  ).sort((a,b) => Number(a.stock ?? Infinity)-Number(b.stock ?? Infinity) || String(a.name).localeCompare(String(b.name)));
+  return (
+    <section className="mx-auto max-w-6xl space-y-4 p-2 pb-8 text-slate-900 md:p-5">
+      <header className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-blue-950 p-5 text-white">
+        <div><h1 className="text-2xl font-black">Touch Sale Reports</h1><p className="mt-1 text-sm text-blue-100">Counter sales and current stock · India time (IST)</p></div>
+        <div className="flex gap-2">
+          <button type="button" className={button + ' border-white/40'} onClick={() => setRefresh(n => n+1)}><RefreshCw size={15} className="mr-1 inline" /> Refresh</button>
+          {isAllowed?.('POS') && <button type="button" className={button+' border-white/40'} onClick={() => setActiveTab('POS')}><ShoppingCart size={16} className="mr-1 inline" /> Touch Sale</button>}
+        </div>
+      </header>
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-white p-3">
+        {modes.map(([value,label]) => <button key={value} type="button" aria-pressed={mode === value}
+          className={button + (mode === value ? ' border-blue-800 bg-blue-800 text-white' : ' border-slate-200 text-slate-700')}
+          onClick={() => setMode(value)}>{label}</button>)}
+        {mode !== 'stock' && <input className={button+' border-slate-300 sm:ml-auto'} aria-label={mode === 'day' ? 'Report date' : 'Report month'}
+          type={mode === 'day' ? 'date' : 'month'} value={mode === 'day' ? day : month}
+          onChange={e => (mode === 'day' ? setDay : setMonth)(e.target.value)} />}
+      </div>
+      {!active && <p role="status" className="rounded-lg border bg-white p-4">{mode !== 'stock' && !window ? 'Choose a valid date.' : 'Loading report…'}</p>}
+      {active?.error && <p role="alert" className="rounded-lg bg-red-50 p-4 text-red-800">{active.error}</p>}
+      {data && mode === 'stock' && <>
+        <div className="flex flex-wrap items-center gap-3">
+          <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search name or barcode" aria-label="Search stock" className={button+' border-slate-300 bg-white'} />
+          <select className={button+' border-slate-300 bg-white'} aria-label="Stock filter" value={stockFilter} onChange={e=>setStockFilter(e.target.value)}>
+            <option value="all">All active items</option><option value="negative">Negative stock</option><option value="zero">Zero stock</option>
+          </select>
+          <span className="text-sm font-semibold text-slate-600">{stock.length} items</span>
+          {isAllowed?.('StockLogs') && <button type="button" className={button+' border-slate-300 bg-white'} onClick={() => setActiveTab('StockLogs')}>Stock movement history</button>}
+        </div>
+        <Table label="Current stock" columns={['Item','Barcode','Stock']} rows={stock.map(row => [row.id,row.name,row.barcode || '—',row.stock == null ? 'Unknown' : <span className={Number(row.stock) < 0 ? 'font-bold text-red-700' : ''}>{quantity(row.stock)}</span>])} />
+      </>}
+      {data && mode !== 'stock' && <>
+        <div className="grid grid-cols-2 gap-3">
+          <Metric label="Counter bills" value={quantity(data.total.bills)} /><Metric label="Gross billed sales" value={money(data.total.gross)} />
+        </div>
+        <p className="text-sm text-slate-600">Excludes void and cancelled bills. Figures are before returns or refunds and exclude online orders.</p>
+        <Table label="Sales by day" columns={['Date (IST)','Bills','Gross sales']} rows={data.daily.map(row => [row.day,row.day,quantity(row.bills),money(row.gross)])} />
+        {data.missingItemDetails > 0 && <p role="status" className="rounded-lg bg-amber-50 p-3 text-amber-900">Item details unavailable for {data.missingItemDetails} bill(s). Bill totals are still included.</p>}
+        <Table label="Item-wise sales" columns={['Item','Quantity billed']} rows={data.items.map(row => [row.key,row.name,quantity(row.quantity)])} />
+      </>}
+    </section>
+  );
+}
+function Metric({label,value}) {
+  return <div className="rounded-xl border border-slate-200 bg-white p-4"><p className="text-sm font-semibold text-slate-600">{label}</p><p className="mt-1 break-words text-2xl font-black tabular-nums text-blue-950">{value}</p></div>;
+}
+function Table({label,columns,rows}) {
+  const [limit,setLimit] = useState(100);
+  return <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+    <table className="w-full text-sm">
+      <caption className="border-b p-3 text-left font-bold">{label}</caption>
+      <thead className="bg-slate-100"><tr>{columns.map(name => <th scope="col" key={name} className="whitespace-nowrap px-3 py-2 text-left">{name}</th>)}</tr></thead>
+      <tbody>{rows.slice(0,limit).map(([id,...cells]) => <tr key={id} className="border-t border-slate-100">{cells.map((cell,i) => <td key={columns[i]} className="px-3 py-2">{cell}</td>)}</tr>)}
+        {!rows.length && <tr><td colSpan={columns.length} className="p-4 text-slate-600">No matching records.</td></tr>}
+      </tbody>
+    </table>
+    {rows.length > limit && <button type="button" className="m-3 rounded-lg border bg-slate-50 px-4 py-2 text-sm font-bold" onClick={() => setLimit(n=>n+100)}>Show more ({limit} of {rows.length})</button>}
+  </div>;
+}

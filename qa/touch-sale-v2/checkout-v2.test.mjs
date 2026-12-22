@@ -67,6 +67,54 @@ try{
  assert.deepEqual(await totals(),{orders:2,lines:2,logs:2,payments:2,receipts:2,stock:1,opening_stock:20});
  assert.equal((await one("select count(*)::int count from product_stock_logs")).count,2);
  await auth(a3); assert.deepEqual((await status(1,2,'Other')).state,{status:'unknown'});
+ if (process.argv.includes('--with-negative-stock')) {
+  await auth(a1);
+  await db.exec(`alter table public.products drop constraint products_stock_check, add constraint chk_stock_nonneg check(stock>=0);
+  create or replace function public.block_invalid_products() returns trigger language plpgsql set search_path to '' as $$
+   begin if nullif(btrim(new.hsn_code),'') is null or btrim(new.hsn_code)='0'
+     or new.stock is null or new.stock<0 or new.gst is null then return null; end if; return new; end
+  $$;
+  drop trigger if exists trg_block_invalid_products on public.products;
+  create trigger trg_block_invalid_products before insert or update on public.products
+    for each row execute function public.block_invalid_products();`);
+  await db.exec(`create schema if not exists nm_access;
+  create function nm_access.is_admin(bigint,text) returns boolean language sql stable as
+  $$select $1=1 and $2='NM' and auth.uid()='00000000-0000-0000-0000-000000000001'::uuid$$;
+  grant usage on schema auth,nm_access to authenticated;
+  grant select on public.orders,public.order_items to authenticated;
+  alter table public.order_items enable row level security;`);
+  const fixtureHash = (await one("select md5(pg_get_functiondef('nm_settlement.place_pos_order_v2(jsonb)'::regprocedure)) hash")).hash;
+  const fixtureOwner = (await one("select current_user owner")).owner;
+  const migration=file('../touch-sale-stock/pos-negative-stock.sql')
+    .replaceAll('NMM001','NM').replace('656b5cd7bb5ab43703ae8a7b4f9c8aad',fixtureHash)
+    .replace("current_user = 'postgres'", "current_user = '"+fixtureOwner+"'");
+  await db.exec("begin;"+migration+"commit;");
+  await db.exec("update public.products set stock=0 where id=101");
+  const negative=p(20,3,100,0,300);
+  const savedNegative=await submit(negative);
+  assert.deepEqual(await submit(negative),savedNegative);
+  assert.equal((await totals()).stock,-3);
+  await db.exec('set role authenticated');
+  assert.equal((await one('select count(*)::int n from public.order_items where order_id=$1',[savedNegative.id])).n,1);
+  await auth(a2);
+  assert.equal((await one('select count(*)::int n from public.order_items where order_id=$1',[savedNegative.id])).n,0);
+  await db.exec('reset role');
+  await auth(a1);
+  assert.deepEqual(await one("select old_stock::int old,new_stock::int new,change_qty::int qty from inventory_logs where reference_id=$1",[savedNegative.id]),{old:0,new:-3,qty:-3});
+  await assert.rejects(db.exec("update products set stock=-4 where id=101"),/Only Touch Sale/);
+  await assert.rejects(db.exec("update products set stock=-1 where id=102"),/below zero/);
+  assert.equal((await one("select stock::int stock from products where id=101")).stock,-3);
+  await db.exec("update products set stock=stock+2 where id=101");
+  assert.equal((await totals()).stock,-1);
+  await submit(p(21,1,100,0,100));
+  assert.equal((await totals()).stock,-2);
+  await db.exec("create trigger fixture_abort before insert on payment_transactions for each row execute function fixture_abort_payment();");
+  const before=await totals();
+  await assert.rejects(submit(p(22,2,100,0,200)),/fixture payment write failure/);
+  assert.deepEqual(await totals(),before);
+  assert.equal((await one("select public.place_order_atomic('{}'::jsonb) id")).id,777);
+  console.log('Negative stock QA: zero and negative sales, replay, log, partial restock, scope and atomic rollback passed.');
+ }
  console.log('12 fixture scenarios pass: grants, old route isolation, sale, replay, cash close, no-shift, scope, stock denial, tombstone, failed ledger rollback, numeric approval, reuse denial.');
 }catch(e){console.error({message:e.message,where:e.where,code:e.code,detail:e.detail,stack:e.stack?.split('\n').slice(0,4)});process.exitCode=1;}
 finally{await db.close();}
