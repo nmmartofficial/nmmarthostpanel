@@ -1,8 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ClipboardList, PackageSearch, Settings2, ShoppingCart } from 'lucide-react';
 import { cn } from '../../../utils/helpers';
 import { usePOS } from '../../../context';
-import { toast } from 'sonner';
+import CounterDialog from '../components/CounterDialog';
+import { exitCounter } from '../counterExit';
+import BarcodeInput from '../../../components/BarcodeInput';
+import ProductSearch from '../../../components/ProductSearch';
 import CenterPanel from '../components/CenterPanel';
 import RightSidebar from '../components/RightSidebar';
 import POSSettingsDialog from '../settings/POSSettingsDialog';
@@ -10,6 +13,8 @@ import {
   canManagePOSLayoutSettings,
   normalizePOSLayoutSettings
 } from '../settings/posLayoutSettings';
+
+const TouchSaleReports = lazy(() => import('../../../pages/TouchSaleReports'));
 
 const clamp = (value: number, minimum: number, maximum: number) => (
   Math.min(maximum, Math.max(minimum, Number.isFinite(value) ? value : minimum))
@@ -40,6 +45,10 @@ const formatMoney = (value: number) => `₹${Number(value || 0).toLocaleString('
 
 const POSLayout: React.FC = () => {
   const [mobileItemsVisible, setMobileItemsVisible] = useState(false);
+  const [overlay, setOverlay] = useState<'reports' | 'exit' | null>(null);
+  const [exitBusy, setExitBusy] = useState(false);
+  const [exitError, setExitError] = useState('');
+  const exiting = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [previewSettings, setPreviewSettings] = useState<ReturnType<typeof normalizePOSLayoutSettings> | null>(null);
   const [clockNow, setClockNow] = useState(() => new Date());
@@ -52,7 +61,9 @@ const POSLayout: React.FC = () => {
     paymentAmounts = {},
     orders = [],
     currentUser,
-    setActiveTab,
+    onExitCounter,
+    exitLocked,
+    handleHoldBill,
     cashierShift,
     isShiftLoading,
     shiftError,
@@ -74,7 +85,7 @@ const POSLayout: React.FC = () => {
   }), [settings]);
   const lastBill = useMemo(() => (
     [...(Array.isArray(orders) ? orders : [])]
-      .filter((order) => order?.created_at)
+      .filter((order) => order?.order_type === 'pos_counter' && order.created_at)
       .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime())[0]
   ), [orders]);
   const formatShort = (amount: unknown) => (
@@ -90,13 +101,26 @@ const POSLayout: React.FC = () => {
     const intervalId = window.setInterval(() => setClockNow(new Date()), 30_000);
     return () => window.clearInterval(intervalId);
   }, []);
-  const navigateFromCounter = (tab: string) => {
-    if (cart.length > 0) {
-      toast.error('Complete or hold the active bill before exiting. Nothing was discarded.');
-      return;
-    }
-    setActiveTab?.(tab);
+  const requestExit = () => {
+    if (exitLocked || exiting.current) return;
+    setExitError('');
+    if (cart.length > 0) setOverlay('exit');
+    else void exitCounter({ choice: 'empty', locked: false, itemCount: 0, exit: onExitCounter, hold: handleHoldBill });
   };
+  const confirmExit = async (choice: 'hold' | 'discard') => {
+    if (exiting.current || exitLocked) return;
+    exiting.current = true;
+    setExitBusy(true);
+    setExitError('');
+    const result = await exitCounter({ choice, locked: exitLocked, itemCount: cart.length,
+      hold: handleHoldBill, exit: onExitCounter });
+    if (result !== 'exited') {
+      setExitError('The bill could not be saved. Your items are still here. Try Hold & exit again.');
+      setExitBusy(false);
+      exiting.current = false;
+    }
+  };
+  const closeOverlay = () => { if (!exiting.current) setOverlay(null); };
 
   return (
     <div
@@ -120,7 +144,7 @@ const POSLayout: React.FC = () => {
             <ShoppingCart size={23} />
             <span className="flex flex-col leading-tight">
               <span className="font-black uppercase tracking-wide">NM MART POS</span>
-              <span className="text-[9px] text-blue-100">shop more save more</span>
+              <span className="text-[10px] text-blue-100">Touch Sale · Counter billing</span>
             </span>
           </span>
           <span className="text-blue-100">Last Bill: <strong className="text-white">{billNumber ?? '—'}</strong></span>
@@ -136,7 +160,7 @@ const POSLayout: React.FC = () => {
         <div className="flex items-center justify-between gap-3 sm:justify-end">
           <div className="flex items-center gap-3">
             <span className="text-[10px] font-semibold text-blue-100">
-              {clockNow.toLocaleDateString('en-GB')} · {clockNow.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
+              {clockNow.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' })} · {clockNow.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}
             </span>
             <span className="max-w-[180px] truncate text-[10px] font-semibold text-white" title={currentUser?.company_code || ''}>
               {currentUser?.name || currentUser?.full_name || currentUser?.username || currentUser?.company_code || 'Store'}
@@ -144,7 +168,7 @@ const POSLayout: React.FC = () => {
             </span>
           </div>
           <div className="flex shrink-0 gap-1.5">
-            {canOpenReports && <button type="button" onClick={() => navigateFromCounter('TouchSaleReports')}
+            {canOpenReports && <button type="button" onClick={() => setOverlay('reports')}
               className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-white/40 bg-white/10 px-2.5 text-xs font-bold text-white hover:bg-white/20">
               <ClipboardList size={15} /> Reports
             </button>}
@@ -158,15 +182,31 @@ const POSLayout: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => navigateFromCounter('Dashboard')}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-red-500 bg-red-600 px-2.5 text-[10px] font-bold uppercase text-white hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-              aria-label="Exit Sale Entry and return to admin"
+              onClick={requestExit}
+              disabled={exitLocked || exitBusy}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-red-500 bg-red-600 px-2.5 text-[10px] font-bold uppercase text-white hover:bg-red-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              aria-label="Exit Touch Sale"
             >
               <ArrowLeft size={14} /> Exit
             </button>
           </div>
         </div>
       </header>
+
+      <div className="relative z-30 grid shrink-0 grid-cols-[minmax(7rem,0.75fr)_minmax(0,1.25fr)] items-end gap-2 border-b border-blue-100 bg-blue-50 px-3 py-2 sm:gap-4 lg:grid-cols-[minmax(12rem,0.65fr)_minmax(0,1.4fr)_minmax(10rem,auto)]">
+        <div className="min-w-0">
+          <p className="mb-1 text-[10px] font-black uppercase tracking-wide text-blue-900">Barcode</p>
+          <BarcodeInput placeholder="Scan barcode" />
+        </div>
+        <div className="min-w-0">
+          <p className="mb-1 text-[10px] font-black uppercase tracking-wide text-blue-900">Item name / SKU · F1</p>
+          <ProductSearch />
+        </div>
+        <div className="hidden self-center text-right lg:block">
+          <p className="text-[10px] font-black uppercase tracking-wide text-blue-900">Bill payable</p>
+          <p className="text-xl font-black tabular-nums text-blue-950">{formatMoney(finalTotal)}</p>
+        </div>
+      </div>
 
       <div className="grid shrink-0 grid-cols-2 gap-2 border-b border-slate-200 bg-white p-2 lg:hidden">
         <button
@@ -218,6 +258,26 @@ const POSLayout: React.FC = () => {
           {' · '}{cartSummary?.totalQuantity ?? cart.length} items
         </span>
       </footer>}
+      {overlay === 'exit' && (
+        <CounterDialog title="Exit Touch Sale?" onClose={closeOverlay}>
+          <div className="space-y-4 p-5">
+            <p className="text-sm text-slate-700">This bill still has {cart.length} item line(s). Hold it to finish later, or discard it and exit without taking payment.</p>
+            {exitError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-800">{exitError}</p>}
+            <div className="grid gap-2">
+              <button type="button" onClick={() => void confirmExit('hold')} disabled={exitBusy || exitLocked} className="min-h-12 rounded-lg bg-blue-800 px-4 font-bold text-white disabled:opacity-50">{exitBusy ? 'Saving…' : 'Hold & exit'}</button>
+              <button type="button" onClick={() => void confirmExit('discard')} disabled={exitBusy || exitLocked} className="min-h-11 rounded-lg border border-red-200 px-4 font-bold text-red-800 disabled:opacity-50">Discard & exit</button>
+              <button type="button" onClick={closeOverlay} disabled={exitBusy} className="min-h-11 rounded-lg border border-slate-200 px-4 font-bold disabled:opacity-50">Keep billing</button>
+            </div>
+          </div>
+        </CounterDialog>
+      )}
+      {overlay === 'reports' && (
+        <CounterDialog title="Reports · current bill stays open" wide onClose={closeOverlay}>
+          <Suspense fallback={<p className="p-5" role="status">Loading reports…</p>}>
+            <TouchSaleReports currentUser={currentUser} />
+          </Suspense>
+        </CounterDialog>
+      )}
       <POSSettingsDialog
         open={settingsOpen}
         initialSettings={posLayoutSettings}

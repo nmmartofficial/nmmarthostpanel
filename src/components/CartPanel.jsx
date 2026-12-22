@@ -239,7 +239,7 @@ const CartPanel = memo(() => {
     handleHoldBill,
     isSplitPayment,
     setIsSplitPayment,
-    setActiveTab,
+    canOpenOrders,
     setShowShiftPanel,
     setShowTimeline,
     setShowHardwareDashboard,
@@ -267,13 +267,8 @@ const CartPanel = memo(() => {
     taxBreakdown?.[key] !== null && taxBreakdown?.[key] !== undefined
   ));
 
-  const openOrdersReturns = () => {
-    if (cart.length > 0) {
-      toast.error('Hold or clear the current bill before opening Orders & Returns.');
-      return;
-    }
-    setActiveTab?.('Orders');
-  };
+  // Open a separate tab so the active bill, product selection and payment inputs stay mounted.
+  const ordersHref = window.location.pathname.replace(/[^/]+\/?$/, 'orders');
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -448,13 +443,12 @@ const CartPanel = memo(() => {
           >
             <Clock size={13} /> Held ({heldBills.length}) · F4
           </button>}
-          {billingButtons.ordersReturns !== false && <button
-            type="button"
-            onClick={openOrdersReturns}
+          {canOpenOrders && billingButtons.ordersReturns !== false && <a
+            href={ordersHref} target="_blank" rel="noopener noreferrer"
             className="inline-flex min-h-10 items-center justify-center gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 text-[10px] font-bold uppercase text-purple-800"
           >
             <FileText size={13} /> Orders / returns
-          </button>}
+          </a>}
           {billingButtons.splitTender !== false && <button
             type="button"
             onClick={() => {

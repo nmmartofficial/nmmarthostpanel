@@ -1,14 +1,12 @@
 import { billingMessage } from '../../../utils/pos/calculations';
-import React, { useEffect, useMemo, useState } from 'react';
-import { Banknote, CreditCard, Flame, Smartphone } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Banknote, CreditCard, Flame, Smartphone } from 'lucide-react';
 import { cn } from '../../../utils/helpers';
 import {
   buildTopSellingProducts,
   filterRowsToCurrentStore
 } from '../../../utils/analyticsHelpers';
-import BarcodeInput from '../../../components/BarcodeInput';
 import ProductGrid from '../../../components/ProductGrid';
-import ProductSearch from '../../../components/ProductSearch';
 import { usePOS } from '../../../context';
 import { toast } from 'sonner';
 import { formatCurrency } from '../../../utils/pos';
@@ -53,6 +51,11 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
         ? { type: 'all' }
         : { type: 'trending' }
   ));
+  const productArea = useRef<HTMLDivElement>(null);
+  const scrollItems = (direction: number) => {
+    const grid = productArea.current?.querySelector<HTMLElement>('[data-pos-product-scroll]');
+    if (grid) grid.scrollBy({ top: direction * grid.clientHeight * 0.8, behavior: 'smooth' });
+  };
   const [selectedTender, setSelectedTender] = useState<'Cash' | 'UPI' | 'Card'>('Cash');
   const showTrending = productListSelection?.type === 'trending';
   useEffect(() => {
@@ -137,10 +140,6 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
       className
     )}>
       <div className="shrink-0 space-y-2 border-b border-slate-200 bg-slate-50 p-3">
-        <div className="grid min-w-0 grid-cols-2 items-center gap-2">
-          <BarcodeInput placeholder="Scan barcode and press Enter" />
-          <ProductSearch />
-        </div>
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           <button
             type="button"
@@ -200,14 +199,18 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
         </div>
       </div>
       {showProductList ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div ref={productArea} className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-3 py-2">
             <h2 className="text-xs font-black uppercase tracking-wider text-slate-800">
               {showTrending ? 'Trending Items' : 'Products'}
             </h2>
-            <span className="text-[10px] font-medium text-slate-500">
-              {showTrending ? 'Ranked by loaded paid sales' : `${shownProducts.length} items`}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="mr-1 text-[10px] font-medium text-slate-500">{shownProducts.length} items</span>
+              {shownProducts.length > 0 && <>
+                <button type="button" aria-label="Scroll products up" onClick={() => scrollItems(-1)} className="rounded border bg-white px-2 py-1 text-blue-900 hover:bg-blue-50"><ArrowUp size={16} /></button>
+                <button type="button" aria-label="Scroll products down" onClick={() => scrollItems(1)} className="rounded border bg-white px-2 py-1 text-blue-900 hover:bg-blue-50"><ArrowDown size={16} /></button>
+              </>}
+            </div>
           </div>
           {showTrending && (!hasTrendingData || trendingProducts.length === 0) ? (
             <p role="status" className="m-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-xs font-medium text-amber-800">
@@ -252,9 +255,10 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
               type="button"
               key={id}
               aria-pressed={selectedTender === id}
+              disabled={isProcessing}
               onClick={() => chooseTender(id)}
               className={cn(
-                'inline-flex min-h-9 items-center justify-center gap-1 rounded-md border px-2 text-[10px] font-black uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
+                'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-black uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
                 selectedTender === id
                   ? 'border-blue-700 bg-blue-700 text-white'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-blue-50'
@@ -319,7 +323,7 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
           type="button"
           disabled={cart.length === 0 || isProcessing || Boolean(taxError || billingError)}
           onClick={openPayment}
-          className="mt-1.5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-emerald-700 px-3 text-sm font-black uppercase text-white shadow-sm hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+          className="mt-1.5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-emerald-700 px-3 text-base font-black uppercase text-white shadow-sm hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300"
         >
           <CreditCard size={16} /> Complete Bill / Payment
         </button>

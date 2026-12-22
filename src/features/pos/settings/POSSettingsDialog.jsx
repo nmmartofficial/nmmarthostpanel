@@ -110,7 +110,7 @@ const POSSettingsDialog = ({
   const labelClass = 'block text-xs font-bold text-slate-700';
 
   return (
-    <div className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/55 p-3" role="presentation" onMouseDown={(event) => {
+    <div data-pos-settings-overlay className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/55 p-3" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) close();
     }}>
       <section

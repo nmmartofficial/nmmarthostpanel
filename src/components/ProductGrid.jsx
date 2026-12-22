@@ -79,6 +79,7 @@ const ProductGrid = memo(({ productsOverride, showPrices = false }) => {
       ) : (
         <div
           ref={gridRef}
+          data-pos-product-scroll
           className="grid min-h-0 flex-1 content-start gap-[var(--pos-grid-gap,8px)] overflow-y-auto bg-slate-50/50 p-3 custom-scrollbar"
           style={{
             gridTemplateColumns: `repeat(${gridColumns}, minmax(0, 1fr))`,

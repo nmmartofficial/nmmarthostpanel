@@ -76,8 +76,8 @@ const ProductSearch = memo(() => {
         type="text"
         placeholder="Search Product | Barcode | SKU (F1)"
         className={cn(
-          "w-full bg-white border-none rounded font-black text-black shadow-sm outline-none focus:ring-2 focus:ring-blue-500",
-          isTouchMode ? "px-5 py-3 text-sm" : "px-3 py-1.5 text-xs"
+          "w-full bg-white border border-slate-200 rounded font-black text-black shadow-sm outline-none focus:ring-2 focus:ring-blue-500",
+          isTouchMode ? "px-5 py-3 text-sm" : "h-10 px-3 text-xs"
         )}
         value={searchTerm}
         onChange={(e) => {

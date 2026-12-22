@@ -49,9 +49,11 @@ test('Touch Sale uses one cart table and a click-to-show text-only product panel
   assert.match(layout, /minmax\(0,var\(--pos-billing-ratio\)\)_minmax\(20rem,1fr\)/);
   assert.match(layout, /fixed inset-0 z-\[110\]/);
   assert.match(layout, /if \(cart\.length > 0\)/);
-  assert.match(layout, /navigateFromCounter\('Dashboard'\)/);
-  assert.match(layout, /navigateFromCounter\('TouchSaleReports'\)/);
-  assert.match(layout, /setActiveTab\?\.\(tab\)/);
+  assert.match(layout, /onClick=\{requestExit\}/);
+  assert.match(layout, /setOverlay\('reports'\)/);
+  assert.match(layout, /<TouchSaleReports currentUser=\{currentUser\}/);
+  assert.match(layout, /<BarcodeInput placeholder="Scan barcode"/);
+  assert.match(productPanel, /grid\.scrollBy/);
   assert.match(productGrid, /min-h-0 overflow-hidden/);
   assert.match(productPanel, /useState<ProductListSelection>\(\(\) =>/);
   assert.match(posSettings, /defaultProductMode: 'closed'/);

@@ -74,7 +74,7 @@ function POSViewContent({
   orderItems = [],
   loading = false,
   inventoryError = '',
-  isAllowed
+  isAllowed, onExitCounter
 }) {
   // --- Performance Diagnostics ---
   const renderCount = useRef(0);
@@ -88,6 +88,12 @@ function POSViewContent({
   useEffect(() => {
     if (counterCart.length) setCounterCart([]);
   }, [counterCart, setCounterCart]);
+  useEffect(() => {
+    if (!cart.length) return;
+    const confirmLeave = event => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener('beforeunload', confirmLeave);
+    return () => window.removeEventListener('beforeunload', confirmLeave);
+  }, [cart.length]);
   const [customerInfo, setCustomerInfo] = useState({ name: '', mob: '', add: '' });
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
@@ -157,6 +163,7 @@ function POSViewContent({
 
   const { addToCart } = usePosActions();
   const allowNegativeStock = canBillNegativeStock(currentUser);
+  const canOpenOrders = Boolean(isAllowed?.('Orders'));
   const canOpenReports = Boolean(isAllowed?.('TouchSaleReports'));
   const handleAddToCart = useCallback((product) => {
     const currentProduct = products.find((item) => String(item.id) === String(product?.id)) || product;
@@ -900,11 +907,12 @@ function POSViewContent({
   useEffect(() => { if (showPaymentModal) setTimeout(() => cashInputRef.current?.focus(), 100); else if (!showHoldQueue && !showReceiptDialog) barcodeInputRef.current?.focus(); }, [showPaymentModal, showHoldQueue, showReceiptDialog, barcodeInputRef]);
   useEffect(() => { if (!showOverride && lastFocusedElement.current) lastFocusedElement.current.focus(); }, [showOverride]);
 
+  const exitLocked = Boolean(pendingCheckout || isProcessing || holdResumeRequest || showPaymentModal || showReceiptDialog);
   const contextValue = useMemo(() => ({
     // Basic Data
     products, categories, brands, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab,
     posLayoutSettings, savePOSLayoutSettings,
-    inventoryLoading: loading, inventoryError, allowNegativeStock, canOpenReports,
+    inventoryLoading: loading, inventoryError, allowNegativeStock, canOpenReports, canOpenOrders, onExitCounter, exitLocked,
     gstPricingMode, taxError, billingError, couponError: promotionResult.couponError, currentUser,
     cashierShift, isShiftLoading, isShiftProcessing, shiftError,
     shiftActionError: shiftActionError?.scope === cashierScope ? shiftActionError.message : '',
@@ -970,7 +978,7 @@ function POSViewContent({
     renderCount: renderCount.current,
     uptime: Math.floor((Date.now() - mountTime.current) / 1000)
   }), [
-    products, categories, brands, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab, loading, inventoryError, allowNegativeStock, canOpenReports,
+    products, categories, brands, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab, loading, inventoryError, allowNegativeStock, canOpenReports, canOpenOrders, onExitCounter, exitLocked,
     posLayoutSettings, savePOSLayoutSettings,
     gstPricingMode, taxError, billingError, promotionResult.couponError, currentUser,
     cashierShift, isShiftLoading, isShiftProcessing, shiftError, shiftActionError, cashierScope,
@@ -1042,9 +1050,24 @@ function POSViewContent({
 }
 
 export default function POSView(props) {
+  const [counterClosed, setCounterClosed] = useState(false);
+  const onExitCounter = () => {
+    if (props.isAllowed?.('Dashboard')) props.setActiveTab?.('Dashboard');
+    else setCounterClosed(true);
+  };
+  if (counterClosed) return (
+    <main className="fixed inset-0 z-[110] grid place-items-center bg-slate-100 p-4">
+      <section className="w-full max-w-md rounded-2xl border bg-white p-8 text-center shadow-sm">
+        <p className="text-xs font-black uppercase tracking-wider text-blue-700">NM Mart</p>
+        <h1 className="mt-2 text-2xl font-black text-blue-950">Touch Sale closed</h1>
+        <p className="my-4 text-sm text-slate-600">Your sign-in and cashier shift are unchanged.</p>
+        <button type="button" onClick={() => setCounterClosed(false)} className="min-h-12 rounded-lg bg-blue-800 px-6 font-bold text-white">Open Touch Sale</button>
+      </section>
+    </main>
+  );
   return (
     <POSErrorBoundary>
-      <POSViewContent {...props} />
+      <POSViewContent {...props} onExitCounter={onExitCounter} />
     </POSErrorBoundary>
   );
 }
