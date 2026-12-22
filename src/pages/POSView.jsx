@@ -54,8 +54,6 @@ import { switchHeldCart } from '../utils/pos/heldCartSwitch';
 import {getPendingCheckout,reserveCheckoutAttempt,clearConfirmedCheckout,reconcileCheckout} from '../utils/pos/checkoutRecovery';
 import CheckoutRecoveryDialog from '../components/CheckoutRecoveryDialog';
 
-const touchSaleV2Enabled = import.meta.env.VITE_TOUCH_SALE_V2_ENABLED === 'true';
-
 function POSViewContent({
   counterCart = [], setCounterCart,
   products,
@@ -183,6 +181,7 @@ function POSViewContent({
   const cashierScope = JSON.stringify([currentUser?.tenant_id, currentUser?.company_code, currentUser?.id]);
   const [shiftState, setShiftState] = useState({ scope: '', shift: null, loading: true, error: '' });
   const [isShiftProcessing, setIsShiftProcessing] = useState(false);
+  const touchSaleV2Enabled=shiftState.scope===cashierScope&&shiftState.ready===true;
   const cashierShift = shiftState.scope === cashierScope ? shiftState.shift : null;
   const isShiftLoading = shiftState.scope !== cashierScope || shiftState.loading;
   const shiftError = shiftState.scope === cashierScope ? shiftState.error : '';
@@ -194,20 +193,22 @@ function POSViewContent({
 
   const refreshCashierShift = useCallback(async () => {
     if (activeShiftScope.current !== cashierScope) return null;
-    if (!touchSaleV2Enabled) { setShiftState({scope:cashierScope,shift:null,loading:false,error:'Touch Sale v2 is awaiting release verification.'}); return null; }
     const read = ++latestShiftRead.current;
     setShiftState({ scope: cashierScope, shift: null, loading: true, error: '' });
     try {
       if (!currentUser?.company_code || !currentUser?.tenant_id || !currentUser?.id) {
         throw new Error('Select an authorized cashier and store first.');
       }
+      const {data:ready,error:readyError}=await supabase.rpc('pos_v2_ready',{p_tenant_id:currentUser.tenant_id,p_company_code:currentUser.company_code});
+      if(readyError)throw readyError;
+      if(ready!==true){if(read===latestShiftRead.current)setShiftState({scope:cashierScope,shift:null,ready:false,loading:false,error:'Touch Sale billing is temporarily paused. Refresh before taking payment.'});return null;}
       const { data, error } = await supabase.rpc('pos_cashier_shift_current', {
         p_tenant_id: currentUser.tenant_id,
         p_company_code: currentUser.company_code
       });
       if (error) throw error;
       if (read === latestShiftRead.current) {
-        setShiftState({ scope: cashierScope, shift: data || null, loading: false, error: '' });
+        setShiftState({ scope: cashierScope, shift: data || null, ready: true, loading: false, error: '' });
       }
       return data || null;
     } catch (error) {
@@ -273,7 +274,7 @@ function POSViewContent({
       shiftRequestRef.current = false;
       setIsShiftProcessing(false);
     }
-  }, [cashierScope, currentUser, refreshCashierShift]);
+  }, [touchSaleV2Enabled,cashierScope, currentUser, refreshCashierShift]);
 
   const openCashierShift = useCallback((openingCash) => runShiftOperation(
     'pos_cashier_shift_open',
@@ -520,8 +521,8 @@ function POSViewContent({
   }, []);
 
   const handleOverrideApprove = useCallback(async (e) => {
-    if (!touchSaleV2Enabled) return toast.error('Touch Sale v2 is awaiting release verification.');
     if (e) e.preventDefault();
+    if (!touchSaleV2Enabled) return toast.error('Touch Sale billing is temporarily paused.');
     setIsApproving(true);
     try {
       const { data, error } = await supabase.rpc('authorize_pos_override_v2', {
@@ -547,7 +548,7 @@ function POSViewContent({
     } finally {
       setIsApproving(false);
     }
-  }, [overrideData.reason, overrideData.remarks, overrideAction, currentUser, addSessionActivity, setSessionActivitiesCount]);
+  }, [touchSaleV2Enabled,overrideData.reason, overrideData.remarks, overrideAction, currentUser, addSessionActivity, setSessionActivitiesCount]);
 
   const handlePriceChangeAttempt = useCallback((productId, newPrice) => {
     const item = cart.find(i => i.id === productId);
@@ -710,7 +711,6 @@ function POSViewContent({
     await loadPersistedInvoice(orderId);
   }, [currentUser,addSessionActivity,addHardwareLog,setLastHardwareAction,fetchInitialData,loadPersistedInvoice]);
   const checkPreviousBill=useCallback(async (abandon=false)=>{
-    if (!touchSaleV2Enabled) return setRecoveryMessage('Touch Sale v2 is awaiting release verification.');
     if(recoveryRef.current||checkoutInFlightRef.current||!pendingCheckout?.key)return;
     if(abandon&&!window.confirm('Confirm external cash/card/UPI payment was not received or has been independently resolved. This closes only an unsaved request, not a saved sale.'))return;
     recoveryRef.current=true;setRecoveryBusy(true);
@@ -727,7 +727,7 @@ function POSViewContent({
   },[pendingCheckout,currentUser,completeSavedCheckout]);
 
   const handleCheckout = useCallback(async (pMethod) => {
-    if (!touchSaleV2Enabled) return toast.error('Touch Sale v2 is awaiting release verification.');
+    if (!touchSaleV2Enabled) return toast.error('Touch Sale billing is temporarily paused. Refresh cashier shift.');
     if (checkoutInFlightRef.current || isProcessing || recoveryRef.current) return;
     if (pendingCheckout?.legacy||pendingCheckout?.storageError) return toast.error('Resolve the previous bill before new payment.');
     if (resumingRef.current || holdResumeRequest) return toast.info('Finish restoring the held bill first.');
@@ -825,7 +825,7 @@ function POSViewContent({
       toast.error(error.message);
       setCheckoutStep('idle');
     }
-  }, [pendingCheckout,holdResumeRequest, products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, completeSavedCheckout]);
+  }, [touchSaleV2Enabled,pendingCheckout,holdResumeRequest, products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, completeSavedCheckout]);
 
   const handleCompletePayment = useCallback(() => handleCheckout(getPaymentMethod(paymentAmounts)), [handleCheckout, paymentAmounts]);
 
