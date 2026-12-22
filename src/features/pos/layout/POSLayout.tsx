@@ -16,6 +16,7 @@ import {
   normalizePOSLayoutSettings
 } from '../settings/posLayoutSettings';
 
+const SavedBillView = lazy(() => import('../components/SavedBillView'));
 const OnlineOrderDrawer = lazy(() => import('../components/OnlineOrderDrawer'));
 const RewardWalletDialog = lazy(() => import('../components/RewardWalletDialog'));
 const ProductMaster = lazy(() => import('../../../pages/Inventory/ProductsView'));
@@ -51,7 +52,7 @@ const formatMoney = (value: number) => `₹${Number(value || 0).toLocaleString('
 
 const POSLayout: React.FC = () => {
   const [mobileItemsVisible, setMobileItemsVisible] = useState(false);
-  const [overlay, setOverlay] = useState<'reports' | 'exit' | 'import' | 'new-item' | 'rewards' | 'online-orders' | null>(null);
+  const [overlay, setOverlay] = useState<'reports' | 'exit' | 'import' | 'new-item' | 'rewards' | 'online-orders' | 'saved-bills' | null>(null);
   const [newItemBarcode, setNewItemBarcode] = useState('');
   const [exitBusy, setExitBusy] = useState(false);
   const [exitError, setExitError] = useState('');
@@ -269,6 +270,8 @@ const POSLayout: React.FC = () => {
           className="min-h-10 rounded-md border border-emerald-200 bg-emerald-50 px-4 text-xs font-black text-emerald-950 disabled:opacity-40">Save draft</button>
         <button type="button" disabled={exitLocked || isProcessing} onClick={() => setOverlay('import')}
           className="min-h-10 rounded-md border border-blue-200 bg-blue-50 px-4 text-xs font-black text-blue-950 disabled:opacity-40">Import Excel</button>
+        {currentUser?.id && <button type="button" onClick={() => setOverlay('saved-bills')}
+          className="min-h-10 rounded-md border border-blue-200 bg-blue-50 px-3 text-xs font-black text-blue-950">Bill View</button>}
         {canOpenOrders && <button type="button" onClick={() => {
           setOverlay('online-orders');
           void fetchInitialData?.(true,true,{resources:['orders']});
@@ -328,6 +331,11 @@ const POSLayout: React.FC = () => {
       {overlay === 'import' && (
         <Suspense fallback={<CounterDialog title="Import Excel" onClose={closeOverlay}><p className="p-4">Loading import…</p></CounterDialog>}>
           <CounterImport onClose={closeOverlay} />
+        </Suspense>
+      )}
+      {overlay === 'saved-bills' && (
+        <Suspense fallback={<CounterDialog title="Bill View" onClose={closeOverlay}><p className="p-4">Loading saved bills…</p></CounterDialog>}>
+          <SavedBillView onClose={closeOverlay} />
         </Suspense>
       )}
       {overlay === 'online-orders' && canOpenOrders && (

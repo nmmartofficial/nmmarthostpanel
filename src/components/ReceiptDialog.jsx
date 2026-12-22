@@ -33,7 +33,9 @@ const ReceiptDialog = memo(() => {
   };
 
   return (
-    <div className="fixed inset-0 z-[2500] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md">
+    <>
+    {lastOrderData && <div className="hidden print:block"><ThermalReceipt orderData={lastOrderData} appConfig={appConfig} /></div>}
+    <div className="fixed inset-0 print:hidden z-[2500] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md">
       <motion.div
         initial={{ scale: 0.9, opacity: 0, y: 20 }}
         animate={{ scale: 1, opacity: 1, y: 0 }}
@@ -180,7 +182,7 @@ const ReceiptDialog = memo(() => {
           </p>
           {lastOrderData ? (
             <div className="flex-1 overflow-y-auto bg-white shadow-sm p-4 rounded-xl custom-scrollbar">
-              <ThermalReceipt orderData={lastOrderData} appConfig={appConfig} />
+              <ThermalReceipt orderData={lastOrderData} appConfig={appConfig} printable={false} />
             </div>
           ) : (
             <div className="flex-1 grid place-items-center rounded-xl border border-dashed border-slate-300 p-5 text-center text-xs font-semibold text-slate-500">
@@ -190,6 +192,7 @@ const ReceiptDialog = memo(() => {
         </div>
       </motion.div>
     </div>
+    </>
   );
 });
 

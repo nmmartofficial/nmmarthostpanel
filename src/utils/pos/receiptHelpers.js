@@ -87,6 +87,14 @@ export const fetchPersistedPOSInvoice = async (
     throw new Error('Invoice store scope is unavailable');
   }
 
+  // Modern counter bills get their immutable receipt snapshot (including tender)
+  // via the narrow staff RPC. Keep the existing read path for older servers.
+  const { data:saved, error:snapshotError } = typeof supabaseClient.rpc === 'function'
+    ? await supabaseClient.rpc('pos_saved_bill_invoice', {p_tenant_id:tenantId,p_company_code:companyCode,p_order_id:orderId})
+    : {};
+  if (!snapshotError && saved) return createPersistedPOSInvoice(saved,saved.items);
+  if (snapshotError && !['PGRST202','42883'].includes(snapshotError.code)) throw snapshotError;
+
   const orderResult = await supabaseClient
     .from(DB_SCHEMA.ORDERS.table)
     .select('*')

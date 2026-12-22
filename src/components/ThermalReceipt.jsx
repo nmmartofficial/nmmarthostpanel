@@ -1,117 +1,70 @@
 import React from 'react';
-import { formatReceiptHeader, formatInvoiceNo, formatDate, formatTime } from '../utils/pos';
+import { receiptNumber, receiptTimestamp, savedDiscountPercent, thermalTenderRows } from '../utils/pos/thermalReceiptValues';
 
-const formatAmount = (value) => {
-  const amount = Number(value);
-  return Number.isFinite(amount)
-    ? amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    : '—';
-};
+const fmt = (value, min = 2, max = 2) => receiptNumber(value)?.toLocaleString('en-IN', {
+  minimumFractionDigits: min, maximumFractionDigits: max
+}) ?? '—';
+const rule = 'my-1.5 border-t border-dashed border-black';
+const row = 'nm-thermal-lines grid grid-cols-[0.65fr_1fr_1fr_0.8fr_1.2fr] gap-1 text-right tabular-nums';
+const money = v => receiptNumber(v) === null ? '—' : '₹' + fmt(v);
 
-export default function ThermalReceipt({ orderData, appConfig }) {
+export default function ThermalReceipt({ orderData, appConfig, printable = true }) {
   if (!orderData) return null;
-
-  const items = orderData.items || [];
-  const totalQuantity = items.reduce((sum, item) => sum + item.quantity, 0);
-  const timestamp = new Date(orderData.created_at);
-  const validTimestamp = Number.isFinite(timestamp.getTime());
-  const storeName = appConfig?.shop_name || appConfig?.store_name || 'NM MART';
-  const gstAmount = orderData.total_gst;
-  const discount = orderData.discount;
-  const deliveryCharge = orderData.delivery_charge;
-  const roundOff = orderData.round_off;
-
+  const items = Array.isArray(orderData.items) ? orderData.items : [];
+  const qty = items.reduce((total, item) => total + (receiptNumber(item.quantity ?? item.qty) ?? 0), 0);
+  const stamp = receiptTimestamp(orderData.created_at);
+  const name = appConfig?.shop_name || appConfig?.store_name || 'NM Mart';
+  const address = appConfig?.pos_receipt_address;
+  const phone = appConfig?.pos_receipt_phone;
+  const taxLabel = orderData.gst_pricing_mode === 'inclusive' ? ' (incl.)' : '';
+  const tenders = thermalTenderRows(orderData);
   return (
-    <div className="bg-white p-2 w-[76mm] mx-auto text-black font-mono text-[10px] print-receipt">
-      <div className="text-center mb-1">
-        <h2 className="text-[16px] font-black uppercase leading-none mb-1">{formatReceiptHeader(storeName)}</h2>
-        <div className="text-[9px] font-bold leading-tight">
-          {appConfig?.address && <p>{appConfig.address}</p>}
-          {(appConfig?.mobile || appConfig?.phone) && <p>Mob: {appConfig.mobile || appConfig.phone}</p>}
-          {(orderData.pos_seller_gstin || appConfig?.gst_no) && <p>GSTIN: {orderData.pos_seller_gstin || appConfig.gst_no}</p>}
-          {orderData.pos_supply_state === '09' && <p>Place of supply: Uttar Pradesh (09)</p>}
-        </div>
+    <div className={`mx-auto w-full max-w-[76mm] bg-white p-2 font-mono text-[10px] leading-tight text-black ${printable ? 'print-receipt' : ''}`}>
+      <div className="break-words text-center">
+        <h2 className="mb-1 text-lg font-black uppercase leading-none">{name}</h2>
+        {address && <p>{address}</p>}
+        {phone && <p>Mob: {phone}</p>}
+        {orderData.pos_seller_gstin && <p>GSTIN: {orderData.pos_seller_gstin}</p>}
+        {orderData.pos_supply_state && <p>Place of supply: {orderData.pos_supply_state === '09' ? 'Uttar Pradesh (09)' : orderData.pos_supply_state}</p>}
       </div>
-
-      <div className="border-t border-dashed border-black my-1" />
-      <div className="space-y-0.5 text-[10px] font-black uppercase">
-        <div className="flex justify-between">
-          <span>Invoice: #{formatInvoiceNo(orderData.order_number)}</span>
-          <span>{validTimestamp ? formatDate(timestamp) : 'Date unavailable'}</span>
-        </div>
-        <div className="flex justify-between">
-          <span>Customer: {orderData.customer_name || 'Walk-in Customer'}</span>
-          <span>{validTimestamp ? formatTime(timestamp) : ''}</span>
-        </div>
-        {orderData.user_mobile && <p>Mobile: {orderData.user_mobile}</p>}
+      <div className={rule} />
+      <div className="break-words">
+        <Summary label="BILL NO" value={orderData.order_number || orderData.order_no || '—'} />
+        <Summary label="DATE / TIME" value={stamp ? stamp.date + ' ' + stamp.time : '—'} />
+        {orderData.customer_name && <p>Customer: {orderData.customer_name}</p>}
       </div>
-
-      <div className="border-t border-black my-1" />
-      <div className="mb-1">
-        <div className="flex font-black border-b border-black pb-0.5 uppercase text-[9px]">
-          <span className="flex-1">Item</span>
-          <span className="w-8 text-right">Qty</span>
-          <span className="w-14 text-right">Rate</span>
-          <span className="w-14 text-right">Amount</span>
+      <div className={rule} />
+      <div className={row+' border-b border-black pb-1 font-black'}>
+        <span>QTY</span><span>MRP</span><span>RATE</span><span>DIS%</span><span>AMT</span>
+      </div>
+      {items.map((item,i) => <div key={item.id ?? i} className="break-inside-avoid border-b border-dotted border-black py-1">
+        <p className="break-words font-bold uppercase">{item.name || item.product_name || 'Item'}</p>
+        {item.pos_barcode && <p className="break-all text-[9px]">{item.pos_barcode}</p>}
+        <div className={row+' break-words'}>
+          <span>{fmt(item.quantity ?? item.qty, 0, 3)}</span><span>{fmt(item.pos_mrp)}</span>
+          <span>{fmt(item.rate ?? item.price)}</span><span>{fmt(savedDiscountPercent(item), 0, 2)}</span>
+          <span>{fmt(item.total)}</span>
         </div>
-        <div className="space-y-1 py-1">
-          {items.map((item) => (
-            <div key={item.id} className="font-bold leading-tight text-[9px]">
-              <div className="flex">
-                <span className="flex-1 uppercase break-words">{item.name || 'Item'}</span>
-                <span className="w-8 text-right">{item.quantity}</span>
-                <span className="w-14 text-right">{formatAmount(item.rate)}</span>
-                <span className="w-14 text-right">{formatAmount(item.total)}</span>
-              </div>
-              {(Number(item.discount_amount) > 0 || item.gst_amount != null) && (
-                <div className="pl-1 text-[8px] font-medium">
-                  {Number(item.discount_amount) > 0 && <span>Discount: -₹{formatAmount(item.discount_amount)} </span>}
-                  {item.gst_amount != null && <span>GST {item.gst_percent ?? '—'}% (included): ₹{formatAmount(item.gst_amount)}</span>}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+      </div>)}
+      <div className="mt-1 space-y-0.5">
+        <Summary label={`ITEMS: ${items.length}`} value={`QTY: ${fmt(qty,0,3)}`} />
+        <Summary label="Subtotal" value={money(orderData.subtotal)} />
+        {receiptNumber(orderData.discount) > 0 && <Summary label="Discount" value={'−'+money(orderData.discount)} />}
+        {(receiptNumber(orderData.delivery_charge) ?? 0) !== 0 && <Summary label="Delivery" value={money(orderData.delivery_charge)} />}
+        {[['CGST',orderData.cgst_amount],['SGST',orderData.sgst_amount],['IGST',orderData.igst_amount],['CESS',orderData.cess_amount]].map(([label,value]) =>
+          receiptNumber(value) == null ? null : <Summary key={label} label={label+taxLabel} value={money(value)} />)}
+        {receiptNumber(orderData.total_gst) != null && <Summary label={'Total GST'+taxLabel} value={money(orderData.total_gst)} />}
+        {(receiptNumber(orderData.round_off) ?? 0) !== 0 && <Summary label="Round off" value={money(orderData.round_off)} />}
+        <div className="my-1 border-y border-black py-1 text-xs"><Summary label="NET PAYABLE" value={money(orderData.total_amount)} /></div>
+        {tenders.map(([label, amount]) => <Summary key={label} label={label} value={money(amount)} />)}
+        {orderData.payment_method && <Summary label="Pay mode" value={String(orderData.payment_method).toUpperCase()} />}
+        {orderData.payment_status && <Summary label="Payment status" value={String(orderData.payment_status).toUpperCase()} />}
       </div>
-
-      <div className="border-t border-black my-1" />
-      <div className="space-y-0.5 font-black uppercase text-[9px]">
-        <div className="flex justify-between">
-          <span>Items: {items.length}</span>
-          <span>Qty: {totalQuantity}</span>
-        </div>
-        <div className="flex justify-between"><span>Subtotal</span><span>₹{formatAmount(orderData.subtotal)}</span></div>
-        {Number(discount) > 0 && (
-          <div className="flex justify-between text-red-600"><span>Total discounts</span><span>-₹{formatAmount(discount)}</span></div>
-        )}
-        {deliveryCharge != null && Number(deliveryCharge) !== 0 && (
-          <div className="flex justify-between"><span>Delivery</span><span>₹{formatAmount(deliveryCharge)}</span></div>
-        )}
-        {orderData.pos_seller_gstin && orderData.cgst_amount != null && orderData.sgst_amount != null && <>
-          <div className="flex justify-between"><span>CGST (included)</span><span>₹{formatAmount(orderData.cgst_amount)}</span></div>
-          <div className="flex justify-between"><span>SGST (included)</span><span>₹{formatAmount(orderData.sgst_amount)}</span></div>
-        </>}
-        {gstAmount != null && <div className="flex justify-between"><span>Total GST (included)</span><span>₹{formatAmount(gstAmount)}</span></div>}
-        {Number(roundOff) !== 0 && <div className="flex justify-between italic"><span>Round off</span><span>₹{formatAmount(roundOff)}</span></div>}
-        <div className="flex justify-between text-[12px] border-y border-black py-0.5 my-0.5">
-          <span>Net payable</span>
-          <span>₹{formatAmount(orderData.total_amount)}</span>
-        </div>
-      </div>
-
-      <div className="border-t border-dashed border-black mt-2 mb-1" />
-      <div className="flex justify-between font-black uppercase text-[10px]">
-        <span>Pay mode:</span>
-        <span>{orderData.payment_method || 'Unavailable'}</span>
-      </div>
-      <div className="flex justify-between font-bold uppercase text-[9px]">
-        <span>Payment status:</span>
-        <span>{orderData.payment_status || 'Unavailable'}</span>
-      </div>
-      <div className="mt-3 text-center space-y-0.5 border-t border-black pt-1">
-        <p className="font-black text-[10px]">THANK YOU! VISIT AGAIN</p>
-      </div>
-      <div className="print-footer-cut" />
+      <p className="mt-2 border-t border-dashed border-black pt-1 text-center font-black">THANK YOU! VISIT AGAIN</p>
+      {printable && <div className="print-footer-cut" />}
     </div>
   );
+}
+function Summary({ label, value }) {
+  return <div className="nm-thermal-summary flex justify-between gap-2"><span>{label}</span><strong className="text-right tabular-nums">{value}</strong></div>;
 }

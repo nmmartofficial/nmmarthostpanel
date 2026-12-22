@@ -172,6 +172,39 @@ try{
   assert.equal((await one("select count(*)::int count from orders where id<$1 and pos_seller_gstin is not null",[saved.id])).count,0);
   console.log('UP GST snapshots, exact CGST+SGST, safe retry, CESS/service/seller mismatch guards, and historical orders validated.');
  }
+ if (process.argv.includes('--with-saved-bills')){
+  await auth(a1);
+  // Restore test registration after the negative GST setup scenario.
+  await db.exec("update public.app_config set value='09AAAAA0000A1Z0' where key='pos_local_gstin'; update public.products set stock=4,mrp=110,barcode='0420' where id=101;");
+  const hashes=await one("select md5(pg_get_functiondef('nm_settlement.place_pos_order_v2(jsonb)'::regprocedure)) engine,md5(pg_get_functiondef('public.pos_checkout_once(jsonb)'::regprocedure)) wrapper");
+  const migration=file('../touch-sale-bill-view/saved-pos-bills.sql').replace('f04623b86b4c634624866f00e174b9a5',hashes.engine).replace('5cc9fb695d3db4cb3dc6abdd80c169a2',hashes.wrapper);
+  await db.exec("begin;"+migration+"commit;");
+  const pre=await totals();
+  const receipt=await submit(p(100,2,100,120,80,{header:{total_gst:30.51}}));
+  assert.deepEqual(await submit(p(100,2,100,120,80,{header:{total_gst:30.51}})),receipt);
+  const post=await totals();
+  assert.equal(post.orders,pre.orders+1);
+  assert.equal(post.stock,2);
+  const detail=async ()=>(await one("select public.pos_saved_bill_invoice(1,'NM',$1) saved",[receipt.id])).saved;
+  const inv=await detail();
+  assert.deepEqual(inv.tenders,{cash:80,upi:120,card:0,cash_tendered:100,cash_change:20});
+  assert.equal(inv.items[0].pos_mrp,110);
+  assert.equal(inv.items[0].pos_barcode,'0420');
+  assert.equal(inv.items[0].gst_amount,30.51);
+  assert.equal(inv.pos_supply_state,'09');
+  assert.equal((await one("select public.pos_saved_bills(1,'NM',current_date-1,current_date+1,$1) bills",[inv.order_number])).bills[0].id,String(receipt.id));
+  await db.exec("update public.products set mrp=999,barcode='changed' where id=101");
+  assert.deepEqual(await detail(),inv);
+  // Validate history and repeat-print RPCs only read existing data.
+  assert.deepEqual(await totals(),post);
+  await auth(a3);
+  await assert.rejects(detail(),/POS_RETRY_NOT_AUTHORIZED/);
+  await auth(a2);
+  await db.exec("update public.admin_users set role='cashier' where id=12");
+  await assert.rejects(detail(),/POS_BILL_NOT_AVAILABLE/);
+  assert.equal((await one("select has_function_privilege('anon','public.pos_saved_bill_invoice(bigint,text,bigint)','EXECUTE') ok")).ok,false);
+  console.log('Saved-bill archive: scoped list/detail, stable as-sold snapshots, exact tender/change, no write on reprint.');
+ }
  console.log('12 fixture scenarios pass: grants, old route isolation, sale, replay, cash close, no-shift, scope, stock denial, tombstone, failed ledger rollback, numeric approval, reuse denial.');
 }catch(e){console.error({message:e.message,where:e.where,code:e.code,detail:e.detail,stack:e.stack?.split('\n').slice(0,4)});process.exitCode=1;}
 finally{await db.close();}
