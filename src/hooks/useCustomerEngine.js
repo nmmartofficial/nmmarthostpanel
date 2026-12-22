@@ -47,15 +47,18 @@ export const useCustomerEngine = ({
         dbSync.fetch(DB_SCHEMA.ORDERS.table, {
           eq: { column: 'user_id', value: userId },
           limit: 5,
+          throwOnError: true,
           order: { column: 'created_at', ascending: false }
         }),
         dbSync.fetch(DB_SCHEMA.LOYALTY_POINTS.table, {
           eq: { column: 'user_id', value: userId },
-          limit: 1
+          limit: 1,
+          throwOnError: true
         }),
         dbSync.fetch(DB_SCHEMA.WALLET_MASTER.table, {
           eq: { column: 'user_id', value: userId },
-          limit: 1
+          limit: 1,
+          throwOnError: true
         })
       ]);
       if (!isCurrentCustomerRequest(requestId, customerRequestId.current)) return;

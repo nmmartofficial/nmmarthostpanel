@@ -51,6 +51,12 @@ export const useBarcodeEngine = ({
     }
   }, [barcodeMap, addToCart, onAmbiguousBarcode, triggerScanFeedback, addSessionActivity, addHardwareLog]);
 
+  const submitBarcode = useCallback((code) => {
+    if (!code) return;
+    if (processingScan.current) scanQueue.current.push(code);
+    else void processScanCode(code);
+  }, [processScanCode]);
+
   const handleBarcodeScan = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -58,11 +64,7 @@ export const useBarcodeEngine = ({
       if (e.repeat) return;
       const code = e.target.value;
       e.target.value = '';
-      if (!code || processingScan.current) {
-        if (code) scanQueue.current.push(code);
-        return;
-      }
-      processScanCode(code);
+      submitBarcode(code);
     }
   };
 
@@ -74,6 +76,7 @@ export const useBarcodeEngine = ({
     scanStatus,
     barcodeInputRef,
     handleBarcodeScan,
+    submitBarcode,
     triggerScanFeedback,
     scanQueue
   };

@@ -44,7 +44,7 @@ const CustomerPanel = memo(({ compact = false }) => {
             'font-black uppercase tracking-widest',
             compact ? 'text-[10px] text-blue-800' : 'text-primary-300',
             isTouchMode ? 'text-xs' : 'text-[10px]'
-          )}>Customer (F2)</label>
+          )}>Customer (Alt+C)</label>
           {selectedUser && !compact && (
             <button
               onClick={onResetWalkIn}
@@ -85,15 +85,20 @@ const CustomerPanel = memo(({ compact = false }) => {
                   type="button"
                   className="shrink-0 rounded bg-slate-100 px-2 py-1 text-[9px] font-bold text-slate-600 hover:bg-red-50 hover:text-red-700"
                 >
-                  Walk-in
+                  Clear customer
                 </button>
               </div>
               <p className="truncate text-[9px] font-medium text-slate-500">
                 {[
                   getPOSCustomerPhone(selectedUser),
                   selectedUser.address || selectedUser.address_line1,
-                  selectedUser.city
+                  selectedUser.city,
+                  selectedUser.dob ? 'DOB: ' + selectedUser.dob : null
                 ].filter(Boolean).join(' · ') || `Customer ID ${selectedUser.id}`}
+              </p>
+              <p className="text-[10px] font-semibold text-slate-700">
+                Wallet {customerDataLoading ? '…' : customerLoyalty?.wallet == null ? '—' : '₹'+customerLoyalty.wallet.toFixed(2)}
+                {' · '}Points {customerDataLoading ? '…' : customerLoyalty?.points ?? '—'}
               </p>
             </div>
           ) : (

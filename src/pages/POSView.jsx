@@ -53,6 +53,7 @@ import { reserveRequest } from '../utils/pos/retryJournal';
 import { switchHeldCart } from '../utils/pos/heldCartSwitch';
 import {getPendingCheckout,reserveCheckoutAttempt,clearConfirmedCheckout,reconcileCheckout} from '../utils/pos/checkoutRecovery';
 import { canBillNegativeStock } from '../features/pos/negativeStock';
+import { useUnfocusedScanner } from '../features/pos/hooks/useUnfocusedScanner';
 import CheckoutRecoveryDialog from '../components/CheckoutRecoveryDialog';
 
 function POSViewContent({
@@ -334,7 +335,7 @@ function POSViewContent({
     addSessionActivity,
     addHardwareLog
   });
-  const { scanStatus, barcodeInputRef, handleBarcodeScan, triggerScanFeedback } = barcodeEngine;
+  const { scanStatus, barcodeInputRef, handleBarcodeScan, submitBarcode, triggerScanFeedback } = barcodeEngine;
 
   const customerEngine = useCustomerEngine({
     users, orders, addSessionActivity, barcodeInputRef
@@ -459,21 +460,37 @@ function POSViewContent({
     toast.info("Item removed");
   }, [cart, selectedCartId, addSessionActivity]);
 
+  const lastEnteredQty = useRef(null);
   const updateQty = useCallback((productId, newQty) => {
     if (newQty <= 0) {
       removeFromCart(productId);
-      return;
+      return true;
     }
-    if (!Number.isFinite(Number(newQty))) return;
+    if (!Number.isFinite(Number(newQty))) return false;
     const item = cart.find(i => i.id === productId);
     const product = products.find((entry) => String(entry.id) === String(productId));
-    if (item && !allowNegativeStock && !isPOSQuantityWithinStock(product || item, newQty)) {
+    if (!item) return false;
+    if (!allowNegativeStock && !isPOSQuantityWithinStock(product || item, newQty)) {
       toast.error('Requested quantity exceeds available stock');
-      return;
+      return false;
     }
+    lastEnteredQty.current = Number(newQty);
     if (item) addSessionActivity('Qty Changed', `${item.name} (${item.quantity} → ${newQty})`, 'Sales');
     setCart(prev => setPOSCartItemQuantity(prev, productId, newQty));
+    return true;
   }, [removeFromCart, cart, products, addSessionActivity, allowNegativeStock]);
+
+  const applyLastQty = useCallback(() => {
+    if (selectedCartId == null || lastEnteredQty.current == null) return;
+    updateQty(selectedCartId, lastEnteredQty.current);
+  }, [selectedCartId, updateQty]);
+
+  const focusBillGrid = useCallback(() => {
+    const row = cart.find(item => item.id === selectedCartId) || cart[0];
+    if (!row) return searchInputRef.current?.focus();
+    setSelectedCartId(row.id);
+    document.getElementById('pos-cart-row-' + row.id)?.focus();
+  }, [cart, selectedCartId]);
 
   const changeQty = useCallback((productId, amount) => {
     const item = cart.find(entry => entry.id === productId);
@@ -889,6 +906,13 @@ function POSViewContent({
     setShowKeypad(true);
   }, [isTouchMode]);
 
+  useUnfocusedScanner({
+    barcodeMap, submitBarcode,
+    blocked: Boolean(isProcessing || pendingCheckout || holdResumeRequest || showHoldQueue ||
+      showPaymentModal || showReceiptDialog || showOverride || showDiscountPanel ||
+      showVoidDialog || showShiftPanel || showTimeline || showHardwareDashboard || showKeypad)
+  });
+
   // --- Keyboard Engine ---
   const keyboardWorkflow = useKeyboardWorkflow({
     checkoutStep, isProcessing, showReceiptDialog, showVoidDialog, showShiftPanel, showDiscountPanel,
@@ -899,7 +923,7 @@ function POSViewContent({
     setShowPaymentModal, setShowHoldQueue, setShowShiftPanel, setShowDiscountPanel, setShowTimeline, setShowHardwareDashboard,
     setShowOverride, setShowVoidDialog, handleHoldBill, resumeHoldBill: handleResumeHoldBill, handleCheckout, handlePrintAgain,
     closeReceiptDialog, confirmVoidSale: handleConfirmVoidSale, handleDiscountChangeAttempt, handleClearCartAttempt, handleCompletePayment,
-    removeFromCart, updateQty, searchInputRef, custSearchRef, barcodeInputRef
+    removeFromCart, updateQty, applyLastQty, focusBillGrid, searchInputRef, custSearchRef, barcodeInputRef
   });
   const { handleGlobalKey } = keyboardWorkflow;
 
@@ -962,7 +986,7 @@ function POSViewContent({
     holdSuccessMsg, filteredHeldBills, shiftStats, filteredTimeline, timelineStats,
 
     // Handlers
-    clearCart, addToCart: handleAddToCart, removeFromCart, updateQty, changeQty,
+    clearCart, addToCart: handleAddToCart, removeFromCart, updateQty, changeQty, applyLastQty,
     handleHoldBill, resumeHoldBill: handleResumeHoldBill, deleteHeldBill,
     handleOverrideApprove, handlePriceChangeAttempt, handleDiscountChangeAttempt,
     handleClearCartAttempt, confirmVoidSale: handleConfirmVoidSale, handlePrintAgain, closeReceiptDialog,
@@ -1007,7 +1031,7 @@ function POSViewContent({
     heldBillsLoading, heldBillsError, refreshHeldBills,
     holdResumeRequest, holdResumeBusy, confirmHoldResume, cancelHoldResume,
     holdSuccessMsg, filteredHeldBills, shiftStats, filteredTimeline, timelineStats,
-    clearCart, handleAddToCart, removeFromCart, updateQty, changeQty,
+    clearCart, handleAddToCart, removeFromCart, updateQty, changeQty, applyLastQty,
     handleHoldBill, handleResumeHoldBill, deleteHeldBill,
     handleOverrideApprove, handlePriceChangeAttempt, handleDiscountChangeAttempt,
     handleClearCartAttempt, handleConfirmVoidSale, handlePrintAgain, closeReceiptDialog,

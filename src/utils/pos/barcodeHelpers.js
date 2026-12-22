@@ -19,7 +19,8 @@ const getProductCodes = (product) => [
   product?.item_code,
   product?.kcode,
   product?.k_code,
-  product?.dtcode
+  product?.dtcode,
+  product?.pos_raw_code
 ].filter((value) => value !== null && value !== undefined && String(value).trim());
 
 const getReferencedName = (records, id) => {

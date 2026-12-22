@@ -136,6 +136,18 @@ try{
   assert.equal(after.stock,3);
   console.log('Reproduced production varchar(30) error; retrying the same bill after the patch saved exactly one bill/payment and reduced stock once.');
  }
+ if(process.argv.includes('--with-counter-ticker')){
+  await db.exec(file('../touch-sale-counter/last-pos-bill.sql'));
+  await auth(a1);
+  const last=(await one("select public.pos_last_counter_bill(1,'NM') r")).r;
+  assert.equal(last.order_number,(await one('select order_number from orders order by id desc limit 1')).order_number);
+  const key=(await one('select transaction_id from orders order by id desc limit 1')).transaction_id;
+  const split=await one('select cash::float8 cash,upi::float8 upi from nm_settlement.receipts where request_id=$1',[key]);
+  assert.equal(last.cash,split.cash); assert.equal(last.upi,split.upi);
+  await assert.rejects(one("select public.pos_last_counter_bill(2,'Other')"),/POS_RETRY_NOT_AUTHORIZED/);
+  assert.equal((await one("select has_function_privilege('anon','public.pos_last_counter_bill(bigint,text)','EXECUTE') a")).a,false);
+  console.log('Ticker uses authoritative split tender and rejects the wrong store and anonymous access.');
+ }
  console.log('12 fixture scenarios pass: grants, old route isolation, sale, replay, cash close, no-shift, scope, stock denial, tombstone, failed ledger rollback, numeric approval, reuse denial.');
 }catch(e){console.error({message:e.message,where:e.where,code:e.code,detail:e.detail,stack:e.stack?.split('\n').slice(0,4)});process.exitCode=1;}
 finally{await db.close();}

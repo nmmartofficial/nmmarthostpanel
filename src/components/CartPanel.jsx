@@ -6,6 +6,7 @@ import {
 import { toast } from 'sonner';
 import { cn } from '../utils/helpers';
 import { calcCartLineTotal, getCartUnitPrice } from '../utils/pos/calculations';
+import CounterKeypad from '../features/pos/components/CounterKeypad';
 import { usePOS } from '../context';
 
 const formatAmount = (value) => Number(value || 0).toLocaleString('en-IN', {
@@ -79,6 +80,8 @@ const CartRow = memo(({
 
   return (
     <tr
+      id={'pos-cart-row-' + item.id}
+      tabIndex={-1}
       onClick={() => onSelect(item.id)}
       style={{ height: `${rowHeight}px`, fontSize: `calc(11px * ${fontScale})` }}
       className={cn(
@@ -184,6 +187,9 @@ const CartRow = memo(({
       <td className="whitespace-nowrap px-2 py-1.5 text-right font-bold tabular-nums">
         {lineTotal === null ? '—' : formatAmount(lineTotal)}
       </td>
+      {columns.purchaseRate && <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums">
+        {toOptionalNumber(item.purchase_rate ?? item.purcrate) === null ? '—' : formatAmount(item.purchase_rate ?? item.purcrate)}
+      </td>}
       {columns.actions && <td className="px-2 py-1.5 text-center" onClick={(event) => event.stopPropagation()}>
         <button
           type="button"
@@ -208,9 +214,11 @@ const CartPanel = memo(() => {
     removeFromCart,
     updateQty,
     changeQty,
+    applyLastQty,
     handlePriceChangeAttempt,
     lastAddedId,
     isTouchMode,
+    currentUser,
     openKeypad,
     cartContainerRef,
     holdSuccessMsg,
@@ -251,7 +259,8 @@ const CartPanel = memo(() => {
     discount: settings.cartColumns?.discount !== false,
     gst: settings.cartColumns?.gst !== false,
     saleRate: settings.cartColumns?.saleRate !== false,
-    actions: settings.cartColumns?.actions !== false
+    actions: settings.cartColumns?.actions !== false,
+    purchaseRate: ['super_admin', 'admin'].includes(currentUser?.role)
   };
   const billingButtons = settings.billingButtons || {};
 
@@ -276,7 +285,8 @@ const CartPanel = memo(() => {
         <div className="flex items-center gap-3 text-[11px] font-bold text-slate-600">
           <span className="uppercase tracking-wide">Bill items</span>
           <span>{cart.length} lines</span>
-          <span>{cartSummary?.totalQuantity ?? 0} units</span>
+          <span>T.Qty {Number(cartSummary?.totalQuantity ?? 0).toFixed(3)}</span>
+          <span className="rounded bg-blue-50 px-1 text-[10px] text-blue-800">Alt+G</span>
         </div>
         <div className="flex items-center gap-2 text-[11px] font-bold text-slate-600">
           <span>MRP total</span>
@@ -310,6 +320,7 @@ const CartPanel = memo(() => {
                 {columns.gst && <th className="w-20 px-2 py-2 text-center">GST %</th>}
                 {columns.saleRate && <th className="w-24 px-2 py-2 text-right">Sale Rate</th>}
                 <th className="w-24 px-2 py-2 text-right">Total</th>
+                {columns.purchaseRate && <th className="w-24 whitespace-nowrap px-2 py-2 text-right">Purc Rate</th>}
                 {columns.actions && <th className="w-12 px-2 py-2 text-center">Del</th>}
               </tr>
             </thead>
@@ -363,7 +374,7 @@ const CartPanel = memo(() => {
             <SummaryLine label={activePromotion.title} value={`−₹${formatAmount(promotionDiscount)}`} />
           )}
           {deliveryChargeAmount > 0 && (
-            <SummaryLine label="Service / delivery" value={`₹${formatAmount(deliveryChargeAmount)}`} />
+            <SummaryLine label="Service Ch" value={`₹${formatAmount(deliveryChargeAmount)}`} />
           )}
           {pointsDiscountVal > 0 && (
             <SummaryLine label="Points discount" value={`−₹${formatAmount(pointsDiscountVal)}`} />
@@ -434,7 +445,7 @@ const CartPanel = memo(() => {
             onClick={handleHoldBill}
             className="inline-flex min-h-10 items-center justify-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 text-[10px] font-bold uppercase text-amber-800 disabled:opacity-40"
           >
-            <Pause size={13} /> Hold bill · F3
+            <Pause size={13} /> Hold bill · Alt+H
           </button>}
           {billingButtons.heldBills !== false && <button
             type="button"
@@ -512,6 +523,7 @@ const CartPanel = memo(() => {
             {selectedCartId ? 'Selected item' : 'Select an item to adjust quantity'}
           </span>
         </div>
+        <CounterKeypad cart={cart} selectedCartId={selectedCartId} setSelectedCartId={setSelectedCartId} updateQty={updateQty} applyLastQty={applyLastQty} />
       </div>
     </div>
   );

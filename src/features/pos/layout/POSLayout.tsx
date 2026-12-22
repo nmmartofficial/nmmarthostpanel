@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'rea
 import { ArrowLeft, ClipboardList, PackageSearch, Settings2, ShoppingCart } from 'lucide-react';
 import { cn } from '../../../utils/helpers';
 import { usePOS } from '../../../context';
+import { useLastCounterBill } from '../hooks/useLastCounterBill';
 import CounterDialog from '../components/CounterDialog';
 import { exitCounter } from '../counterExit';
 import BarcodeInput from '../../../components/BarcodeInput';
@@ -14,6 +15,7 @@ import {
   normalizePOSLayoutSettings
 } from '../settings/posLayoutSettings';
 
+const CounterImport = lazy(() => import('../components/CounterImport'));
 const TouchSaleReports = lazy(() => import('../../../pages/TouchSaleReports'));
 
 const clamp = (value: number, minimum: number, maximum: number) => (
@@ -45,7 +47,7 @@ const formatMoney = (value: number) => `₹${Number(value || 0).toLocaleString('
 
 const POSLayout: React.FC = () => {
   const [mobileItemsVisible, setMobileItemsVisible] = useState(false);
-  const [overlay, setOverlay] = useState<'reports' | 'exit' | null>(null);
+  const [overlay, setOverlay] = useState<'reports' | 'exit' | 'import' | null>(null);
   const [exitBusy, setExitBusy] = useState(false);
   const [exitError, setExitError] = useState('');
   const exiting = useRef(false);
@@ -59,11 +61,14 @@ const POSLayout: React.FC = () => {
     paidTotal = 0,
     changeReturn = 0,
     paymentAmounts = {},
-    orders = [],
+    orders,
+    lastSavedOrderId,
     currentUser,
     onExitCounter,
     exitLocked,
     handleHoldBill,
+    setShowPaymentModal,
+    isProcessing,
     cashierShift,
     isShiftLoading,
     shiftError,
@@ -83,11 +88,8 @@ const POSLayout: React.FC = () => {
     cartRowMinHeight: settings.cartRowHeight,
     gridGap: settings.density === 'compact' ? 4 : settings.density === 'comfortable' ? 12 : 8
   }), [settings]);
-  const lastBill = useMemo(() => (
-    [...(Array.isArray(orders) ? orders : [])]
-      .filter((order) => order?.order_type === 'pos_counter' && order.created_at)
-      .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime())[0]
-  ), [orders]);
+  const lastBillState = useLastCounterBill(currentUser, orders, lastSavedOrderId);
+  const lastBill = lastBillState?.bill;
   const formatShort = (amount: unknown) => (
     amount == null || amount === '' ? '—' : formatMoney(Number(amount))
   );
@@ -96,7 +98,7 @@ const POSLayout: React.FC = () => {
     ['UPI', paymentAmounts.UPI],
     ['Card', paymentAmounts.Card]
   ].filter(([, amount]) => Number(amount) > 0);
-  const billNumber = lastBill?.order_number || lastBill?.invoice_number || lastBill?.id;
+  const billNumber = lastBill?.order_number;
   useEffect(() => {
     const intervalId = window.setInterval(() => setClockNow(new Date()), 30_000);
     return () => window.clearInterval(intervalId);
@@ -147,8 +149,11 @@ const POSLayout: React.FC = () => {
               <span className="text-[10px] text-blue-100">Touch Sale · Counter billing</span>
             </span>
           </span>
-          <span className="text-blue-100">Last Bill: <strong className="text-white">{billNumber ?? '—'}</strong></span>
-          <span className="text-blue-100">Last Amount: <strong className="text-white">{lastBill ? formatShort(lastBill.total_amount) : '—'}</strong></span>
+          <span className="whitespace-nowrap text-blue-100">Last Bill: <strong className="text-white">{billNumber ?? '—'}</strong></span>
+          <span className="whitespace-nowrap text-blue-100">Bill Amt: <strong className="text-white">{formatShort(lastBill?.amount)}</strong></span>
+          <span className="whitespace-nowrap text-blue-100">Cash: <strong className="text-white">{formatShort(lastBill?.cash)}</strong></span>
+          <span className="whitespace-nowrap text-blue-100">UPI: <strong className="text-white">{formatShort(lastBill?.upi)}</strong></span>
+          {lastBillState?.error && <span role="status" className="font-bold text-amber-200">Last bill sync unavailable</span>}
           <span className="text-blue-100">Current Bill: <strong className="text-amber-300">{formatMoney(finalTotal)}</strong></span>
           {paymentSummary.length > 0 && paymentSummary.map(([method, amount]) => (
             <span key={method} className="text-blue-100">{method}: <strong className="text-white">{formatShort(amount)}</strong></span>
@@ -187,7 +192,7 @@ const POSLayout: React.FC = () => {
               className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-red-500 bg-red-600 px-2.5 text-[10px] font-bold uppercase text-white hover:bg-red-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               aria-label="Exit Touch Sale"
             >
-              <ArrowLeft size={14} /> Exit
+              <ArrowLeft size={14} /> MAIN / Exit
             </button>
           </div>
         </div>
@@ -195,7 +200,7 @@ const POSLayout: React.FC = () => {
 
       <div className="relative z-30 grid shrink-0 grid-cols-[minmax(7rem,0.75fr)_minmax(0,1.25fr)] items-end gap-2 border-b border-blue-100 bg-blue-50 px-3 py-2 sm:gap-4 lg:grid-cols-[minmax(12rem,0.65fr)_minmax(0,1.4fr)_minmax(10rem,auto)]">
         <div className="min-w-0">
-          <p className="mb-1 text-[10px] font-black uppercase tracking-wide text-blue-900">Barcode</p>
+          <p className="mb-1 text-[10px] font-black uppercase tracking-wide text-blue-900">Barcode · F3</p>
           <BarcodeInput placeholder="Scan barcode" />
         </div>
         <div className="min-w-0">
@@ -233,6 +238,18 @@ const POSLayout: React.FC = () => {
         </button>
       </div>
 
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5">
+        <button type="button" disabled={!cart.length || exitLocked || isProcessing} onClick={() => setShowPaymentModal(true)}
+          className="min-h-10 rounded-md bg-blue-900 px-4 text-xs font-black text-white disabled:opacity-40">Review payment</button>
+        <button type="button" disabled={!cart.length || exitLocked || isProcessing}
+          onClick={() => void handleHoldBill()}
+          className="min-h-10 rounded-md border border-emerald-200 bg-emerald-50 px-4 text-xs font-black text-emerald-950 disabled:opacity-40">Save draft</button>
+        <button type="button" disabled={exitLocked || isProcessing} onClick={() => setOverlay('import')}
+          className="min-h-10 rounded-md border border-blue-200 bg-blue-50 px-4 text-xs font-black text-blue-950 disabled:opacity-40">Import Excel</button>
+        <span className="ml-auto whitespace-nowrap text-xs font-semibold text-slate-600">
+          Date <strong className="text-slate-900">{clockNow.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' })}</strong>
+        </span>
+      </div>
       <main
         className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,var(--pos-billing-ratio))_minmax(20rem,1fr)]"
         aria-label="Point of sale"
@@ -251,7 +268,7 @@ const POSLayout: React.FC = () => {
             <span className={cn('h-2 w-2 rounded-full', shiftError ? 'bg-red-400' : isShiftLoading ? 'bg-amber-300' : cashierShift ? 'bg-emerald-400' : 'bg-amber-300')} />
             {shiftError ? 'Shift unavailable' : isShiftLoading ? 'Checking cashier shift' : cashierShift ? 'Cashier shift open' : 'Cashier shift required'}
           </span>
-          {settings.showShortcutFooter && <span>F1 Search · F2 Customer · F3 Hold · F4 Held · F6 Cash Pay · F7 Shift · F8 Discount · F9 Activity · F10 Devices · F12 Checkout · +/- Qty · Del Remove</span>}
+          {settings.showShortcutFooter && <span>F1 Search · F2 Last Qty · F3 Barcode · Alt+C Customer · Alt+H Hold · Alt+G Grid · F4 Held · F6 Cash Pay · F7 Shift · F8 Discount · F9 Activity · F10 Devices · F12 Checkout · +/- Qty · Del Remove</span>}
         </div>
         <span className="text-white/80">
           {cashierShift ? 'Shift Open' : shiftError ? 'Shift unavailable' : isShiftLoading ? 'Checking shift' : 'Shift required'}
@@ -277,6 +294,11 @@ const POSLayout: React.FC = () => {
             <TouchSaleReports currentUser={currentUser} />
           </Suspense>
         </CounterDialog>
+      )}
+      {overlay === 'import' && (
+        <Suspense fallback={<CounterDialog title="Import Excel" onClose={closeOverlay}><p className="p-4">Loading import…</p></CounterDialog>}>
+          <CounterImport onClose={closeOverlay} />
+        </Suspense>
       )}
       <POSSettingsDialog
         open={settingsOpen}

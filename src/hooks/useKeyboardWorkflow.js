@@ -49,6 +49,7 @@ export const useKeyboardWorkflow = ({
   handleCompletePayment,
   removeFromCart,
   updateQty,
+  applyLastQty, focusBillGrid,
   searchInputRef,
   custSearchRef,
   barcodeInputRef
@@ -94,8 +95,11 @@ export const useKeyboardWorkflow = ({
     }
 
     if (e.key === 'F1') { e.preventDefault(); searchInputRef.current?.focus(); }
-    if (e.key === 'F2') { e.preventDefault(); custSearchRef.current?.focus(); }
-    if (e.key === 'F3') { e.preventDefault(); handleHoldBill(); }
+    if (!showPaymentModal && e.altKey && e.key.toLowerCase() === 'g') { e.preventDefault(); focusBillGrid(); return; }
+    if (!showPaymentModal && e.altKey && e.key.toLowerCase() === 'c') { e.preventDefault(); custSearchRef.current?.focus(); return; }
+    if (!showPaymentModal && e.altKey && e.key.toLowerCase() === 'h') { e.preventDefault(); if (!e.repeat) handleHoldBill(); return; }
+    if (!showPaymentModal && e.key === 'F2') { e.preventDefault(); applyLastQty(); return; }
+    if (!showPaymentModal && e.key === 'F3') { e.preventDefault(); barcodeInputRef.current?.focus(); return; }
     if (e.key === 'F4') { e.preventDefault(); setSelectedHoldIdx(heldBills.length > 0 ? 0 : -1); setShowHoldQueue(true); }
     if (e.key === 'F7') { e.preventDefault(); setShowShiftPanel(true); }
     if (e.key === 'F8') {
@@ -157,7 +161,7 @@ export const useKeyboardWorkflow = ({
     setShowHoldQueue, setShowShiftPanel, setShowDiscountPanel, setShowTimeline, setShowHardwareDashboard,
     setShowOverride, setShowVoidDialog, handleHoldBill, handleCheckout, resumeHoldBill, handlePrintAgain,
     closeReceiptDialog, confirmVoidSale, handleDiscountChangeAttempt, handleClearCartAttempt,
-    handleCompletePayment, removeFromCart, updateQty, searchInputRef, custSearchRef, barcodeInputRef
+    handleCompletePayment, removeFromCart, updateQty, applyLastQty, focusBillGrid, searchInputRef, custSearchRef, barcodeInputRef
   ]);
 
   useEffect(() => {
