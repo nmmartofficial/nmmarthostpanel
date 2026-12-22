@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useEffect, useRef } from 'react';
 import { X, Search, Clock, Trash2, ArrowRight, Filter, ChevronRight, RefreshCw } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { cn } from '../utils/helpers';
@@ -22,15 +22,60 @@ const HoldQueueDialog = memo(() => {
     heldBillsLoading,
     heldBillsError,
     refreshHeldBills,
-    handleGlobalKey: onKeyDown
+    cart, finalTotal, holdResumeRequest, holdResumeBusy, confirmHoldResume, cancelHoldResume
   } = usePOS();
 
+  const safestActionRef = useRef(null);
+  useEffect(() => {
+    if (holdResumeRequest && !holdResumeBusy) safestActionRef.current?.focus();
+  }, [holdResumeRequest, holdResumeBusy]);
+
+  if (holdResumeRequest) {
+    const { bill, choice, locked, heldCurrent, error } = holdResumeRequest;
+    const hasActive = cart.length > 0 && !heldCurrent;
+    const buttonClass = 'rounded-xl px-4 py-3 text-sm font-bold text-left disabled:opacity-50 focus-visible:ring-4 focus-visible:ring-blue-300';
+    return (
+      <div className="fixed inset-0 z-[1100] grid place-items-center bg-slate-950/65 p-4" onKeyDown={event => {
+        if (event.key === 'Escape' && !holdResumeBusy && !locked) { event.stopPropagation(); cancelHoldResume(); }
+        if (event.key === 'Tab') {
+          const buttons = [...event.currentTarget.querySelectorAll('button:not([disabled])')];
+          if (buttons.length && ((event.shiftKey && document.activeElement === buttons[0]) || (!event.shiftKey && document.activeElement === buttons.at(-1)))) {
+            event.preventDefault(); (event.shiftKey ? buttons.at(-1) : buttons[0]).focus();
+          }
+        }
+      }}>
+        <section role="alertdialog" aria-modal="true" aria-labelledby="resume-hold-title" aria-describedby="resume-hold-description"
+          aria-busy={holdResumeBusy} className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+          <header className="flex items-center gap-3">
+            <span className="grid h-12 w-12 place-items-center rounded-xl bg-amber-100 text-amber-700"><Clock size={24}/></span>
+            <div>
+              <h2 id="resume-hold-title" className="text-lg font-black text-slate-900">{hasActive ? 'Protect current bill' : 'Restore held bill'}</h2>
+              <p id="resume-hold-description" className="text-sm text-slate-600">Restore #{getShortHoldId(bill.id)} · {formatCurrency(bill.total)}. {hasActive ? 'Choose what to do with the active cart first.' : 'Confirm before loading this bill.'}</p>
+            </div>
+          </header>
+          {hasActive && <div className="my-4 flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <span className="text-sm font-semibold">Current cart · {cart.length} item lines</span>
+            <span className="text-lg font-black">{formatCurrency(finalTotal)}</span>
+          </div>}
+          {error && <p role="alert" className="my-3 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">{error}</p>}
+          {holdResumeBusy ? <p role="status" className="my-5 font-semibold text-slate-700">Confirming bill with Supabase… Do not close this window.</p> :
+            <div className="mt-5 grid gap-2">
+              {locked ? <button ref={safestActionRef} type="button" onClick={() => confirmHoldResume(choice)} className={buttonClass + ' bg-blue-700 text-white'}>Retry {choice === 'hold' && !heldCurrent ? 'hold and restore' : 'restore'} safely</button> : <>
+                {hasActive && <button type="button" onClick={() => confirmHoldResume('hold')} className={buttonClass + ' bg-blue-700 text-white'}>Hold current bill & restore selected bill</button>}
+                <button type="button" onClick={() => confirmHoldResume('discard')} className={buttonClass + (hasActive ? ' border border-red-200 text-red-700' : ' bg-blue-700 text-white')}>{hasActive ? 'Discard current bill & restore selected bill' : 'Restore selected bill'}</button>
+                <button ref={safestActionRef} type="button" onClick={cancelHoldResume} className={buttonClass + ' border border-slate-200 text-slate-700'}>Cancel</button>
+              </>}
+            </div>}
+        </section>
+      </div>
+    );
+  }
   if (!open) return null;
 
   const previewBill = selectedHoldIndex >= 0 ? filteredHeldBills[selectedHoldIndex] : null;
 
   return (
-    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md" onKeyDown={onKeyDown}>
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md">
       <motion.div
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}

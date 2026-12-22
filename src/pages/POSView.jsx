@@ -51,6 +51,7 @@ import {
 import { savePOSLayoutSettingsToSupabase } from '../features/pos/settings/posLayoutSettingsBackend';
 
 import { reserveRequest } from '../utils/pos/retryJournal';
+import { switchHeldCart } from '../utils/pos/heldCartSwitch';
 
 function POSViewContent({
   counterCart = [], setCounterCart,
@@ -463,19 +464,41 @@ function POSViewContent({
   }, [cart, products, addSessionActivity]);
 
   const resumingRef = useRef(false);
-  const handleResumeHoldBill = useCallback(async (hb) => {
-    if (checkoutInFlightRef.current || resumingRef.current) return;
+  const [holdResumeRequest, setHoldResumeRequest] = useState(null);
+  const [holdResumeBusy, setHoldResumeBusy] = useState(false);
+  const handleResumeHoldBill = useCallback((hb) => {
+    if (!hb?.id || checkoutInFlightRef.current || resumingRef.current || holdResumeRequest) return;
+    setHoldResumeRequest({ bill: hb, choice: cart.length === 0 ? 'discard' : null, error: '', locked: false });
+  }, [cart.length, holdResumeRequest]);
+
+  const cancelHoldResume = useCallback(() => {
+    if (resumingRef.current || holdResumeRequest?.locked) return;
+    setHoldResumeRequest(null);
+  }, [holdResumeRequest]);
+
+  const confirmHoldResume = useCallback(async (choice) => {
+    const request = holdResumeRequest;
+    if (!request || checkoutInFlightRef.current || resumingRef.current) return;
+    if (request.locked && choice !== request.choice) return;
+    if (!['hold', 'discard'].includes(choice)) return;
     resumingRef.current = true;
+    setHoldResumeBusy(true);
     try {
-      const data = await resumeHoldBillEngine(hb);
-      if (!data) return;
-      clearCart();
-      setCart(data.cart);
-      setCustomerInfo(data.customerInfo);
+      const outcome = await switchHeldCart(request, choice, {
+        holdCurrent: () => handleHoldBill({ focusAfter: false }),
+        restore: bill => resumeHoldBillEngine(bill, { throwOnError: true }),
+        replace: data => {
+          clearCart();
+          setCart(data.cart);
+          setCustomerInfo(data.customerInfo);
+        }
+      });
+      setHoldResumeRequest(outcome);
     } finally {
       resumingRef.current = false;
+      setHoldResumeBusy(false);
     }
-  }, [resumeHoldBillEngine, clearCart]);
+  }, [holdResumeRequest, handleHoldBill, resumeHoldBillEngine, clearCart]);
 
   const requestOverride = useCallback((actionId, label, onApprove, authorization) => {
     lastFocusedElement.current = document.activeElement;
@@ -656,7 +679,7 @@ function POSViewContent({
 
   const handleCheckout = useCallback(async (pMethod) => {
     if (checkoutInFlightRef.current || isProcessing) return;
-    if (resumingRef.current) return toast.info('Wait for the held bill to load.');
+    if (resumingRef.current || holdResumeRequest) return toast.info('Finish restoring the held bill first.');
     if (isShiftLoading) return toast.error('Checking cashier shift status. Please try again.');
     if (shiftError) return toast.error(`Cashier shift unavailable: ${shiftError}`);
     if (!cashierShift) {
@@ -766,7 +789,7 @@ function POSViewContent({
       toast.error(error.message);
       setCheckoutStep('idle');
     }
-  }, [products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, addSessionActivity, addHardwareLog, setLastHardwareAction, fetchInitialData, loadPersistedInvoice]);
+  }, [holdResumeRequest, products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, addSessionActivity, addHardwareLog, setLastHardwareAction, fetchInitialData, loadPersistedInvoice]);
 
   const handleCompletePayment = useCallback(() => handleCheckout(getPaymentMethod(paymentAmounts)), [handleCheckout, paymentAmounts]);
 
@@ -821,6 +844,7 @@ function POSViewContent({
   const keyboardWorkflow = useKeyboardWorkflow({
     checkoutStep, isProcessing, showReceiptDialog, showVoidDialog, showShiftPanel, showDiscountPanel,
     showTimeline, showHardwareDashboard, showPaymentModal, showHoldQueue, showOverride, showSearchDropdown, showCustDropdown,
+    holdResumeBlocked: Boolean(holdResumeRequest),
     cart, selectedCartId, setSelectedCartId, finalTotal, heldBills, filteredHeldBills, selectedHoldIdx, setSelectedHoldIdx,
     billDiscount, flatDiscount, discountInput, setDiscountInput, setPaymentAmounts, setPaymentError,
     setShowPaymentModal, setShowHoldQueue, setShowShiftPanel, setShowDiscountPanel, setShowTimeline, setShowHardwareDashboard,
@@ -883,6 +907,7 @@ function POSViewContent({
     redeemPoints, filteredUsers,
     customerStats, heldBills, showHoldQueue, holdSearch, holdSort, selectedHoldIdx,
     heldBillsLoading, heldBillsError, refreshHeldBills,
+    holdResumeRequest, holdResumeBusy, confirmHoldResume, cancelHoldResume,
     holdSuccessMsg, filteredHeldBills, shiftStats, filteredTimeline, timelineStats,
 
     // Handlers
@@ -929,6 +954,7 @@ function POSViewContent({
     redeemPoints, filteredUsers,
     customerStats, heldBills, showHoldQueue, holdSearch, holdSort, selectedHoldIdx,
     heldBillsLoading, heldBillsError, refreshHeldBills,
+    holdResumeRequest, holdResumeBusy, confirmHoldResume, cancelHoldResume,
     holdSuccessMsg, filteredHeldBills, shiftStats, filteredTimeline, timelineStats,
     clearCart, handleAddToCart, removeFromCart, updateQty, changeQty,
     handleHoldBill, handleResumeHoldBill, deleteHeldBill,

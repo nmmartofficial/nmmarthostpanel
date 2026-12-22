@@ -31,6 +31,7 @@ export const useHoldEngine = ({
   const [heldBillsError, setHeldBillsError] = useState('');
   const refreshRequestRef = useRef(0);
   const operationRef = useRef(false);
+  const pendingSaveRef = useRef(null);
   const scopeKey = isLocalPosTestMode
     ? 'local-pos-test'
     : `${String(currentUser?.tenant_id ?? '')}:${String(currentUser?.company_code ?? '')}`;
@@ -98,9 +99,8 @@ export const useHoldEngine = ({
     return sortHeldBills(list, holdSort);
   }, [visibleHeldBills, holdSearch, holdSort]);
 
-  const handleHoldBill = useCallback(async () => {
-    if (cart.length === 0) return;
-    if (operationRef.current) return;
+  const handleHoldBill = useCallback(async ({ focusAfter = true } = {}) => {
+    if (cart.length === 0 || operationRef.current) return false;
     operationRef.current = true;
     try {
       const now = new Date();
@@ -119,12 +119,19 @@ export const useHoldEngine = ({
         if (typeof randomUUID !== 'function') {
           throw new Error('Secure bill IDs are unavailable in this browser.');
         }
+        const fingerprint = JSON.stringify([scopeKey, currentUser?.id, cart, customerInfo, finalTotal]);
+        if (pendingSaveRef.current && pendingSaveRef.current.fingerprint !== fingerprint) {
+          throw new Error('A previous hold was not confirmed. Restore the original cart before retrying to avoid saving it twice.');
+        }
+        const pending = pendingSaveRef.current || { id: randomUUID.call(globalThis.crypto), fingerprint };
+        pendingSaveRef.current = pending;
         heldBill = await saveStoreHeldBill(supabase, currentUser, {
-          id: randomUUID.call(globalThis.crypto),
+          id: pending.id,
           cart,
           customerInfo,
           total: finalTotal
         });
+        pendingSaveRef.current = null;
       }
 
       refreshRequestRef.current += 1;
@@ -137,12 +144,14 @@ export const useHoldEngine = ({
       addSessionActivity?.('Bill Held', `Amt: ₹${finalTotal}`, 'Sales', 'warning');
       toast.success('Bill put on hold', { position: 'bottom-center' });
       setTimeout(() => setHoldSuccessMsg(false), 3000);
-      setTimeout(() => barcodeInputRef.current?.focus(), 100);
+      if (focusAfter) setTimeout(() => barcodeInputRef.current?.focus(), 100);
+      return true;
     } catch (error) {
       const message = error?.message || 'Bill could not be saved to the held-bill backend.';
       setHeldBillsError(message);
       toast.error(message);
       console.error('Held bill save failed:', error);
+      return false;
     } finally {
       operationRef.current = false;
     }
@@ -151,7 +160,7 @@ export const useHoldEngine = ({
     addSessionActivity, barcodeInputRef, currentUser, scopeKey
   ]);
 
-  const resumeHoldBill = useCallback(async (heldBill) => {
+  const resumeHoldBill = useCallback(async (heldBill, { throwOnError = false } = {}) => {
     if (!heldBill?.id || operationRef.current) return null;
     operationRef.current = true;
     try {
@@ -171,6 +180,7 @@ export const useHoldEngine = ({
       setHeldBillsError(message);
       toast.error(message);
       console.error('Held bill resume failed:', error);
+      if (throwOnError) throw error;
       return null;
     } finally {
       operationRef.current = false;

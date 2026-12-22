@@ -12,6 +12,7 @@ export const useKeyboardWorkflow = ({
   showHardwareDashboard,
   showPaymentModal,
   showHoldQueue,
+  holdResumeBlocked,
   showOverride,
   showSearchDropdown,
   showCustDropdown,
@@ -53,7 +54,7 @@ export const useKeyboardWorkflow = ({
   barcodeInputRef
 }) => {
   const handleGlobalKey = useCallback((e) => {
-    if (checkoutStep === 'processing' || isProcessing) return;
+    if (checkoutStep === 'processing' || isProcessing || holdResumeBlocked) return;
 
     if (showReceiptDialog) {
       if (e.key === 'Enter') { e.preventDefault(); handlePrintAgain(); }
@@ -80,6 +81,14 @@ export const useKeyboardWorkflow = ({
     }
     if (showHardwareDashboard) {
       if (e.key === 'Escape') { e.preventDefault(); setShowHardwareDashboard(false); barcodeInputRef.current?.focus(); }
+      return;
+    }
+
+    if (showHoldQueue) {
+      if (e.key === 'Escape') { e.preventDefault(); setShowHoldQueue(false); barcodeInputRef.current?.focus(); }
+      if (e.key === 'ArrowDown') { e.preventDefault(); setSelectedHoldIdx(prev => (prev < filteredHeldBills.length - 1 ? prev + 1 : prev)); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); setSelectedHoldIdx(prev => (prev > 0 ? prev - 1 : 0)); }
+      if (e.key === 'Enter' && selectedHoldIdx >= 0 && !isInputFocused() && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); resumeHoldBill(filteredHeldBills[selectedHoldIdx]); }
       return;
     }
 
@@ -113,13 +122,6 @@ export const useKeyboardWorkflow = ({
       barcodeInputRef.current?.focus();
     }
 
-    if (showHoldQueue) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); setSelectedHoldIdx(prev => (prev < filteredHeldBills.length - 1 ? prev + 1 : prev)); }
-      if (e.key === 'ArrowUp') { e.preventDefault(); setSelectedHoldIdx(prev => (prev > 0 ? prev - 1 : 0)); }
-      if (e.key === 'Enter' && selectedHoldIdx >= 0) { e.preventDefault(); resumeHoldBill(filteredHeldBills[selectedHoldIdx]); }
-      return;
-    }
-
     if (showPaymentModal) {
       if (e.key === 'Enter') { e.preventDefault(); handleCompletePayment(); }
       return;
@@ -147,7 +149,7 @@ export const useKeyboardWorkflow = ({
     }
   }, [
     checkoutStep, isProcessing, showReceiptDialog, showVoidDialog, showShiftPanel, showDiscountPanel,
-    showTimeline, showHardwareDashboard, showPaymentModal, showHoldQueue, showOverride,
+    showTimeline, showHardwareDashboard, showPaymentModal, showHoldQueue, holdResumeBlocked, showOverride,
     showSearchDropdown, showCustDropdown, cart, selectedCartId, setSelectedCartId, finalTotal,
     heldBills, filteredHeldBills, selectedHoldIdx, setSelectedHoldIdx, billDiscount, flatDiscount,
     discountInput, setDiscountInput, setPaymentAmounts, setPaymentError, setShowPaymentModal,

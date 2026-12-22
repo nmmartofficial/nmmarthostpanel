@@ -380,7 +380,8 @@ test('held POS bills use authenticated tenant-scoped backend RPCs, not browser l
   assert.match(holdHook, /listStoreHeldBills\(supabase, currentUser\)/);
   assert.match(posView, /setSessionActivitiesCount, currentUser\s*\n\s*\}\);/);
   assert.match(holdHook, /await saveStoreHeldBill[\s\S]*?clearCart\(\)/);
-  assert.match(posView, /const data = await resumeHoldBillEngine\(hb\)/);
+  assert.match(posView, /restore: bill => resumeHoldBillEngine\(bill, \{ throwOnError: true \}\)/);
+  assert.match(posView, /switchHeldCart\(request, choice,/);
   assert.match(holdBackend, /client\.rpc\(procedure, parameters\)/);
   assert.match(holdBackend, /Tenant and store scope are required/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS public\.pos_held_bills/);
