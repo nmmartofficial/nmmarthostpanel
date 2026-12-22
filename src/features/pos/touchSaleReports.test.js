@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canBillNegativeStock } from './negativeStock.js';
-import { reportWindow,summarizeTouchSale } from './touchSaleReports.js';
+import { includeCounterReturns,reportWindow,summarizeTouchSale } from './touchSaleReports.js';
 
 test('policy allows only the original NM Mart Touch Sale scope', () => {
   assert.ok(canBillNegativeStock({tenant_id:1,company_code:'NMM001'}));
@@ -23,4 +23,14 @@ test('groups counter bills by IST, excludes void bills and counts each line once
     daily:[{day:'2026-12-22',bills:1,gross:2555},{day:'2026-12-21',bills:1,gross:4001}],
     total:{bills:2,gross:6556},items:[{key:'3',name:'Tea',quantity:3}]
   });
+});
+
+test('returns from earlier bills appear on acceptance day, including return-only days', () => {
+  const report=includeCounterReturns({daily:[{day:'2026-12-22',bills:1,gross:6500}],total:{bills:1,gross:6500}},
+    [{day:'2026-12-22',amount:'15.00',pending:'15.00'},{day:'2026-12-23',amount:'20.01',pending:'0'}]);
+  assert.deepEqual(report.total,{bills:1,gross:6500,returns:3501,pending:1500,net:2999});
+  assert.equal(report.daily[0].day,'2026-12-23');
+  assert.equal(report.daily[0].net,-2001);
+  assert.equal(report.daily[1].net,5000);
+  assert.throws(()=>includeCounterReturns({daily:[],total:{gross:0}},[{day:'2026-12-22',amount:3,pending:4}]),/Invalid/);
 });

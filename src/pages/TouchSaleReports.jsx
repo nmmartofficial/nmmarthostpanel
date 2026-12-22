@@ -67,11 +67,16 @@ export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed 
         <Table label="Current stock" columns={['Item','Barcode','Stock']} rows={stock.map(row => [row.id,row.name,row.barcode || '—',row.stock == null ? 'Unknown' : <span className={Number(row.stock) < 0 ? 'font-bold text-red-700' : ''}>{quantity(row.stock)}</span>])} />
       </>}
       {data && mode !== 'stock' && <>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Metric label="Counter bills" value={quantity(data.total.bills)} /><Metric label="Gross billed sales" value={money(data.total.gross)} />
+          {data.includesReturns && <><Metric label="Accepted returns" value={money(data.total.returns)} /><Metric label="Net sales" value={money(data.total.net)} /></>}
         </div>
-        <p className="text-sm text-slate-600">Excludes void and cancelled bills. Figures are before returns or refunds and exclude online orders.</p>
-        <Table label="Sales by day" columns={['Date (IST)','Bills','Gross sales']} rows={data.daily.map(row => [row.day,row.day,quantity(row.bills),money(row.gross)])} />
+        <p className="text-sm text-slate-600">Excludes void and cancelled sales and online orders. {data.includesReturns
+          ? 'Returns are counted on the day accepted. Net sales are not cash collected.'
+          : 'Gross sales are before returns.'}</p>
+        {data.returnError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">Return totals could not load. Net sales are not shown; refresh to try again.</p>}
+        {data.includesReturns && <p className="text-sm font-semibold">Refunds pending on these returns: {money(data.total.pending)}. Pending does not mean paid.</p>}
+        <Table label="Sales by day" columns={['Date (IST)','Bills','Gross sales',...(data.includesReturns?['Returns','Net sales']:[])]} rows={data.daily.map(row => [row.day,row.day,quantity(row.bills),money(row.gross),...(data.includesReturns?[money(row.returns),money(row.net)]:[])])} />
         {data.missingItemDetails > 0 && <p role="status" className="rounded-lg bg-amber-50 p-3 text-amber-900">Item details unavailable for {data.missingItemDetails} bill(s). Bill totals are still included.</p>}
         <Table label="Item-wise sales" columns={['Item','Quantity billed']} rows={data.items.map(row => [row.key,row.name,quantity(row.quantity)])} />
       </>}

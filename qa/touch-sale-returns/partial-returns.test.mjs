@@ -28,6 +28,7 @@ try {
   `);
   await db.exec(read('../../supabase/legacy-sql/20261020__pos_step7_returns_refunds_shifts.sql'));
   await db.exec(read('./partial-returns.sql'));
+  await db.exec(read('./return-report.sql'));
   await db.exec(`
     insert into orders(tenant_id,company_code,total_amount,payment_status) values (1,'A',100,'paid'),(2,'B',100,'paid'),(1,'A',110,'paid'),(1,'A',100,'paid');
     insert into order_items(id,tenant_id,company_code,order_id,product_id,quantity,product_name,total,rate,gst_amount)
@@ -66,7 +67,13 @@ try {
   assert.equal(Number(await one('select count(*) v from inventory_logs')),1);
   assert.equal(Number(await one('select count(*) v from pos_returns')),3);
   assert.equal(Number(await one('select sum(amount) v from pos_refund_requests')),100);
-  await db.exec('set role anon');
+  await db.exec(`update pos_returns set created_at='2026-12-21 18:30:00+00' where id=${first.id};
+    update pos_returns set created_at='2026-12-22 18:30:00+00' where id<>${first.id};`);
+  await login(2);
+  assert.deepEqual(await one("select pos_counter_return_totals(1,'A','2026-12-22','2026-12-23') v"),
+    [{day:'2026-12-22',count:1,amount:33.33,pending:33.33}]);
+  await assert.rejects(one("select pos_counter_return_totals(1,'A','2026-11-01','2027-01-01') v"),/REPORT_DATES/);
+  await db.exec('reset role; set role anon');
   await assert.rejects(details(),/permission denied/);
   console.log('PASS: scoped access, prior quantity, safe replay, damaged stock, pending refunds, paise reconciliation and rollback.');
 } finally { await db.close(); }

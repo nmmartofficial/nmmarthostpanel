@@ -77,11 +77,37 @@ export async function loadTouchSaleReport(db, user, window, cancelled) {
       .eq('is_active', true).or('is_deleted.is.null,is_deleted.eq.false'), cancelled) };
   }
   const orders = await readAll(() => scoped('orders', 'id,created_at,order_status,status,is_deleted,cancelled_at,total_amount,total,items')
-    .eq('order_type','pos_counter').gte('created_at',window.start).lt('created_at',window.end), cancelled);
+    .eq('order_type','pos_counter').not('cashier_admin_user_id','is',null).gte('created_at',window.start).lt('created_at',window.end), cancelled);
   const lines = [];
   for (let i=0; i<orders.length && !cancelled(); i+=100) {
     const ids = orders.slice(i,i+100).map(row => row.id);
     lines.push(...await readAll(() => scoped('order_items','id,order_id,product_id,product_name,quantity,qty').in('order_id',ids), cancelled));
   }
-  return summarizeTouchSale(orders,lines);
+  const sales=summarizeTouchSale(orders,lines);
+  if (cancelled() || !['admin','super_admin','manager'].includes(String(user.role||'').toLowerCase())) return sales;
+  const {data,error}=await db.rpc('pos_counter_return_totals',{
+    p_tenant_id:user.tenant_id,p_company_code:user.company_code,
+    p_from:window.start.slice(0,10),p_to:window.end.slice(0,10)
+  });
+  if (error) return {...sales,returnError:true};
+  try {return includeCounterReturns(sales,data);} catch {return {...sales,returnError:true};}
+}
+
+// Book returns on the date they were accepted. An original bill may be in a different month.
+export function includeCounterReturns(sales, rows) {
+  if (!Array.isArray(rows)) throw new Error('Invalid return report.');
+  const daily=new Map(sales.daily.map(row=>[row.day,{...row,returns:0,pending:0,net:row.gross}]));
+  const total={...sales.total,returns:0,pending:0,net:sales.total.gross};
+  const seen=new Set();
+  for (const item of rows) {
+    if (!item?.day || dayKey(item.day)!==item.day || seen.has(item.day)
+      || ![item.amount,item.pending].every(value=>value!=null && Number.isFinite(Number(value)) && Number(value)>=0)
+      || Number(item.pending)>Number(item.amount)) throw new Error('Invalid return report.');
+    seen.add(item.day);
+    const row=daily.get(item.day) || {day:item.day,bills:0,gross:0};
+    const returns=paise(item.amount),pending=paise(item.pending);
+    daily.set(row.day,{...row,returns,pending,net:row.gross-returns});
+    total.returns+=returns;total.pending+=pending;total.net-=returns;
+  }
+  return {...sales,daily:[...daily.values()].sort((a,b)=>b.day.localeCompare(a.day)),total,includesReturns:true};
 }
