@@ -227,14 +227,15 @@ test('authoritative POS RPC persists order, item, and payment rows before return
 
 test('POS invoice is exposed only after backend checkout confirmation', () => {
   const posView = read('src/pages/POSView.jsx');
-  const checkoutStart = posView.indexOf('const orderRes = await handleERPAction');
-  const backendFailureCheck = posView.indexOf('if (!orderRes.success)', checkoutStart);
-  const receiptOpen = posView.indexOf('setShowReceiptDialog(true)', checkoutStart);
-  const persistedInvoiceLoad = posView.indexOf('await loadPersistedInvoice(orderId)', checkoutStart);
+  const checkoutStart = posView.indexOf("await supabase.rpc('pos_checkout_once'");
+  const backendFailureCheck = posView.indexOf('if(error)throw error', checkoutStart);
+  const receiptOpen = posView.indexOf('setShowReceiptDialog(true)', posView.indexOf('const completeSavedCheckout'));
+  const persistedInvoiceLoad = posView.indexOf('await loadPersistedInvoice(orderId)', receiptOpen);
 
   assert.notEqual(checkoutStart, -1);
   assert.ok(backendFailureCheck > checkoutStart);
-  assert.ok(receiptOpen > backendFailureCheck);
+  assert.ok(posView.indexOf('await completeSavedCheckout(orderId,journal.key)',backendFailureCheck)>backendFailureCheck);
+  assert.ok(receiptOpen>0);
   assert.ok(persistedInvoiceLoad > receiptOpen);
   assert.match(posView, /fetchPersistedPOSInvoice\(supabase/);
   assert.doesNotMatch(posView, /order_number:\s*`POS-\$\{orderId\}`/);

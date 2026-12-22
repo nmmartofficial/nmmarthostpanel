@@ -6,10 +6,9 @@ import {
   toFloat, getPaymentMethod, getCartUnitPrice, formatTime,
   filterProductsBySearch, filterProducts, buildBarcodeIndex
 } from '../utils/pos';
-import { handleERPAction, ACTION_TYPES, ERP_MODULES } from '../erpController';
 import { supabase } from '../supabase';
 import { DB_SCHEMA } from '../dbSchema';
-import { buildAtomicCheckoutPayload, getCheckoutKey, runPOSCheckoutOnce } from '../utils/pos/atomicCheckout';
+import { buildAtomicCheckoutPayload, runPOSCheckoutOnce } from '../utils/pos/atomicCheckout';
 import { fetchPersistedPOSInvoice } from '../utils/pos/receiptHelpers';
 import { validatePOSDiscountInput } from '../utils/pos/calculations';
 import { selectBestPOSPromotion } from '../utils/pos/posOfferPricing';
@@ -52,6 +51,10 @@ import { savePOSLayoutSettingsToSupabase } from '../features/pos/settings/posLay
 
 import { reserveRequest } from '../utils/pos/retryJournal';
 import { switchHeldCart } from '../utils/pos/heldCartSwitch';
+import {getPendingCheckout,reserveCheckoutAttempt,clearConfirmedCheckout,reconcileCheckout} from '../utils/pos/checkoutRecovery';
+import CheckoutRecoveryDialog from '../components/CheckoutRecoveryDialog';
+
+const touchSaleV2Enabled = import.meta.env.VITE_TOUCH_SALE_V2_ENABLED === 'true';
 
 function POSViewContent({
   counterCart = [], setCounterCart,
@@ -143,7 +146,12 @@ function POSViewContent({
   const [isSplitPayment, setIsSplitPayment] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
-  const checkoutKeyRef = useRef(null);
+  const [recoveryMessage,setRecoveryMessage]=useState('');
+  const [recoveryTick,setRecoveryTick]=useState(0);
+  const [recoveryBusy,setRecoveryBusy]=useState(false);
+  const recoveryRef=useRef(false);
+  const pendingCheckout=useMemo(()=>{try{return getPendingCheckout(currentUser);}catch{return {storageError:true};}},[currentUser,recoveryTick]);
+  useEffect(()=>{const refresh=()=>setRecoveryTick(n=>n+1);window.addEventListener('storage',refresh);return()=>window.removeEventListener('storage',refresh);},[]);
   const checkoutInFlightRef = useRef(false);
   const custSearchRef = useRef(null);
 
@@ -172,60 +180,65 @@ function POSViewContent({
     addSessionActivity, addHardwareLog, shiftStats, filteredTimeline, timelineStats
   } = sessionActivity;
 
-  const [cashierShift, setCashierShift] = useState(null);
-  const [isShiftLoading, setIsShiftLoading] = useState(true);
+  const cashierScope = JSON.stringify([currentUser?.tenant_id, currentUser?.company_code, currentUser?.id]);
+  const [shiftState, setShiftState] = useState({ scope: '', shift: null, loading: true, error: '' });
   const [isShiftProcessing, setIsShiftProcessing] = useState(false);
-  const [shiftError, setShiftError] = useState('');
+  const cashierShift = shiftState.scope === cashierScope ? shiftState.shift : null;
+  const isShiftLoading = shiftState.scope !== cashierScope || shiftState.loading;
+  const shiftError = shiftState.scope === cashierScope ? shiftState.error : '';
+  const [shiftActionError, setShiftActionError] = useState(null);
+  const latestShiftRead = useRef(0);
+  const activeShiftScope = useRef(null);
   const shiftRequestRef = useRef(false);
   const shiftIdempotencyRef = useRef({});
 
   const refreshCashierShift = useCallback(async () => {
-    if (!currentUser?.company_code || !currentUser?.tenant_id) {
-      setCashierShift(null);
-      const error = new Error('Cashier tenant/store scope is unavailable.');
-      setShiftError(error.message);
-      throw error;
-    }
+    if (activeShiftScope.current !== cashierScope) return null;
+    if (!touchSaleV2Enabled) { setShiftState({scope:cashierScope,shift:null,loading:false,error:'Touch Sale v2 is awaiting release verification.'}); return null; }
+    const read = ++latestShiftRead.current;
+    setShiftState({ scope: cashierScope, shift: null, loading: true, error: '' });
     try {
+      if (!currentUser?.company_code || !currentUser?.tenant_id || !currentUser?.id) {
+        throw new Error('Select an authorized cashier and store first.');
+      }
       const { data, error } = await supabase.rpc('pos_cashier_shift_current', {
         p_tenant_id: currentUser.tenant_id,
         p_company_code: currentUser.company_code
       });
       if (error) throw error;
-      setCashierShift(data || null);
-      setShiftError('');
+      if (read === latestShiftRead.current) {
+        setShiftState({ scope: cashierScope, shift: data || null, loading: false, error: '' });
+      }
       return data || null;
     } catch (error) {
-      setShiftError(error?.message || 'Unable to load cashier shift.');
+      console.error('Cashier shift load failed:', error);
+      if (read === latestShiftRead.current) {
+        setShiftState({ scope: cashierScope, shift: null, loading: false,
+          error: 'The backend could not verify your cashier shift. Tap Refresh before taking payment.' });
+      }
       throw error;
     }
-  }, [currentUser?.company_code, currentUser?.tenant_id]);
+  }, [cashierScope, currentUser?.company_code, currentUser?.tenant_id, currentUser?.id]);
 
   useEffect(() => {
-    let active = true;
-    setIsShiftLoading(true);
-    refreshCashierShift()
-      .catch((error) => {
-        if (!active) return;
-        console.error('Cashier shift load failed:', error);
-        setShiftError(error?.message || 'Unable to load cashier shift.');
-      })
-      .finally(() => {
-        if (active) setIsShiftLoading(false);
-      });
+    activeShiftScope.current = cashierScope;
+    refreshCashierShift().catch(() => {});
     return () => {
-      active = false;
+      activeShiftScope.current = null;
+      latestShiftRead.current += 1;
     };
-  }, [refreshCashierShift]);
+  }, [cashierScope, refreshCashierShift]);
 
   const runShiftOperation = useCallback(async (operation, parameters, keyName) => {
+    if (!touchSaleV2Enabled) return null;
     if (shiftRequestRef.current) return null;
     shiftRequestRef.current = true;
     setIsShiftProcessing(true);
-    setShiftError('');
+    setShiftActionError(null);
     try {
       const signature = JSON.stringify({ operation, parameters });
-      let pendingRequest = shiftIdempotencyRef.current[keyName];
+      const requestSlot = cashierScope + ':' + keyName;
+      let pendingRequest = shiftIdempotencyRef.current[requestSlot];
       if (pendingRequest && pendingRequest.signature !== signature) {
         throw new Error('A prior shift response may be pending. Retry the unchanged request to safely confirm its result.');
       }
@@ -238,7 +251,7 @@ function POSViewContent({
           signature,
           key: randomUUID.call(globalThis.crypto)
         };
-        shiftIdempotencyRef.current[keyName] = pendingRequest;
+        shiftIdempotencyRef.current[requestSlot] = pendingRequest;
       }
       const journal = await reserveRequest(currentUser, 'shift.' + operation, parameters, pendingRequest.key);
       if (journal.changed) throw new Error('Check the pending shift movement before changing its details.');
@@ -248,19 +261,19 @@ function POSViewContent({
         p_idempotency_key: pendingRequest.key
       });
       if (error) throw error;
-      await refreshCashierShift();
+      if (activeShiftScope.current === cashierScope) await refreshCashierShift();
       journal.finish();
-      delete shiftIdempotencyRef.current[keyName];
-      return data;
+      delete shiftIdempotencyRef.current[requestSlot];
+      return activeShiftScope.current === cashierScope ? data : null;
     } catch (error) {
       console.error(`Cashier shift operation failed (${operation}):`, error);
-      setShiftError(error?.message || 'Cashier shift operation failed.');
+      setShiftActionError({ scope: cashierScope, message: error?.message || 'Cashier shift operation failed.' });
       throw error;
     } finally {
       shiftRequestRef.current = false;
       setIsShiftProcessing(false);
     }
-  }, [currentUser, refreshCashierShift]);
+  }, [cashierScope, currentUser, refreshCashierShift]);
 
   const openCashierShift = useCallback((openingCash) => runShiftOperation(
     'pos_cashier_shift_open',
@@ -330,7 +343,6 @@ function POSViewContent({
     setFlatDiscount(0);
     setCouponCode('');
     setDiscountOverrideApprovalId(null);
-    checkoutKeyRef.current = null;
     setSelectedUser(null);
     setCustSearch('');
     setRedeemPoints(0);
@@ -508,10 +520,11 @@ function POSViewContent({
   }, []);
 
   const handleOverrideApprove = useCallback(async (e) => {
+    if (!touchSaleV2Enabled) return toast.error('Touch Sale v2 is awaiting release verification.');
     if (e) e.preventDefault();
     setIsApproving(true);
     try {
-      const { data, error } = await supabase.rpc('authorize_pos_override', {
+      const { data, error } = await supabase.rpc('authorize_pos_override_v2', {
         p_action_type: overrideAction.id,
         p_product_id: overrideAction.authorization?.productId ?? null,
         p_original_value: overrideAction.authorization?.originalValue ?? null,
@@ -677,8 +690,46 @@ function POSViewContent({
     setTimeout(() => barcodeInputRef.current?.focus(), 100);
   }, [clearCart, barcodeInputRef]);
 
+  const completeSavedCheckout = useCallback(async (orderId,key) => {
+    clearConfirmedCheckout(currentUser,key);
+    setRecoveryTick(n=>n+1);
+    setRecoveryMessage('');
+    setLastSavedOrderId(orderId);
+    setLastOrderData(null);
+    setInvoiceError('');
+    setCheckoutStep('success');
+    setShowReceiptDialog(true);
+    setShowPaymentModal(false);
+    setIsProcessing(false);
+    addSessionActivity('Sale Completed', `Order #${orderId}`, 'Sales', 'success');
+    addHardwareLog('Order Saved', 'Cash Drawer', 'success');
+    setLastHardwareAction(prev => ({ ...prev, checkout: formatTime(new Date()) }));
+    void Promise.resolve().then(() => fetchInitialData(true, true, {
+      resources: [DB_SCHEMA.PRODUCTS.table, DB_SCHEMA.INVENTORY_LOGS.table]
+    })).catch(() => toast.error('Sale saved. Refresh inventory before the next sale.'));
+    await loadPersistedInvoice(orderId);
+  }, [currentUser,addSessionActivity,addHardwareLog,setLastHardwareAction,fetchInitialData,loadPersistedInvoice]);
+  const checkPreviousBill=useCallback(async (abandon=false)=>{
+    if (!touchSaleV2Enabled) return setRecoveryMessage('Touch Sale v2 is awaiting release verification.');
+    if(recoveryRef.current||checkoutInFlightRef.current||!pendingCheckout?.key)return;
+    if(abandon&&!window.confirm('Confirm external cash/card/UPI payment was not received or has been independently resolved. This closes only an unsaved request, not a saved sale.'))return;
+    recoveryRef.current=true;setRecoveryBusy(true);
+    try{
+      const result=await reconcileCheckout((...args)=>supabase.rpc(...args),currentUser,pendingCheckout.key,abandon);
+      if(result.status==='saved'){
+        checkoutInFlightRef.current=true;
+        await completeSavedCheckout(result.orderId,pendingCheckout.key);
+      }else if(result.status==='abandoned'){
+        clearConfirmedCheckout(currentUser,pendingCheckout.key);setRecoveryTick(n=>n+1);setRecoveryMessage('Request closed by the backend. Review payment before starting a new bill.');
+      }else setRecoveryMessage(result.status==='unknown'?'No saved receipt is confirmed yet. Do not take payment again. Retry the unchanged bill or close the unsaved request after checking payment.':'Could not verify bill status. Check the connection and try again.');
+    }catch(error){setRecoveryMessage(error.message);}
+    finally{recoveryRef.current=false;setRecoveryBusy(false);}
+  },[pendingCheckout,currentUser,completeSavedCheckout]);
+
   const handleCheckout = useCallback(async (pMethod) => {
-    if (checkoutInFlightRef.current || isProcessing) return;
+    if (!touchSaleV2Enabled) return toast.error('Touch Sale v2 is awaiting release verification.');
+    if (checkoutInFlightRef.current || isProcessing || recoveryRef.current) return;
+    if (pendingCheckout?.legacy||pendingCheckout?.storageError) return toast.error('Resolve the previous bill before new payment.');
     if (resumingRef.current || holdResumeRequest) return toast.info('Finish restoring the held bill first.');
     if (isShiftLoading) return toast.error('Checking cashier shift status. Please try again.');
     if (shiftError) return toast.error(`Cashier shift unavailable: ${shiftError}`);
@@ -709,7 +760,6 @@ function POSViewContent({
     let savedOrderId = null;
     try {
       await runPOSCheckoutOnce(checkoutInFlightRef, async (confirm) => {
-        const currentTxId = getCheckoutKey(checkoutKeyRef);
         setIsProcessing(true);
         setCheckoutStep('processing');
         const checkoutPayload = buildAtomicCheckoutPayload({
@@ -726,7 +776,7 @@ function POSViewContent({
           paymentAmounts,
           totalGst: totalGst,
           roundOff: roundOff,
-          transactionId: currentTxId,
+          transactionId: null,
           tenantId: currentUser?.tenant_id,
           companyCode: currentUser?.company_code,
           cashierAdminUserId: currentUser?.id,
@@ -743,42 +793,26 @@ function POSViewContent({
           return !product || product.is_active === false ||
             ((product.stock ?? product.opstock) != null && line.quantity > Number(product.stock ?? product.opstock));
         })) throw new Error('Refresh inventory and check available quantities before payment.');
-        const {transaction_id, ...bill} = checkoutPayload;
-        const journal = await reserveRequest(currentUser, 'sale', bill, transaction_id);
-        if (journal.retry && (journal.changed || import.meta.env.VITE_POS_RECEIPTS_V2 !== 'true')) {
-          if (!window.confirm('Previous checkout pending. Check Orders and the payment provider first. Confirm ONLY if the previous sale was not saved.')) {
-            throw new Error('Checkout paused for reconciliation.');
-          }
-          if (journal.changed) {
-            journal.finish();
-            checkoutKeyRef.current = null;
-            throw new Error('Previous request cleared. Review the new bill before submitting again.');
-          }
+        const journal = await reserveCheckoutAttempt(currentUser,checkoutPayload);
+        setRecoveryTick(n=>n+1);
+        if(journal.changed) throw new Error('The bill has changed. Check the original request before continuing.');
+        let orderId;
+        if(journal.retry){
+          const previous=await reconcileCheckout((...args)=>supabase.rpc(...args),currentUser,journal.key);
+          if(previous.status==='saved')orderId=previous.orderId;
+          else if(previous.status!=='unknown')throw new Error('Check the previous bill before resubmitting.');
         }
-        checkoutPayload.transaction_id = journal.key;
-        const orderRes = await handleERPAction(ERP_MODULES.ORDER_MASTER, ACTION_TYPES.ATOMIC_ORDER, checkoutPayload);
-        if (!orderRes.success) throw new Error(orderRes.error);
-        const orderId = Number(orderRes.data);
+        if(!orderId){
+          const {data,error}=await supabase.rpc('pos_checkout_once',{p_payload:{...checkoutPayload,transaction_id:journal.key}});
+          if(error)throw error;
+          orderId=Number(data);
+        }
         if (!Number.isSafeInteger(orderId) || orderId <= 0) {
           throw new Error('Checkout returned an invalid order reference. Verify the sale in Orders before retrying.');
         }
         savedOrderId = orderId;
         confirm();
-        journal.finish();
-        setLastSavedOrderId(orderId);
-        setLastOrderData(null);
-        setInvoiceError('');
-        setCheckoutStep('success');
-        setShowReceiptDialog(true);
-        setShowPaymentModal(false);
-        setIsProcessing(false);
-        addSessionActivity('Sale Completed', `Order #${orderId}`, 'Sales', 'success');
-        addHardwareLog('Order Saved', 'Cash Drawer', 'success');
-        setLastHardwareAction(prev => ({ ...prev, checkout: formatTime(new Date()) }));
-        void Promise.resolve().then(() => fetchInitialData(true, true, {
-          resources: [DB_SCHEMA.PRODUCTS.table, DB_SCHEMA.INVENTORY_LOGS.table]
-        })).catch(() => toast.error('Sale saved. Refresh inventory before the next sale.'));
-        await loadPersistedInvoice(orderId);
+        await completeSavedCheckout(orderId,journal.key);
       });
     } catch (error) {
       setIsProcessing(false);
@@ -786,10 +820,12 @@ function POSViewContent({
         toast.error(`Order #${savedOrderId} was saved. Check Orders before printing again.`);
         return;
       }
+      setRecoveryTick(n=>n+1);
+      setRecoveryMessage(error.message);
       toast.error(error.message);
       setCheckoutStep('idle');
     }
-  }, [holdResumeRequest, products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, addSessionActivity, addHardwareLog, setLastHardwareAction, fetchInitialData, loadPersistedInvoice]);
+  }, [pendingCheckout,holdResumeRequest, products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, completeSavedCheckout]);
 
   const handleCompletePayment = useCallback(() => handleCheckout(getPaymentMethod(paymentAmounts)), [handleCheckout, paymentAmounts]);
 
@@ -844,7 +880,7 @@ function POSViewContent({
   const keyboardWorkflow = useKeyboardWorkflow({
     checkoutStep, isProcessing, showReceiptDialog, showVoidDialog, showShiftPanel, showDiscountPanel,
     showTimeline, showHardwareDashboard, showPaymentModal, showHoldQueue, showOverride, showSearchDropdown, showCustDropdown,
-    holdResumeBlocked: Boolean(holdResumeRequest),
+    holdResumeBlocked: Boolean(holdResumeRequest||pendingCheckout),
     cart, selectedCartId, setSelectedCartId, finalTotal, heldBills, filteredHeldBills, selectedHoldIdx, setSelectedHoldIdx,
     billDiscount, flatDiscount, discountInput, setDiscountInput, setPaymentAmounts, setPaymentError,
     setShowPaymentModal, setShowHoldQueue, setShowShiftPanel, setShowDiscountPanel, setShowTimeline, setShowHardwareDashboard,
@@ -865,6 +901,7 @@ function POSViewContent({
     inventoryLoading: loading, inventoryError,
     gstPricingMode, taxError, billingError, couponError: promotionResult.couponError, currentUser,
     cashierShift, isShiftLoading, isShiftProcessing, shiftError,
+    shiftActionError: shiftActionError?.scope === cashierScope ? shiftActionError.message : '',
     openCashierShift, recordCashierMovement, closeCashierShift, refreshCashierShift,
 
     // States
@@ -930,7 +967,7 @@ function POSViewContent({
     products, categories, brands, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab, loading, inventoryError,
     posLayoutSettings, savePOSLayoutSettings,
     gstPricingMode, taxError, billingError, promotionResult.couponError, currentUser,
-    cashierShift, isShiftLoading, isShiftProcessing, shiftError,
+    cashierShift, isShiftLoading, isShiftProcessing, shiftError, shiftActionError, cashierScope,
     openCashierShift, recordCashierMovement, closeCashierShift, refreshCashierShift,
     couponCode, activePromotion, promotionDiscount, handleApplyCoupon,
     cart, customerInfo, searchTerm, activeCategory, billDiscount,
@@ -977,10 +1014,12 @@ function POSViewContent({
             LOCAL POS TEST MODE - LIVE CHECKOUT DISABLED
           </div>
         )}
-        <POSLayout />
+        <div inert={pendingCheckout&&!isProcessing&&!showReceiptDialog?'':undefined}><POSLayout />
+        </div>
+        {!isProcessing&&!showReceiptDialog&&<CheckoutRecoveryDialog pending={pendingCheckout} busy={recoveryBusy} message={recoveryMessage} canRetry={cart.length>0&&isPaymentValid&&Boolean(cashierShift)&&!isShiftLoading&&!shiftError} onCheck={()=>checkPreviousBill(false)} onRetry={handleCompletePayment} onAbandon={()=>checkPreviousBill(true)}/>}
 
         {/* Global POS Dialogs */}
-        <Suspense fallback={null}>
+        <div inert={pendingCheckout&&!isProcessing&&!showReceiptDialog?'':undefined}><Suspense fallback={null}>
           <ReceiptDialog />
           <HoldQueueDialog />
           <PaymentDialog />
@@ -990,7 +1029,7 @@ function POSViewContent({
           <ShiftDashboard />
           <AuditTimeline />
           <HardwareDashboard />
-        </Suspense>
+        </Suspense></div>
       </POSProvider>
     </PaymentProvider>
   );

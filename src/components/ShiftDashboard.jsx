@@ -23,6 +23,7 @@ const ShiftDashboard = memo(() => {
     isShiftLoading,
     isShiftProcessing,
     shiftError,
+    shiftActionError,
     openCashierShift,
     recordCashierMovement,
     closeCashierShift,
@@ -118,16 +119,22 @@ const ShiftDashboard = memo(() => {
 
                 {shiftError && (
                   <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-800">
-                    Shift service error: {shiftError}
+                    {shiftError}
+                  </p>
+                )}
+
+                {shiftActionError && !shiftError && (
+                  <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-800">
+                    {shiftActionError}
                   </p>
                 )}
 
                 {isShiftLoading ? (
                   <p className="text-sm text-slate-500">Loading shift status…</p>
-                ) : cashierShift ? (
+                ) : shiftError ? null : cashierShift ? (
                   <div className="space-y-4">
                     <div className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900">
-                      Open shift #{cashierShift.id} · opening cash {formatCurrency(cashierShift.opening_cash)} · opened {cashierShift.opened_at ? new Date(cashierShift.opened_at).toLocaleString() : 'time unavailable'}
+                      Open shift #{cashierShift.id} · opening cash {formatCurrency(cashierShift.opening_cash)} · opened {cashierShift.opened_at ? new Date(cashierShift.opened_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST' : 'time unavailable'}
                     </div>
                     <form onSubmit={handleMovement} className="grid grid-cols-1 gap-3 md:grid-cols-4">
                       <select value={movementType} onChange={(event) => setMovementType(event.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
