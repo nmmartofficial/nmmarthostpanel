@@ -14,6 +14,7 @@ import { ExcelUpload } from '../../components/common';
 import StockAdjustmentDialog from '../../components/StockAdjustmentDialog';
 import PhysicalCountDialog from '../../components/PhysicalCountDialog';
 import BulkProductEntry from './BulkProductEntry';
+import CounterDialog from '../../features/pos/components/CounterDialog';
 
 // --- Validation Helpers
 const validatePercent = (value) => {
@@ -198,7 +199,41 @@ const processProductImportData = async (parsedData, brands = []) => {
   });
 };
 
-export default function ProductsView({ products = [], categories = [], brands = [], subcategories = [], units = [], filter, uploadImage, fetchInitialData, setLoading }) {
+const newProductDraft = (unit, barcode = '') => ({
+  // New fields
+  itname: '',
+  barcode,
+  onlinerate: 0,
+  purcrate: 0,
+  gst: 0,
+  cess: 0,
+  discperc: 0,
+  isfav: 'No',
+  opstock: 0,
+  hsncode: '',
+  // Old fields for backward compatibility
+  name: '',
+  sale_rate: 0,
+  mrp: 0,
+  purchase_rate: 0,
+  gst_percent: 0,
+  cess_percent: 0,
+  discount_percent: 0,
+  is_favourite: 'No',
+  is_discountable: 'Yes',
+  is_active: true,
+  category_id: '',
+  category_name: '',
+  subcategory_id: '',
+  subcategory_name: '',
+  brand_id: '',
+  brand_name: '',
+  unit: unit,
+  unit_name: unit,
+  unitcode: unit
+});
+
+export default function ProductsView({ products = [], categories = [], brands = [], subcategories = [], units = [], filter, uploadImage, fetchInitialData, setLoading, createOnly = false, initialBarcode = '', onCloseCreate, canCreate = false }) {
   const [isBulkMode, setIsBulkMode] = useState(() => {
     try {
       return localStorage.getItem(BULK_ENTRY_MODE_KEY) === 'true';
@@ -208,8 +243,17 @@ export default function ProductsView({ products = [], categories = [], brands = 
   });
   const [showForm, setShowForm] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
-  const [formData, setFormData] = useState({});
+  const [formData, setFormData] = useState(() => createOnly
+    ? newProductDraft((units.find(unit => unit.is_active !== false && unit.is_active !== 'false' && unit.is_deleted !== true && unit.is_deleted !== 'true')?.name || (units.length === 0 ? 'Nos' : '')).trim(), initialBarcode)
+    : {});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const [saveError, setSaveError] = useState('');
+  const closeProductForm = () => {
+    if (submittingRef.current) return;
+    if (createOnly) onCloseCreate?.();
+    else setShowForm(false);
+  };
   const [searchTerm, setSearchTerm] = useState('');
   const [showTrash, setShowTrash] = useState(false);
   const [gstError, setGstError] = useState('');
@@ -230,6 +274,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
 
   useEffect(() => {
     try {
+      if (createOnly) return;
       if (isBulkMode) {
         localStorage.setItem(BULK_ENTRY_MODE_KEY, 'true');
       } else {
@@ -238,7 +283,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
     } catch (err) {
       console.warn('Failed to persist bulk entry mode:', err);
     }
-  }, [isBulkMode]);
+  }, [isBulkMode, createOnly]);
 
   // --- Brand name resolver: NEVER render raw numeric brand_id as brand label ---
   const resolveBrandName = useCallback((product) => {
@@ -546,9 +591,9 @@ export default function ProductsView({ products = [], categories = [], brands = 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (isSubmitting) {
-      return;
-    }
+    if (isSubmitting || submittingRef.current || (createOnly && !canCreate)) return;
+    setSaveError('');
+    if (createOnly && !String(formData.barcode || '').trim()) { setSaveError('Enter or generate a barcode.'); return; }
 
     if (!validSaleRate(formData.sale_rate ?? formData.onlinerate, formData.mrp)) {
       alert('Sale rate must be greater than zero and cannot exceed MRP.');
@@ -623,6 +668,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
       return;
     }
 
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       const finalCategoryId = currentCategoryId;
@@ -759,7 +805,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
         }
       } else {
         // DON'T set id - let Supabase auto-generate!
-        res = await handleERPAction(DB_SCHEMA.PRODUCTS.table, ACTION_TYPES.INSERT, finalData);
+        res = await handleERPAction(DB_SCHEMA.PRODUCTS.table, ACTION_TYPES.INSERT, finalData, { createOnly });
 
         // Get the inserted product from the response!
         if (res.success && res.data && (Array.isArray(res.data) ? res.data.length > 0 : res.data)) {
@@ -773,7 +819,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
         if (insertedProduct && insertedProduct.id && initialStock > 0) {
           try {
             // Log the initial opening stock
-            await handleERPAction(DB_SCHEMA.INVENTORY_LOGS.table, ACTION_TYPES.INSERT, {
+            const openingLog = await handleERPAction(DB_SCHEMA.INVENTORY_LOGS.table, ACTION_TYPES.INSERT, {
               product_id: insertedProduct.id,
               old_stock: 0,
               new_stock: initialStock,
@@ -781,7 +827,11 @@ export default function ProductsView({ products = [], categories = [], brands = 
               change_type: 'opening',
               narration: 'Initial stock on creation'
             });
-          } catch (invErr) { console.warn('Opening inventory log skipped:', invErr.message); }
+            if (!openingLog?.success) throw new Error(openingLog?.error || 'No opening stock log confirmed.');
+          } catch (invErr) {
+            console.warn('Opening inventory log skipped:', invErr.message);
+            if (createOnly) toast.warning('Item saved, but its opening stock log could not be confirmed. Do not create the item again.');
+          }
         }
       }
 
@@ -793,6 +843,19 @@ export default function ProductsView({ products = [], categories = [], brands = 
       }
       if (!editingProduct && !insertedProduct) {
         throw new Error('Save failed: Supabase did not return the newly inserted product row.');
+      }
+
+      if (createOnly) {
+        // A confirmed insert is final even if a subsequent catalog refresh fails.
+        try {
+          await fetchInitialData(true, true, { resources: [DB_SCHEMA.PRODUCTS.table, DB_SCHEMA.INVENTORY_LOGS.table] });
+        } catch (refreshError) {
+          console.warn('New item refresh:', refreshError);
+          toast.warning('Item saved. Refresh the catalog if it does not appear yet.');
+        }
+        toast.success('New item saved. Active bill was not changed.');
+        onCloseCreate?.();
+        return;
       }
 
       setShowForm(false);
@@ -812,6 +875,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
     } catch (error) {
       console.error("Product Save Error:", error);
       const errMsg = String(error?.message || error || 'Unknown error');
+      if (createOnly) { setSaveError(`Product save failed: ${errMsg}`); return; }
       toast?.error?.(`Product save failed: ${errMsg}`);
       // Postgres unique violation (SQLSTATE 23505) — typically barcode collision
       if (errMsg.includes('23505') || /duplicate.*key.*violates/i.test(errMsg) || /uq_products_barcode/i.test(errMsg)) {
@@ -822,9 +886,266 @@ export default function ProductsView({ products = [], categories = [], brands = 
         alert(`Product Operation Failed!\n\nReason: ${errMsg}`);
       }
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };
+
+  const productForm = (
+                <form onSubmit={handleSubmit} className="space-y-8">
+                  {saveError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-800">{saveError}</p>}
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-x-6 gap-y-4">
+                    {/* Row 1 */}
+                    <div className="md:col-span-6 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Item Name</label>
+                      <input
+                        aria-label="Item Name"
+                        type="text"
+                        value={formData.itname || formData.name || ''}
+                        onChange={(e) => setFormData({ ...formData, itname: e.target.value, name: e.target.value })}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all"
+                        required
+                      />
+                    </div>
+                    <div className="md:col-span-3 space-y-1.5">
+                      <div className="flex justify-between items-center px-1">
+                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Barcode</label>
+                        <button type="button" onClick={() => setFormData({...formData, barcode: Math.random().toString().slice(2, 13)})} className="text-[10px] font-bold text-blue-600 hover:underline">Generate code</button>
+                      </div>
+                      <input
+                        aria-label="Barcode"
+                        type="text"
+                        value={formData.barcode || ''}
+                        onChange={(e) => setFormData({ ...formData, barcode: e.target.value })}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none transition-all"
+                      />
+                    </div>
+                    <div className="md:col-span-3 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">HSN Code</label>
+                      <input
+                        type="text"
+                        value={formData.hsncode || formData.hsn_code || ''}
+                        onChange={(e) => setFormData({ ...formData, hsncode: e.target.value, hsn_code: e.target.value })}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none transition-all"
+                      />
+                    </div>
+
+                    {/* Row 2 */}
+                    <div className="md:col-span-3 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">
+                        Item Group Name ({categories.length})
+                      </label>
+                      <select value={String(formData.category_id ?? '')} onChange={(e) => {
+                        const selectedCat = categories.find(c => String(c.id) === String(e.target.value));
+                        const selectedCategoryId = e.target.value;
+                        const nextFormData = {
+                          ...formData,
+                          category_id: selectedCategoryId,
+                          category_name: selectedCat?.name || '',
+                          category: selectedCat?.name || ''
+                        };
+
+                        setFormData(resolveFormSubcategory(nextFormData));
+                      }} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none">
+                        <option value="">Select Group</option>
+                        {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      </select>
+                    </div>
+                    <div className="md:col-span-3 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">
+                        Sub Category Name ({subcategories.length})
+                      </label>
+                      <select value={String(formData.subcategory_id ?? '')} onChange={(e) => {
+                        const selectedSubCat = subcategories.find(s => String(s.id) === String(e.target.value));
+                        const updates = {
+                          subcategory_id: e.target.value,
+                          subcategory_name: selectedSubCat?.name || '',
+                          subcategory: selectedSubCat?.name || ''
+                        };
+
+                        setFormData({ ...formData, ...updates });
+                      }} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none">
+                        <option value="">Select Sub Category</option>
+                        {subcategories.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      </select>
+                    </div>
+                    <div className="md:col-span-3 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Brand Name</label>
+                      <select value={String(formData.brand_id ?? '')} onChange={(e) => {
+                        const selectedBrand = brands.find(b => String(b.id) === String(e.target.value));
+                        setFormData({
+                          ...formData,
+                          brand_id: e.target.value,
+                          brand_name: selectedBrand?.name || '',
+                          brand: selectedBrand?.name || ''
+                        });
+                      }} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none">
+                        <option value="">Select Brand</option>
+                        {brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                      </select>
+                    </div>
+                    <div className="md:col-span-3 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Unit Name</label>
+                      <select required value={String(formData.unit || formData.unit_name || formData.unitcode || '')} onChange={(e) => setFormData({ ...formData, unit: e.target.value, unit_name: e.target.value, unitcode: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none">
+                        <option value="">Select Unit</option>
+                        {(() => {
+                          const currentUnit = String(formData.unit || formData.unit_name || formData.unitcode || '').trim();
+                          const matchedUnit = (units || []).find((unit) =>
+                            [unit.name, unit.short_name, unit.symbol, unit.code]
+                              .some((value) => String(value || '').trim().toLowerCase() === currentUnit.toLowerCase())
+                          );
+                          const currentIsActive = matchedUnit && matchedUnit.is_active !== false && matchedUnit.is_active !== 'false'
+                            && matchedUnit.is_deleted !== true && matchedUnit.is_deleted !== 'true';
+                          const hasCurrentOption = activeUnitOptions.some((option) => option.value.toLowerCase() === currentUnit.toLowerCase());
+                          return currentUnit && !hasCurrentOption ? (
+                            <option value={currentUnit} disabled={!currentIsActive}>
+                              {currentIsActive ? `${matchedUnit.name} (${currentUnit})` : `${currentUnit} (Inactive - existing)`}
+                            </option>
+                          ) : null;
+                        })()}
+                        {activeUnitOptions.map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}
+                      </select>
+                    </div>
+
+                    <div className="md:col-span-12 border-t border-slate-100 my-2" />
+
+                    {/* Row 3 */}
+                    <div className="md:col-span-2 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Sale Rate (App ₹{appPrice(formData)})</label>
+                      <input type="number" value={formData.onlinerate || formData.sale_rate || 0} onChange={(e) => setFormData({ ...formData, onlinerate: e.target.value, sale_rate: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none" />
+                    </div>
+                    <div className="md:col-span-2 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Mrp</label>
+                      <input type="number" value={formData.mrp || 0} onChange={(e) => setFormData({ ...formData, mrp: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none" />
+                    </div>
+                    <div className="md:col-span-2 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Purchase Rate</label>
+                      <input type="number" value={formData.purcrate || formData.purchase_rate || 0} onChange={(e) => setFormData({ ...formData, purcrate: e.target.value, purchase_rate: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none" />
+                    </div>
+                    <div className="md:col-span-2 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Gst %</label>
+                      <input
+                        type="number"
+                        value={formData.gst || formData.gst_percent || 0}
+                        onChange={(e) => setFormData({ ...formData, gst: e.target.value, gst_percent: e.target.value })}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none"
+                      />
+                    </div>
+                    <div className="md:col-span-2 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Cess %</label>
+                      <input
+                        type="number"
+                        value={formData.cess || formData.cess_percent || 0}
+                        onChange={(e) => setFormData({ ...formData, cess: e.target.value, cess_percent: e.target.value })}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none"
+                      />
+                    </div>
+                    <div className="md:col-span-2 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Discount %</label>
+                      <input type="number" value={formData.discount_percent || formData.discperc || 0} onChange={(e) => setFormData({ ...formData, discount_percent: e.target.value, discperc: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none" />
+                    </div>
+
+                    {/* Row 4 */}
+                    <div className="md:col-span-2 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Opening Stock</label>
+                      <input type="number" value={formData.stock ?? formData.opstock ?? 0} onChange={(e) => setFormData({ ...formData, opstock: e.target.value, stock: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none" />
+                    </div>
+                    <div className="md:col-span-2 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Is favourite</label>
+                      <select value={formData.is_favourite || formData.isfav || 'No'} onChange={(e) => setFormData({ ...formData, is_favourite: e.target.value, isfav: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none">
+                        <option value="Yes">Yes</option>
+                        <option value="No">No</option>
+                      </select>
+                    </div>
+                    <div className="md:col-span-2 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Is Discountable</label>
+                      <select value={formData.is_discountable || formData.isdiscountable || 'Yes'} onChange={(e) => setFormData({ ...formData, is_discountable: e.target.value, isdiscountable: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none">
+                        <option value="No">No</option>
+                        <option value="Yes">Yes</option>
+                      </select>
+                    </div>
+
+                    <div className="md:col-span-12 space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Item Description</label>
+                      <textarea
+                        value={formData.description || formData.itemdescription || ''}
+                        onChange={(e) => setFormData({ ...formData, description: e.target.value, itemdescription: e.target.value })}
+                        rows={2}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none transition-all"
+                      />
+                      <p className="text-[10px] text-slate-400 font-bold">{(formData.description || formData.itemdescription || '').length}/250 Characters</p>
+                    </div>
+
+                    {/* Image Upload Section */}
+                    <div className="md:col-span-12 pt-4">
+                      <div className="flex flex-wrap items-end gap-6">
+                        <div className="flex flex-col gap-2">
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="file"
+                              id="product-image-upload"
+                              onChange={(e) => setFormData({ ...formData, main_image_file: e.target.files[0] })}
+                              className="text-xs font-bold file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-[10px] file:font-black file:uppercase file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer"
+                            />
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!formData.main_image_file) return alert("Please choose a file first");
+                                const { url, error } = await uploadImage(formData.main_image_file, 'products');
+                                if (url) {
+                                  setFormData((previous) => ({ ...previous, image_url: url, picture: url, main_image_file: null }));
+                                  alert("Image Uploaded Successfully!");
+                                } else {
+                                  alert("Upload Failed: " + error);
+                                }
+                              }}
+                              className="bg-white border border-slate-400 text-slate-700 px-6 py-1.5 rounded-md text-[10px] font-black uppercase hover:bg-slate-50 transition-all shadow-sm"
+                            >
+                              Upload
+                            </button>
+                          </div>
+
+                          <div className="mt-4 flex flex-col items-start gap-2">
+                             <div className="w-16 h-12 rounded border border-slate-200 overflow-hidden bg-slate-50 p-1">
+                               {(formData.main_image_file || formData.image_url || formData.picture) ? (
+                                  <img src={formData.main_image_file ? URL.createObjectURL(formData.main_image_file) : (formData.image_url || formData.picture)} alt="Preview" className="w-full h-full object-contain" />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center"><Upload size={16} className="text-slate-300" /></div>
+                                )}
+                             </div>
+                             {!createOnly && <button type="button" className="text-blue-600 text-[10px] font-bold underline">View</button>}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-3 pt-6 border-t border-slate-100">
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="bg-blue-600 text-white px-10 py-2.5 rounded-lg font-black uppercase tracking-widest text-[10px] shadow-lg shadow-blue-200 flex items-center gap-2 hover:bg-blue-700 transition-all"
+                    >
+                      {isSubmitting ? <RefreshCw className="animate-spin" size={14} /> : <Save size={14} />}
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={closeProductForm}
+                      disabled={isSubmitting}
+                      className="px-10 py-2.5 rounded-lg font-black uppercase tracking-widest text-[10px] bg-slate-500 text-white hover:bg-slate-600 transition-all shadow-md"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+  );
+
+  if (createOnly) return canCreate ? (
+    <CounterDialog wide title="New Item · Item Master" onClose={closeProductForm}>
+      <div className="p-4 sm:p-6">{productForm}</div>
+    </CounterDialog>
+  ) : null;
 
   if (isBulkMode) {
     return (
@@ -987,38 +1308,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
           <button 
             onClick={() => { 
               setEditingProduct(null); 
-              setFormData({
-                // New fields
-                itname: '',
-                onlinerate: 0, 
-                purcrate: 0, 
-                gst: 0, 
-                cess: 0, 
-                discperc: 0, 
-                isfav: 'No', 
-                opstock: 0,
-                hsncode: '',
-                // Old fields for backward compatibility
-                name: '',
-                sale_rate: 0, 
-                mrp: 0, 
-                purchase_rate: 0, 
-                gst_percent: 0, 
-                cess_percent: 0, 
-                discount_percent: 0, 
-                is_favourite: 'No', 
-                is_discountable: 'Yes', 
-                is_active: true,
-                category_id: '',
-                category_name: '',
-                subcategory_id: '',
-                subcategory_name: '',
-                brand_id: '',
-                brand_name: '',
-                unit: activeUnitOptions[0]?.value || (units.length === 0 ? 'Nos' : ''),
-                unit_name: activeUnitOptions[0]?.value || (units.length === 0 ? 'Nos' : ''),
-                unitcode: activeUnitOptions[0]?.value || (units.length === 0 ? 'Nos' : '')
-              }); 
+              setFormData(newProductDraft(activeUnitOptions[0]?.value || (units.length === 0 ? 'Nos' : '')));
               setShowForm(true); 
             }}
             className="flex-1 md:flex-none bg-white text-blue-600 px-4 py-2 rounded-lg font-black uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 hover:bg-blue-50 transition-all border border-blue-600 shadow-sm"
@@ -1335,249 +1625,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
               </div>
 
               <div className="flex-1 overflow-y-auto p-8">
-                <form onSubmit={handleSubmit} className="space-y-8">
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-x-6 gap-y-4">
-                    {/* Row 1 */}
-                    <div className="md:col-span-6 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Item Name</label>
-                      <input
-                        type="text"
-                        value={formData.itname || formData.name || ''}
-                        onChange={(e) => setFormData({ ...formData, itname: e.target.value, name: e.target.value })}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all"
-                        required
-                      />
-                    </div>
-                    <div className="md:col-span-3 space-y-1.5">
-                      <div className="flex justify-between items-center px-1">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Barcode</label>
-                        <button type="button" onClick={() => setFormData({...formData, barcode: Math.random().toString().slice(2, 13)})} className="text-[10px] font-bold text-blue-600 hover:underline">Generate code</button>
-                      </div>
-                      <input
-                        type="text"
-                        value={formData.barcode || ''}
-                        onChange={(e) => setFormData({ ...formData, barcode: e.target.value })}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none transition-all"
-                      />
-                    </div>
-                    <div className="md:col-span-3 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">HSN Code</label>
-                      <input
-                        type="text"
-                        value={formData.hsncode || formData.hsn_code || ''}
-                        onChange={(e) => setFormData({ ...formData, hsncode: e.target.value, hsn_code: e.target.value })}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none transition-all"
-                      />
-                    </div>
-
-                    {/* Row 2 */}
-                    <div className="md:col-span-3 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">
-                        Item Group Name ({categories.length})
-                      </label>
-                      <select value={String(formData.category_id ?? '')} onChange={(e) => {
-                        const selectedCat = categories.find(c => String(c.id) === String(e.target.value));
-                        const selectedCategoryId = e.target.value;
-                        const nextFormData = {
-                          ...formData,
-                          category_id: selectedCategoryId,
-                          category_name: selectedCat?.name || '',
-                          category: selectedCat?.name || ''
-                        };
-
-                        setFormData(resolveFormSubcategory(nextFormData));
-                      }} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none">
-                        <option value="">Select Group</option>
-                        {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select>
-                    </div>
-                    <div className="md:col-span-3 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">
-                        Sub Category Name ({subcategories.length})
-                      </label>
-                      <select value={String(formData.subcategory_id ?? '')} onChange={(e) => {
-                        const selectedSubCat = subcategories.find(s => String(s.id) === String(e.target.value));
-                        const updates = {
-                          subcategory_id: e.target.value,
-                          subcategory_name: selectedSubCat?.name || '',
-                          subcategory: selectedSubCat?.name || ''
-                        };
-
-                        setFormData({ ...formData, ...updates });
-                      }} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none">
-                        <option value="">Select Sub Category</option>
-                        {subcategories.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                      </select>
-                    </div>
-                    <div className="md:col-span-3 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Brand Name</label>
-                      <select value={String(formData.brand_id ?? '')} onChange={(e) => {
-                        const selectedBrand = brands.find(b => String(b.id) === String(e.target.value));
-                        setFormData({
-                          ...formData,
-                          brand_id: e.target.value,
-                          brand_name: selectedBrand?.name || '',
-                          brand: selectedBrand?.name || ''
-                        });
-                      }} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none">
-                        <option value="">Select Brand</option>
-                        {brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-                      </select>
-                    </div>
-                    <div className="md:col-span-3 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Unit Name</label>
-                      <select required value={String(formData.unit || formData.unit_name || formData.unitcode || '')} onChange={(e) => setFormData({ ...formData, unit: e.target.value, unit_name: e.target.value, unitcode: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none">
-                        <option value="">Select Unit</option>
-                        {(() => {
-                          const currentUnit = String(formData.unit || formData.unit_name || formData.unitcode || '').trim();
-                          const matchedUnit = (units || []).find((unit) =>
-                            [unit.name, unit.short_name, unit.symbol, unit.code]
-                              .some((value) => String(value || '').trim().toLowerCase() === currentUnit.toLowerCase())
-                          );
-                          const currentIsActive = matchedUnit && matchedUnit.is_active !== false && matchedUnit.is_active !== 'false'
-                            && matchedUnit.is_deleted !== true && matchedUnit.is_deleted !== 'true';
-                          const hasCurrentOption = activeUnitOptions.some((option) => option.value.toLowerCase() === currentUnit.toLowerCase());
-                          return currentUnit && !hasCurrentOption ? (
-                            <option value={currentUnit} disabled={!currentIsActive}>
-                              {currentIsActive ? `${matchedUnit.name} (${currentUnit})` : `${currentUnit} (Inactive - existing)`}
-                            </option>
-                          ) : null;
-                        })()}
-                        {activeUnitOptions.map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}
-                      </select>
-                    </div>
-
-                    <div className="md:col-span-12 border-t border-slate-100 my-2" />
-
-                    {/* Row 3 */}
-                    <div className="md:col-span-2 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Sale Rate (App ₹{appPrice(formData)})</label>
-                      <input type="number" value={formData.onlinerate || formData.sale_rate || 0} onChange={(e) => setFormData({ ...formData, onlinerate: e.target.value, sale_rate: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none" />
-                    </div>
-                    <div className="md:col-span-2 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Mrp</label>
-                      <input type="number" value={formData.mrp || 0} onChange={(e) => setFormData({ ...formData, mrp: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none" />
-                    </div>
-                    <div className="md:col-span-2 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Purchase Rate</label>
-                      <input type="number" value={formData.purcrate || formData.purchase_rate || 0} onChange={(e) => setFormData({ ...formData, purcrate: e.target.value, purchase_rate: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none" />
-                    </div>
-                    <div className="md:col-span-2 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Gst %</label>
-                      <input
-                        type="number"
-                        value={formData.gst || formData.gst_percent || 0}
-                        onChange={(e) => setFormData({ ...formData, gst: e.target.value, gst_percent: e.target.value })}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none"
-                      />
-                    </div>
-                    <div className="md:col-span-2 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Cess %</label>
-                      <input
-                        type="number"
-                        value={formData.cess || formData.cess_percent || 0}
-                        onChange={(e) => setFormData({ ...formData, cess: e.target.value, cess_percent: e.target.value })}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none"
-                      />
-                    </div>
-                    <div className="md:col-span-2 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Discount %</label>
-                      <input type="number" value={formData.discount_percent || formData.discperc || 0} onChange={(e) => setFormData({ ...formData, discount_percent: e.target.value, discperc: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none" />
-                    </div>
-
-                    {/* Row 4 */}
-                    <div className="md:col-span-2 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Opening Stock</label>
-                      <input type="number" value={formData.stock ?? formData.opstock ?? 0} onChange={(e) => setFormData({ ...formData, opstock: e.target.value, stock: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none" />
-                    </div>
-                    <div className="md:col-span-2 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Is favourite</label>
-                      <select value={formData.is_favourite || formData.isfav || 'No'} onChange={(e) => setFormData({ ...formData, is_favourite: e.target.value, isfav: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none">
-                        <option value="Yes">Yes</option>
-                        <option value="No">No</option>
-                      </select>
-                    </div>
-                    <div className="md:col-span-2 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Is Discountable</label>
-                      <select value={formData.is_discountable || formData.isdiscountable || 'Yes'} onChange={(e) => setFormData({ ...formData, is_discountable: e.target.value, isdiscountable: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none">
-                        <option value="No">No</option>
-                        <option value="Yes">Yes</option>
-                      </select>
-                    </div>
-
-                    <div className="md:col-span-12 space-y-1.5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Item Description</label>
-                      <textarea
-                        value={formData.description || formData.itemdescription || ''}
-                        onChange={(e) => setFormData({ ...formData, description: e.target.value, itemdescription: e.target.value })}
-                        rows={2}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none transition-all"
-                      />
-                      <p className="text-[10px] text-slate-400 font-bold">{(formData.description || formData.itemdescription || '').length}/250 Characters</p>
-                    </div>
-
-                    {/* Image Upload Section */}
-                    <div className="md:col-span-12 pt-4">
-                      <div className="flex flex-wrap items-end gap-6">
-                        <div className="flex flex-col gap-2">
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="file"
-                              id="product-image-upload"
-                              onChange={(e) => setFormData({ ...formData, main_image_file: e.target.files[0] })}
-                              className="text-xs font-bold file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-[10px] file:font-black file:uppercase file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer"
-                            />
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                if (!formData.main_image_file) return alert("Please choose a file first");
-                                const { url, error } = await uploadImage(formData.main_image_file, 'products');
-                                if (url) {
-                                  setFormData((previous) => ({ ...previous, image_url: url, picture: url, main_image_file: null }));
-                                  alert("Image Uploaded Successfully!");
-                                } else {
-                                  alert("Upload Failed: " + error);
-                                }
-                              }}
-                              className="bg-white border border-slate-400 text-slate-700 px-6 py-1.5 rounded-md text-[10px] font-black uppercase hover:bg-slate-50 transition-all shadow-sm"
-                            >
-                              Upload
-                            </button>
-                          </div>
-
-                          <div className="mt-4 flex flex-col items-start gap-2">
-                             <div className="w-16 h-12 rounded border border-slate-200 overflow-hidden bg-slate-50 p-1">
-                               {(formData.main_image_file || formData.image_url || formData.picture) ? (
-                                  <img src={formData.main_image_file ? URL.createObjectURL(formData.main_image_file) : (formData.image_url || formData.picture)} alt="Preview" className="w-full h-full object-contain" />
-                                ) : (
-                                  <div className="w-full h-full flex items-center justify-center"><Upload size={16} className="text-slate-300" /></div>
-                                )}
-                             </div>
-                             <button type="button" className="text-blue-600 text-[10px] font-bold underline">View</button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end gap-3 pt-6 border-t border-slate-100">
-                    <button
-                      type="submit"
-                      disabled={isSubmitting}
-                      className="bg-blue-600 text-white px-10 py-2.5 rounded-lg font-black uppercase tracking-widest text-[10px] shadow-lg shadow-blue-200 flex items-center gap-2 hover:bg-blue-700 transition-all"
-                    >
-                      {isSubmitting ? <RefreshCw className="animate-spin" size={14} /> : <Save size={14} />}
-                      Save
-                    </button>
-                    <button 
-                      type="button" 
-                      onClick={() => setShowForm(false)}
-                      className="px-10 py-2.5 rounded-lg font-black uppercase tracking-widest text-[10px] bg-slate-500 text-white hover:bg-slate-600 transition-all shadow-md"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </form>
+                {productForm}
               </div>
             </motion.div>
           </div>

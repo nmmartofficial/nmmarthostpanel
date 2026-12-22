@@ -675,7 +675,7 @@ export const dbSync = {
     }
   },
 
-  insert: async (tableName, payload) => {
+  insert: async (tableName, payload, options = {}) => {
     if (isLocalPosTestMode && (tableName === DB_SCHEMA.ORDERS?.table || tableName === DB_SCHEMA.ORDER_ITEMS?.table)) {
       throw new Error('Local POS Test Mode - live writes are disabled for POS checkout orders.');
     }
@@ -691,6 +691,26 @@ export const dbSync = {
       );
 
       console.log(`[dbSync.insert] ${tableName}: ${preparedRecords.length} record(s) for tenant=${tenantId}/${companyCode}`);
+
+      if (options.createOnly) {
+        if (tableName !== DB_SCHEMA.PRODUCTS.table || preparedRecords.length !== 1 || preparedRecords[0].id != null) {
+          throw new Error('New Item must create one product without an existing item ID.');
+        }
+        const row = preparedRecords[0];
+        const barcode = String(row.barcode ?? '').trim();
+        if (!barcode) throw new Error('Enter or generate a barcode before saving.');
+        const duplicate = await supabase.from(tableName).select('id')
+          .eq('tenant_id', tenantId).eq('company_code', companyCode).eq('barcode', barcode).limit(1);
+        if (duplicate.error) throw duplicate.error;
+        if (duplicate.data?.length) throw new Error('That barcode already belongs to an item. Search for it in Touch Sale or edit it in Item Master.');
+        const {data,error} = await supabase.from(tableName).insert([{...row,barcode}]).select(safeProjection(tableName));
+        if (error) throw error;
+        const saved = data?.[0];
+        if (data?.length !== 1 || !saved?.id || String(saved.tenant_id) !== String(tenantId) || saved.company_code !== companyCode) {
+          throw new Error('New Item save was not confirmed for this store. Check Item Master before trying again.');
+        }
+        return Array.isArray(payload) ? data : saved;
+      }
 
       // ============ PRODUCTS TABLE: manual barcode-based smart upsert ============
       // NOTE: Production products table does NOT have a UNIQUE(barcode, tenant_id)

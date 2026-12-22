@@ -15,6 +15,7 @@ import {
   normalizePOSLayoutSettings
 } from '../settings/posLayoutSettings';
 
+const ProductMaster = lazy(() => import('../../../pages/Inventory/ProductsView'));
 const CounterImport = lazy(() => import('../components/CounterImport'));
 const TouchSaleReports = lazy(() => import('../../../pages/TouchSaleReports'));
 
@@ -47,7 +48,8 @@ const formatMoney = (value: number) => `₹${Number(value || 0).toLocaleString('
 
 const POSLayout: React.FC = () => {
   const [mobileItemsVisible, setMobileItemsVisible] = useState(false);
-  const [overlay, setOverlay] = useState<'reports' | 'exit' | 'import' | null>(null);
+  const [overlay, setOverlay] = useState<'reports' | 'exit' | 'import' | 'new-item' | null>(null);
+  const [newItemBarcode, setNewItemBarcode] = useState('');
   const [exitBusy, setExitBusy] = useState(false);
   const [exitError, setExitError] = useState('');
   const exiting = useRef(false);
@@ -56,6 +58,7 @@ const POSLayout: React.FC = () => {
   const [clockNow, setClockNow] = useState(() => new Date());
   const {
     cart = [],
+    canCreateItem, products, categories, brands, subcategories, units, uploadImage, fetchInitialData, barcodeInputRef,
     cartSummary,
     finalTotal = 0,
     paidTotal = 0,
@@ -201,7 +204,13 @@ const POSLayout: React.FC = () => {
       <div className="relative z-30 grid shrink-0 grid-cols-[minmax(7rem,0.75fr)_minmax(0,1.25fr)] items-end gap-2 border-b border-blue-100 bg-blue-50 px-3 py-2 sm:gap-4 lg:grid-cols-[minmax(12rem,0.65fr)_minmax(0,1.4fr)_minmax(10rem,auto)]">
         <div className="min-w-0">
           <p className="mb-1 text-[10px] font-black uppercase tracking-wide text-blue-900">Barcode · F3</p>
-          <BarcodeInput placeholder="Scan barcode" />
+          <div className="flex min-w-0 gap-2">
+            <BarcodeInput placeholder="Scan barcode" />
+            {canCreateItem && <button type="button" disabled={exitLocked || isProcessing}
+              className="min-h-10 shrink-0 rounded-md border border-blue-300 bg-white px-3 text-xs font-black text-blue-950 hover:bg-blue-100 disabled:opacity-40"
+              onClick={() => { setNewItemBarcode(barcodeInputRef.current?.value?.trim() || ''); setOverlay('new-item'); }}
+              aria-label="N · New Item" title="New Item">N · New</button>}
+          </div>
         </div>
         <div className="min-w-0">
           <p className="mb-1 text-[10px] font-black uppercase tracking-wide text-blue-900">Item name / SKU · F1</p>
@@ -298,6 +307,13 @@ const POSLayout: React.FC = () => {
       {overlay === 'import' && (
         <Suspense fallback={<CounterDialog title="Import Excel" onClose={closeOverlay}><p className="p-4">Loading import…</p></CounterDialog>}>
           <CounterImport onClose={closeOverlay} />
+        </Suspense>
+      )}
+      {overlay === 'new-item' && canCreateItem && (
+        <Suspense fallback={<CounterDialog title="New Item" onClose={closeOverlay}><p className="p-4">Loading Item Master…</p></CounterDialog>}>
+          <ProductMaster createOnly canCreate={canCreateItem} initialBarcode={newItemBarcode}
+            products={products} categories={categories} brands={brands} subcategories={subcategories} units={units}
+            uploadImage={uploadImage} fetchInitialData={fetchInitialData} onCloseCreate={closeOverlay} />
         </Suspense>
       )}
       <POSSettingsDialog

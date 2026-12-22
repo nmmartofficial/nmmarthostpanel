@@ -219,7 +219,7 @@ const normalizeUploadPayloadForTable = (tableKey, payload) => {
  * @param {string} actionType - The action constant from ACTION_TYPES
  * @param {object|array} payload - Data for the operation
  */
-export const handleERPAction = async (moduleName, actionType, payload) => {
+export const handleERPAction = async (moduleName, actionType, payload, options = {}) => {
   // --- Smart Logic Audit ---
   if (import.meta.env.DEV) {
     console.log(`[ERP Dispatch] ${actionType} -> ${moduleName}`, payload);
@@ -259,7 +259,7 @@ export const handleERPAction = async (moduleName, actionType, payload) => {
           created_at: item.created_at || new Date().toISOString(),
           updated_at: new Date().toISOString()
         }));
-        data = await dbSync.insert(moduleName, sanitizedInsert);
+        data = await dbSync.insert(moduleName, sanitizedInsert, options);
         break;
 
       case ACTION_TYPES.UPDATE:
