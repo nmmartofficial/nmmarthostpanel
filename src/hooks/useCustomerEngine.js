@@ -103,6 +103,14 @@ export const useCustomerEngine = ({
     };
   }, [selectedUser, fetchCustomerData]);
 
+  const applyRewardBalance = useCallback((customerId, data) => {
+    if (String(selectedUser?.id) !== String(customerId)) return;
+    customerRequestId.current += 1;
+    setCustomerDataLoading(false);
+    setCustomerLoyalty({points:Number(data.points),wallet:Number(data.wallet_balance)});
+    setCustomerDataError('');
+  }, [selectedUser?.id]);
+
   const selectCustomer = useCallback((user) => {
     const selection = getPOSCustomerSelection(user);
     setSelectedUser(selection.user);
@@ -142,7 +150,7 @@ export const useCustomerEngine = ({
     selectedCustIdx, setSelectedCustIdx,
     selectedUser, setSelectedUser,
     customerHistory,
-    customerLoyalty,
+    customerLoyalty, applyRewardBalance,
     customerDataLoading,
     customerDataError,
     redeemPoints, setRedeemPoints,

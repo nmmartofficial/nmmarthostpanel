@@ -3,6 +3,7 @@ import { ArrowLeft, ClipboardList, PackageSearch, Settings2, ShoppingCart } from
 import { cn } from '../../../utils/helpers';
 import { usePOS } from '../../../context';
 import { useLastCounterBill } from '../hooks/useLastCounterBill';
+import { selectCounterOnlineOrders } from '../onlineOrderQueue';
 import CounterDialog from '../components/CounterDialog';
 import { exitCounter } from '../counterExit';
 import BarcodeInput from '../../../components/BarcodeInput';
@@ -15,6 +16,8 @@ import {
   normalizePOSLayoutSettings
 } from '../settings/posLayoutSettings';
 
+const OnlineOrderDrawer = lazy(() => import('../components/OnlineOrderDrawer'));
+const RewardWalletDialog = lazy(() => import('../components/RewardWalletDialog'));
 const ProductMaster = lazy(() => import('../../../pages/Inventory/ProductsView'));
 const CounterImport = lazy(() => import('../components/CounterImport'));
 const TouchSaleReports = lazy(() => import('../../../pages/TouchSaleReports'));
@@ -48,7 +51,7 @@ const formatMoney = (value: number) => `₹${Number(value || 0).toLocaleString('
 
 const POSLayout: React.FC = () => {
   const [mobileItemsVisible, setMobileItemsVisible] = useState(false);
-  const [overlay, setOverlay] = useState<'reports' | 'exit' | 'import' | 'new-item' | null>(null);
+  const [overlay, setOverlay] = useState<'reports' | 'exit' | 'import' | 'new-item' | 'rewards' | 'online-orders' | null>(null);
   const [newItemBarcode, setNewItemBarcode] = useState('');
   const [exitBusy, setExitBusy] = useState(false);
   const [exitError, setExitError] = useState('');
@@ -77,6 +80,9 @@ const POSLayout: React.FC = () => {
     shiftError,
     scanStatus,
     canOpenReports,
+    canOpenOrders,
+    orderSyncError,
+    inventoryLoading,
     posLayoutSettings,
     savePOSLayoutSettings
   } = usePOS();
@@ -91,6 +97,7 @@ const POSLayout: React.FC = () => {
     cartRowMinHeight: settings.cartRowHeight,
     gridGap: settings.density === 'compact' ? 4 : settings.density === 'comfortable' ? 12 : 8
   }), [settings]);
+  const onlineOrders = useMemo(() => selectCounterOnlineOrders(orders,currentUser),[orders,currentUser]);
   const lastBillState = useLastCounterBill(currentUser, orders, lastSavedOrderId);
   const lastBill = lastBillState?.bill;
   const formatShort = (amount: unknown) => (
@@ -248,6 +255,12 @@ const POSLayout: React.FC = () => {
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5">
+        {String(currentUser?.tenant_id) === '1' && currentUser?.company_code === 'NMM001' && (
+          <button type="button" disabled={exitLocked || isProcessing} onClick={() => setOverlay('rewards')}
+            className="min-h-10 rounded-md border border-amber-200 bg-amber-50 px-4 text-xs font-black text-amber-950 disabled:opacity-40">
+            R To C · Points to wallet
+          </button>
+        )}
         <button type="button" disabled={!cart.length || exitLocked || isProcessing} onClick={() => setShowPaymentModal(true)}
           className="min-h-10 rounded-md bg-blue-900 px-4 text-xs font-black text-white disabled:opacity-40">Review payment</button>
         <button type="button" disabled={!cart.length || exitLocked || isProcessing}
@@ -255,6 +268,12 @@ const POSLayout: React.FC = () => {
           className="min-h-10 rounded-md border border-emerald-200 bg-emerald-50 px-4 text-xs font-black text-emerald-950 disabled:opacity-40">Save draft</button>
         <button type="button" disabled={exitLocked || isProcessing} onClick={() => setOverlay('import')}
           className="min-h-10 rounded-md border border-blue-200 bg-blue-50 px-4 text-xs font-black text-blue-950 disabled:opacity-40">Import Excel</button>
+        {canOpenOrders && <button type="button" onClick={() => {
+          setOverlay('online-orders');
+          void fetchInitialData?.(true,true,{resources:['orders']});
+        }} className="min-h-10 rounded-md border border-indigo-200 bg-indigo-50 px-3 text-xs font-black text-indigo-950">
+          Online Orders {orderSyncError ? '· check sync' : '('+onlineOrders.length+')'}
+        </button>}
         <span className="ml-auto whitespace-nowrap text-xs font-semibold text-slate-600">
           Date <strong className="text-slate-900">{clockNow.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' })}</strong>
         </span>
@@ -307,6 +326,17 @@ const POSLayout: React.FC = () => {
       {overlay === 'import' && (
         <Suspense fallback={<CounterDialog title="Import Excel" onClose={closeOverlay}><p className="p-4">Loading import…</p></CounterDialog>}>
           <CounterImport onClose={closeOverlay} />
+        </Suspense>
+      )}
+      {overlay === 'online-orders' && canOpenOrders && (
+        <Suspense fallback={<CounterDialog title="Online Orders" onClose={closeOverlay}><p className="p-4">Loading orders…</p></CounterDialog>}>
+          <OnlineOrderDrawer orders={onlineOrders} onClose={closeOverlay} error={orderSyncError}
+            loading={inventoryLoading} ordersHref={window.location.pathname.replace(/[^/]+\/?$/, 'orders')} />
+        </Suspense>
+      )}
+      {overlay === 'rewards'  && (
+        <Suspense fallback={<CounterDialog title="R To C" onClose={closeOverlay}><p className="p-4">Loading reward balance…</p></CounterDialog>}>
+          <RewardWalletDialog onClose={closeOverlay} />
         </Suspense>
       )}
       {overlay === 'new-item' && canCreateItem && (

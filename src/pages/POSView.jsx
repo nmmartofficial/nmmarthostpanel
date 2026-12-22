@@ -76,6 +76,7 @@ function POSViewContent({
   orderItems = [],
   loading = false,
   inventoryError = '',
+  reportStatus,
   isAllowed, onExitCounter
 }) {
   // --- Performance Diagnostics ---
@@ -167,6 +168,7 @@ function POSViewContent({
   const allowNegativeStock = canBillNegativeStock(currentUser);
   const canCreateItem = ['admin', 'super_admin'].includes(currentUser?.role) && Boolean(isAllowed?.('Products'));
   const canOpenOrders = Boolean(isAllowed?.('Orders'));
+  const orderSyncError = reportStatus?.[DB_SCHEMA.ORDERS.table]?.ok === false ? 'Online orders did not refresh. Open Orders or try again.' : '';
   const canOpenReports = Boolean(isAllowed?.('TouchSaleReports'));
   const handleAddToCart = useCallback((product) => {
     const currentProduct = products.find((item) => String(item.id) === String(product?.id)) || product;
@@ -345,7 +347,7 @@ function POSViewContent({
   const {
     custSearch, setCustSearch, showCustDropdown, setShowCustDropdown,
     selectedCustIdx, setSelectedCustIdx, selectedUser, setSelectedUser,
-    customerHistory, customerLoyalty, redeemPoints, setRedeemPoints,
+    customerHistory, customerLoyalty, applyRewardBalance, redeemPoints, setRedeemPoints,
     customerDataLoading, customerDataError,
     filteredUsers, customerStats, selectCustomer, handleCustSearchKeyDown
   } = customerEngine;
@@ -938,7 +940,7 @@ function POSViewContent({
     // Basic Data
     products, categories, brands, subcategories, units, uploadImage, canCreateItem, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab,
     posLayoutSettings, savePOSLayoutSettings,
-    inventoryLoading: loading, inventoryError, allowNegativeStock, canOpenReports, canOpenOrders, onExitCounter, exitLocked,
+    inventoryLoading: loading, inventoryError, allowNegativeStock, canOpenReports, canOpenOrders, onExitCounter, exitLocked, orderSyncError,
     gstPricingMode, taxError, billingError, couponError: promotionResult.couponError, currentUser,
     cashierShift, isShiftLoading, isShiftProcessing, shiftError,
     shiftActionError: shiftActionError?.scope === cashierScope ? shiftActionError.message : '',
@@ -980,7 +982,7 @@ function POSViewContent({
     sessionStartTime, sessionActivities, sessionOrders, showShiftPanel, sessionMetrics,
     showTimeline, timelineFilter, timelineSearch, showHardwareDashboard, hardwareLogs,
     lastHardwareAction, scanStatus, custSearch, showCustDropdown, selectedCustIdx,
-    selectedUser, customerHistory, customerLoyalty, customerDataLoading, customerDataError,
+    selectedUser, customerHistory, customerLoyalty, applyRewardBalance, customerDataLoading, customerDataError,
     redeemPoints, filteredUsers,
     customerStats, heldBills, showHoldQueue, holdSearch, holdSort, selectedHoldIdx,
     heldBillsLoading, heldBillsError, refreshHeldBills,
@@ -1004,7 +1006,7 @@ function POSViewContent({
     renderCount: renderCount.current,
     uptime: Math.floor((Date.now() - mountTime.current) / 1000)
   }), [
-    products, categories, brands, subcategories, units, uploadImage, canCreateItem, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab, loading, inventoryError, allowNegativeStock, canOpenReports, canOpenOrders, onExitCounter, exitLocked,
+    products, categories, brands, subcategories, units, uploadImage, canCreateItem, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab, loading, inventoryError, allowNegativeStock, canOpenReports, canOpenOrders, onExitCounter, exitLocked, orderSyncError,
     posLayoutSettings, savePOSLayoutSettings,
     gstPricingMode, taxError, billingError, promotionResult.couponError, currentUser,
     cashierShift, isShiftLoading, isShiftProcessing, shiftError, shiftActionError, cashierScope,
@@ -1027,7 +1029,7 @@ function POSViewContent({
     sessionStartTime, sessionActivities, sessionOrders, showShiftPanel, sessionMetrics,
     showTimeline, timelineFilter, timelineSearch, showHardwareDashboard, hardwareLogs,
     lastHardwareAction, scanStatus, custSearch, showCustDropdown, selectedCustIdx,
-    selectedUser, customerHistory, customerLoyalty, customerDataLoading, customerDataError,
+    selectedUser, customerHistory, customerLoyalty, applyRewardBalance, customerDataLoading, customerDataError,
     redeemPoints, filteredUsers,
     customerStats, heldBills, showHoldQueue, holdSearch, holdSort, selectedHoldIdx,
     heldBillsLoading, heldBillsError, refreshHeldBills,
