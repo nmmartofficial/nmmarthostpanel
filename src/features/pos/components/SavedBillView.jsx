@@ -6,6 +6,7 @@ import { dayKey } from '../../../utils/reporting';
 import { printSavedThermalInvoice } from '../../../components/printSavedThermalInvoice';
 import { readSavedBill,readSavedBills,safeBillViewError } from '../savedBills';
 import CounterDialog from './CounterDialog';
+import CounterReturn from './CounterReturn';
 const ThermalReceipt = lazy(() => import('../../../components/ThermalReceipt'));
 const dt=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const money = n => n == null || !Number.isFinite(Number(n))?'—':Number(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -23,6 +24,7 @@ export default function SavedBillView({onClose}) {
   const [detailLoading,setDetailLoading]=useState(false);
   const [hasMore,setHasMore]=useState(false);
   const [preview,setPreview]=useState(false);
+  const [returning,setReturning]=useState(false);
   const [error,setError]=useState('');
   const [detailError,setDetailError]=useState('');
   const [notice,setNotice]=useState('');
@@ -80,6 +82,9 @@ export default function SavedBillView({onClose}) {
     }catch(err){setNotice(err?.message||'Could not open the print dialog.');}
   };
 
+  if (returning && invoice) return <CounterReturn bill={invoice} user={currentUser} onClose={()=>setReturning(false)} />;
+  const canReturn = ['admin','super_admin','manager'].includes(String(currentUser?.role||'').toLowerCase());
+  const blockedReturn = ['cancelled','canceled','void','voided','returned'].includes(String(invoice?.order_status||'').toLowerCase());
   return <CounterDialog title="Bill View · Touch Sale" wide onClose={onClose}>
     <div className="space-y-3 p-3 sm:p-4">
       <form onSubmit={refresh} className="flex flex-wrap items-end gap-2 rounded-lg border bg-slate-50 p-3">
@@ -113,6 +118,7 @@ export default function SavedBillView({onClose}) {
           <div><h3 className="text-sm font-black text-blue-950">Bill details{invoice ? ' · '+invoice.order_number : ''}</h3>
             {!selected && <p className="text-xs text-slate-600">Select a saved bill to see its items and reprint it.</p>}</div>
           <div className="flex flex-wrap gap-1.5">
+            {canReturn && <button type="button" disabled={!invoice || blockedReturn} title={blockedReturn ? 'Cancelled or returned bills are not eligible' : undefined} className={btn} onClick={()=>setReturning(true)}>Return items</button>}
             <button type="button" disabled={!invoice} className={btn} onClick={()=>void copy()}><Copy size={15}/> Copy bill no.</button>
             <button type="button" disabled={!invoice} className={btn} onClick={()=>setPreview(value=>!value)}>{preview?'Hide preview':'Preview receipt'}</button>
             <button type="button" disabled={!invoice} className={btn+' !border-blue-800 !bg-blue-800 !text-white'} onClick={()=>void print()}><Printer size={15}/> Reprint</button>
