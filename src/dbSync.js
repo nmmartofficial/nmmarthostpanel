@@ -1,6 +1,7 @@
 import { supabase, supabaseConfig } from './supabase';
 import { isLocalPosReadOnlyMode, isLocalPosTestMode } from './utils/localPosTestMode';
 import { DB_SCHEMA } from './dbSchema';
+import { fillProductCosts, setProductCostWriteVersion } from './utils/productCostPrivacy';
 import { secureStorage } from './utils/security';
 import { processImageForUpload } from './utils/imageHandler';
 import { calcInvoiceGSTBreakdown, calcInvoiceItemRow } from './utils/pos/calculations';
@@ -283,7 +284,7 @@ const injectTenantIntoRecord = (record, schemaEntry, tenantId, companyCode, part
  */
 const redactForAudit = (obj) => {
   if (!obj || typeof obj !== 'object') return obj;
-  const sensitive = new Set(['password', 'token', 'secret', 'authorization', 'cookie']);
+  const sensitive = new Set(['password', 'token', 'secret', 'authorization', 'cookie', 'purchase_rate', 'purcrate', 'cost_price']);
   if (Array.isArray(obj)) return obj.map((x) => redactForAudit(x));
   const out = {};
   for (const [k, v] of Object.entries(obj)) {
@@ -449,6 +450,13 @@ export const dbSync = {
       onStatus?.('CHANNEL_ERROR');
       return { unsubscribe: () => {} };
     }
+  },
+
+  fillProductCosts: async products => {
+    const scope=await resolveTenantContext(DB_SCHEMA.PRODUCTS.table);
+    let user=null;
+    try{user=secureStorage.getItem('nm_user_data');}catch{ /* No privileged data without a session. */ }
+    return fillProductCosts(supabase,products,{...scope,user});
   },
 
   fetchProducts: async ({ includeDeleted = false } = {}) => {
@@ -703,7 +711,7 @@ export const dbSync = {
           .eq('tenant_id', tenantId).eq('company_code', companyCode).eq('barcode', barcode).limit(1);
         if (duplicate.error) throw duplicate.error;
         if (duplicate.data?.length) throw new Error('That barcode already belongs to an item. Search for it in Touch Sale or edit it in Item Master.');
-        const {data,error} = await supabase.from(tableName).insert([{...row,barcode}]).select(safeProjection(tableName));
+        const {data,error} = await setProductCostWriteVersion(supabase.from(tableName).insert([{...row,barcode}]).select(safeProjection(tableName)),tableName);
         if (error) throw error;
         const saved = data?.[0];
         if (data?.length !== 1 || !saved?.id || String(saved.tenant_id) !== String(tenantId) || saved.company_code !== companyCode) {
@@ -736,7 +744,7 @@ export const dbSync = {
             const r = await supabase
               .from(tableName)
               .upsert(rowsWithId, { onConflict: 'id', ignoreDuplicates: false })
-              .select(safeProjection(tableName));
+              .select(safeProjection(tableName)).setHeader('X-Client-Info','nm-private-cost-v1');
             if (r.error) {
               console.error(`[dbSync.insert/products] id-upsert FAIL:`, r.error.code, r.error.message, r.error.details || '');
               if (!firstError) firstError = r.error;
@@ -798,7 +806,7 @@ export const dbSync = {
                 .eq('id', u.id)
                 .eq('tenant_id', tenantId)
                 .eq('company_code', companyCode)
-                .select(safeProjection(tableName));
+                .select(safeProjection(tableName)).setHeader('X-Client-Info','nm-private-cost-v1');
               if (r.error) {
                 console.error(`[dbSync.insert/products] barcode-update id=${u.id} FAIL:`, r.error.code, r.error.message);
                 if (!firstError) firstError = r.error;
@@ -813,7 +821,7 @@ export const dbSync = {
               const r = await supabase
                 .from(tableName)
                 .insert(insertedStripped)
-                .select(safeProjection(tableName));
+                .select(safeProjection(tableName)).setHeader('X-Client-Info','nm-private-cost-v1');
               if (r.error) {
                 console.error(`[dbSync.insert/products] new-insert FAIL (${toInsert.length} rows):`, r.error.code, r.error.message, r.error.details || '');
                 if (!firstError) firstError = r.error;
@@ -844,9 +852,9 @@ export const dbSync = {
         return rest;
       });
       const request = supabase.from(tableName);
-      const {data,error} = await (conflictKey
+      const {data,error} = await setProductCostWriteVersion((conflictKey
         ? request.upsert(rows, { onConflict: conflictKey })
-        : request.upsert(rows)).select(safeProjection(tableName));
+        : request.upsert(rows)).select(safeProjection(tableName)),tableName);
       if (error) throw error;
 
       if (schemaEntry?.tenantColumn && (!Array.isArray(data) || data.length !== preparedRecords.length)) {
@@ -911,7 +919,7 @@ export const dbSync = {
 
       let data, error, status, statusText;
       try {
-        const res = await updateRequest.select(safeProjection(tableName));
+        const res = await setProductCostWriteVersion(updateRequest.select(safeProjection(tableName)),tableName);
         data = res.data;
         error = res.error;
         status = res.status;

@@ -1,5 +1,7 @@
-const DATABASE_NAME = 'nm-mart-product-cache';
+import { withoutProductCosts } from './productCostPrivacy.js';
+const DATABASE_NAME = 'nm-mart-product-cache-safe';
 const DATABASE_VERSION = 1;
+let purgedLegacyCache=false;
 const PRODUCT_STORE = 'products';
 const SYNC_STATE_STORE = 'syncState';
 export const PRODUCT_DELTA_OVERLAP_MS = 2 * 60 * 1000;
@@ -23,9 +25,14 @@ const openDatabase = () => {
   }
   if (!databasePromise) {
     databasePromise = new Promise((resolve, reject) => {
+      if(!purgedLegacyCache){
+        purgedLegacyCache=true;
+        indexedDB.deleteDatabase?.('nm-mart-product-cache');
+      }
       const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
       request.onupgradeneeded = () => {
         const database = request.result;
+
         if (!database.objectStoreNames.contains(PRODUCT_STORE)) {
           const productStore = database.createObjectStore(PRODUCT_STORE, { keyPath: ['scopeKey', 'idKey'] });
           productStore.createIndex('scopeKey', 'scopeKey', { unique: false });
@@ -34,7 +41,10 @@ const openDatabase = () => {
           database.createObjectStore(SYNC_STATE_STORE, { keyPath: 'scopeKey' });
         }
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        request.result.onversionchange=()=>request.result.close();
+        resolve(request.result);
+      };
       request.onerror = () => reject(request.error || new Error('Could not open the IndexedDB product cache.'));
       request.onblocked = () => reject(new Error('IndexedDB product cache upgrade is blocked by another tab.'));
     }).catch((error) => {
@@ -60,7 +70,7 @@ export const readProductSnapshot = async (scope, { includeDeleted = false } = {}
         resolve(null);
         return;
       }
-      resolve({ ...state, products: products.map((record) => record.product) });
+      resolve({ ...state, products: products.map((record) => withoutProductCosts(record.product)) });
     };
     productsRequest.onsuccess = () => {
       products = productsRequest.result || [];
@@ -98,7 +108,7 @@ export const writeProductSnapshot = async (
       keyRequest.onsuccess = () => {
         keyRequest.result.forEach((key) => productStore.delete(key));
         products.forEach((product) => {
-          productStore.put({ scopeKey, idKey: String(product.id), product });
+          productStore.put({ scopeKey, idKey: String(product.id), product:withoutProductCosts(product) });
         });
         const stateRequest = stateStore.get(scopeKey);
         stateRequest.onsuccess = () => {
@@ -164,7 +174,7 @@ export const writeProductDelta = async (
             const incomingUpdatedAt = Date.parse(product.updated_at);
             if (Number.isFinite(existingUpdatedAt) && Number.isFinite(incomingUpdatedAt)
               && existingUpdatedAt > incomingUpdatedAt) return;
-            productStore.put({ scopeKey, idKey, product });
+            productStore.put({ scopeKey, idKey, product:withoutProductCosts(product) });
           };
           existingProductRequest.onerror = () => transaction.abort();
         });

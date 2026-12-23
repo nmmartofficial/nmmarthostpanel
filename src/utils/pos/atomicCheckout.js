@@ -105,6 +105,7 @@ export const buildAtomicCheckoutPayload = ({
   manualDiscountValue = 0,
   pointsDiscount = 0,
   discountOverrideApprovalId = null,
+  returnCreditCode = null,
   taxBreakdown = null
 }) => {
   const normalizedPaymentMethod = validateAtomicCheckoutInput({
@@ -115,11 +116,16 @@ export const buildAtomicCheckoutPayload = ({
     paymentAmounts
   });
 
+  const credit = Number(paymentAmounts?.ReturnCredit || 0);
+  if (credit > 0 && (!selectedUser?.id || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(returnCreditCode || ''))) {
+    throw new Error('Select the customer and verify the return credit code.');
+  }
   const change = (Math.round(Number(paidAmount) * 100) - Math.round(Number(totalAmount) * 100)) / 100;
   const tenders = paymentAmounts ? {
     cash: (Math.round(Number(paymentAmounts.Cash || 0) * 100) - Math.round(change * 100)) / 100,
     upi: Number(paymentAmounts.UPI || 0),
-    card: Number(paymentAmounts.Card || 0)
+    card: Number(paymentAmounts.Card || 0),
+    ...(credit > 0 && {return_credit:credit})
   } : undefined;
 
   return {
@@ -188,7 +194,8 @@ export const buildAtomicCheckoutPayload = ({
       change,
       tenders,
       method: normalizedPaymentMethod,
-      reference_no: referenceNo
+      reference_no: referenceNo,
+      ...(credit > 0 && {return_credit_code:returnCreditCode.toLowerCase()})
     }
   };
 };

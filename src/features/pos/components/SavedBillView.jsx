@@ -100,12 +100,12 @@ export default function SavedBillView({onClose}) {
       <div className="max-h-[32dvh] min-h-28 overflow-auto rounded-lg border">
         <table className="w-full min-w-[780px] border-collapse text-left text-xs">
           <caption className="sr-only">Saved counter bills</caption>
-          <thead className="sticky top-0 bg-blue-950 text-white"><tr>{['Bill No.','Date / time (IST)','Customer','Mobile','Cash','UPI','Card','Bill Amt','Status'].map(x=><th key={x} scope="col" className="whitespace-nowrap p-2">{x}</th>)}</tr></thead>
+          <thead className="sticky top-0 bg-blue-950 text-white"><tr>{['Bill No.','Date / time (IST)','Customer','Mobile','Cash','UPI','Card','Store credit','Bill Amt','Status'].map(x=><th key={x} scope="col" className="whitespace-nowrap p-2">{x}</th>)}</tr></thead>
           <tbody>{bills.map(row=><tr key={row.id} onClick={()=>void choose(row)} className={selected===row.id?'cursor-pointer border-b bg-blue-100':'cursor-pointer border-b hover:bg-blue-50'}>
             <td className="px-2"><button type="button" aria-pressed={selected===row.id} className="min-h-10 whitespace-nowrap px-1 font-black text-blue-900" onClick={e=>{e.stopPropagation();void choose(row);}}>{row.order_number}</button></td>
             <td className="whitespace-nowrap p-2">{dt.format(new Date(row.created_at))}</td><td className="p-2">{row.customer_name||'Walk-in'}</td>
             <td className="p-2">{row.customer_mobile||'—'}</td><td className="p-2 tabular-nums">{money(row.tenders?.cash)}</td><td className="p-2 tabular-nums">{money(row.tenders?.upi)}</td>
-            <td className="p-2 tabular-nums">{money(row.tenders?.card)}</td><td className="p-2 font-black tabular-nums">{money(row.total_amount)}</td><td className="p-2">{row.order_status||row.payment_status}</td>
+            <td className="p-2 tabular-nums">{money(row.tenders?.card)}</td><td className="p-2 tabular-nums">{money(row.tenders?.return_credit)}</td><td className="p-2 font-black tabular-nums">{money(row.total_amount)}</td><td className="p-2">{row.order_status||row.payment_status}</td>
           </tr>)}</tbody>
         </table>
         {loading && <p role="status" className="p-3 text-sm">Loading saved bills…</p>}

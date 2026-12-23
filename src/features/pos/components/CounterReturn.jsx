@@ -15,6 +15,7 @@ const errors = {
   POS_RETURN_REQUEST_CONFLICT: 'The saved request does not match. Review the bill history before continuing.'
 };
 const style = 'min-h-11 rounded-lg border border-slate-300 px-3 font-bold disabled:opacity-50';
+const refundLabels={pending:'Refund pending',refunded:'Refund recorded',credited:'Store credit issued',not_required:'No refund required'};
 const rupees = amount => Number(amount).toLocaleString('en-IN',{style:'currency',currency:'INR'});
 
 export default function CounterReturn({ bill, user, onClose, db = supabase }) {
@@ -66,7 +67,7 @@ export default function CounterReturn({ bill, user, onClose, db = supabase }) {
         p_lines:operation.lines,p_reason:operation.reason,p_request:operation.key
       });
       if(failure) throw failure;
-      if(!/^[1-9]\d*$/.test(data?.id) || data?.amount==null || !['pending','not_required'].includes(data.refund_status)) {
+      if(!/^[1-9]\d*$/.test(data?.id) || data?.amount==null || !refundLabels[data.refund_status]) {
         throw new Error('Return result was not confirmed.');
       }
       setResult(data);
@@ -85,7 +86,7 @@ export default function CounterReturn({ bill, user, onClose, db = supabase }) {
       {!loading && !result && !request && <button type="button" className={style} onClick={reload}>Refresh quantities</button>}
       {result && <div role="status" className="rounded bg-green-50 p-4 text-green-950">
         Return #{result.id} saved · {rupees(result.amount)} · {result.refund_status==='pending'
-          ? 'Refund pending; no money was sent.' : 'No refund required.'}
+          ? 'Refund pending; no money was sent.' : refundLabels[result.refund_status]}
       </div>}
       {request && !result && <p className="rounded bg-amber-50 p-3">An earlier request may already be saved. Retry the same request to confirm it without repeating the return.</p>}
       {details && !details.method && !request && <p>Split payments or bills without verified saved tenders cannot be returned here yet.</p>}
@@ -110,7 +111,7 @@ export default function CounterReturn({ bill, user, onClose, db = supabase }) {
         className={style+' bg-blue-800 text-white'}>{busy?'Saving…':request?'Retry same return':'Save return'}</button>}
       {!!details?.history.length && <section aria-label="Past returns" className="border-t pt-3">
         <h3 className="font-bold">Existing returns</h3>
-        {details.history.map(r=><p key={r.id} className="py-1">#{r.id} · {rupees(r.amount)} · {r.refund_status==='pending'?'Refund pending':'No refund required'}</p>)}
+        {details.history.map(r=><p key={r.id} className="py-1">#{r.id} · {rupees(r.amount)} · {refundLabels[r.refund_status]||'Check status'}</p>)}
       </section>}
     </form>
   </CounterDialog>;

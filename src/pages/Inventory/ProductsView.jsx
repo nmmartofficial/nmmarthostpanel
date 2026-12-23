@@ -15,6 +15,7 @@ import StockAdjustmentDialog from '../../components/StockAdjustmentDialog';
 import PhysicalCountDialog from '../../components/PhysicalCountDialog';
 import BulkProductEntry from './BulkProductEntry';
 import CounterDialog from '../../features/pos/components/CounterDialog';
+import {canReadProductCosts} from '../../utils/productCostPrivacy';
 
 // --- Validation Helpers
 const validatePercent = (value) => {
@@ -233,7 +234,8 @@ const newProductDraft = (unit, barcode = '') => ({
   unitcode: unit
 });
 
-export default function ProductsView({ products = [], categories = [], brands = [], subcategories = [], units = [], filter, uploadImage, fetchInitialData, setLoading, createOnly = false, initialBarcode = '', onCloseCreate, canCreate = false }) {
+export default function ProductsView({ products = [], categories = [], brands = [], subcategories = [], units = [], filter, uploadImage, fetchInitialData, setLoading, createOnly = false, initialBarcode = '', onCloseCreate, canCreate = false, currentUser }) {
+  const showCosts=canReadProductCosts(currentUser);
   const [isBulkMode, setIsBulkMode] = useState(() => {
     try {
       return localStorage.getItem(BULK_ENTRY_MODE_KEY) === 'true';
@@ -704,8 +706,8 @@ export default function ProductsView({ products = [], categories = [], brands = 
         online_rate: Number(formData.sale_rate ?? formData.onlinerate),
         sale_rate: Number(formData.sale_rate ?? formData.onlinerate),
         onlinerate: Number(formData.sale_rate ?? formData.onlinerate),
-        purchase_rate: formData.purcrate || formData.purchase_rate || 0,
-        purcrate: formData.purcrate || formData.purchase_rate || 0,
+        ...(showCosts && {purchase_rate: formData.purcrate || formData.purchase_rate || 0,
+          purcrate: formData.purcrate || formData.purchase_rate || 0}),
         stock: formData.stock ?? formData.opstock ?? 0,
         opstock: formData.stock ?? formData.opstock ?? 0,
         discount_pct: appDiscount(formData),
@@ -1018,10 +1020,10 @@ export default function ProductsView({ products = [], categories = [], brands = 
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Mrp</label>
                       <input type="number" value={formData.mrp || 0} onChange={(e) => setFormData({ ...formData, mrp: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none" />
                     </div>
-                    <div className="md:col-span-2 space-y-1.5">
+                    {showCosts && <div className="md:col-span-2 space-y-1.5">
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Purchase Rate</label>
                       <input type="number" value={formData.purcrate || formData.purchase_rate || 0} onChange={(e) => setFormData({ ...formData, purcrate: e.target.value, purchase_rate: e.target.value })} className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-900 focus:border-blue-500 outline-none" />
-                    </div>
+                    </div>}
                     <div className="md:col-span-2 space-y-1.5">
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Gst %</label>
                       <input
@@ -1150,6 +1152,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
   if (isBulkMode) {
     return (
       <BulkProductEntry
+        currentUser={currentUser}
         products={products}
         categories={categories}
         brands={brands}
@@ -1364,7 +1367,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
                     <div className="flex flex-col items-center">
                       <span className="text-[11px] font-black text-blue-700">App: ₹{appPrice(product)}</span>
                       <span className="text-[9px] text-slate-400 line-through font-bold">MRP: ₹{product.mrp}</span>
-                      <span className="text-[9px] text-slate-500 font-bold">Purc: ₹{getVal('purcrate', 'purchase_rate') || 0}</span>
+                      {showCosts && <span className="text-[9px] text-slate-500 font-bold">Purc: ₹{getVal('purcrate', 'purchase_rate') ?? '—'}</span>}
                     </div>
                   </td>
                   <td className="px-4 py-3 text-center">
@@ -1556,12 +1559,12 @@ export default function ProductsView({ products = [], categories = [], brands = 
                   {filteredProducts.reduce((sum, p) => sum + (parseFloat(p.stock) || 0), 0).toLocaleString()}
                 </p>
               </div>
-              <div className="space-y-1 border-l border-slate-800 pl-10">
+              {showCosts && <div className="space-y-1 border-l border-slate-800 pl-10">
                 <p className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Inventory Value (Purchase)</p>
                 <p className="text-xl font-black text-amber-400">
                   ₹{filteredProducts.reduce((sum, p) => sum + ((parseFloat(p.stock) || 0) * (parseFloat(p.purcrate || p.purchase_rate) || 0)), 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
-              </div>
+              </div>}
               <div className="space-y-1 border-l border-slate-800 pl-10">
                 <p className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Inventory Value (Sale)</p>
                 <p className="text-xl font-black text-blue-400">
@@ -1576,10 +1579,10 @@ export default function ProductsView({ products = [], categories = [], brands = 
                   'Barcode': p.barcode,
                   'Stock': p.stock,
                   'Unit': p.unit_name,
-                  'Purchase Rate': p.purcrate || p.purchase_rate,
+                  ...(showCosts && {'Purchase Rate': p.purcrate || p.purchase_rate}),
                   'App Price': appPrice(p),
                   'Sale Rate': p.sale_rate ?? p.onlinerate,
-                  'Purchase Value': (parseFloat(p.stock) || 0) * (parseFloat(p.purcrate || p.purchase_rate) || 0),
+                  ...(showCosts && {'Purchase Value': (parseFloat(p.stock) || 0) * (parseFloat(p.purcrate || p.purchase_rate) || 0)}),
                   'Sale Value': (parseFloat(p.stock) || 0) * (parseFloat(p.sale_rate ?? p.onlinerate) || 0)
                 }));
                 import('../../erpController').then(m => m.exportToExcel(data, `Inventory_Valuation_${new Date().toISOString().split('T')[0]}`));

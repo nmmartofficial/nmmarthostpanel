@@ -142,3 +142,15 @@ test('includes tax, promotion and one-time override approval data in the checkou
   assert.equal(payload.order_header.manual_discount_approval_id, 'discount-approval');
   assert.equal(payload.items[0].override_approval_id, 'price-approval');
 });
+
+test('keeps return credit as a distinct tender with change from cash only', () => {
+  const code = '00000000-0000-4000-8000-000000000012';
+  const base = {cart:[{id:9,sale_rate:100,quantity:1}],subtotal:100,totalAmount:100,
+    paymentMethod:'mixed',paidAmount:110,paymentAmounts:{Cash:70,UPI:0,Card:0,ReturnCredit:40}};
+  assert.throws(()=>buildAtomicCheckoutPayload({...base,returnCreditCode:code}),/Select the customer/);
+  const payload=buildAtomicCheckoutPayload({...base,selectedUser:{id:202},returnCreditCode:code});
+  assert.deepEqual(payload.payment.tenders,{cash:60,upi:0,card:0,return_credit:40});
+  assert.equal(payload.payment.return_credit_code,code);
+  assert.equal(payload.payment.change,10);
+  assert.equal(payload.order_header.total_amount,100);
+});

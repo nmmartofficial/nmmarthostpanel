@@ -1,12 +1,13 @@
 import { billingMessage } from '../utils/pos/calculations';
-import React, { memo } from 'react';
+import React, { memo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, RefreshCw } from 'lucide-react';
 import { cn } from '../utils/helpers';
 import { usePOS } from '../context';
+import { supabase } from '../supabase';
 import { getPaymentMethod } from '../utils/pos';
 
-const PaymentDialog = memo(() => {
+const PaymentDialog = memo(({ db = supabase }) => {
   const {
     showPaymentModal,
     setShowPaymentModal,
@@ -15,6 +16,7 @@ const PaymentDialog = memo(() => {
     totalGst,
     flatDiscountVal,
     cashInputRef,
+    currentUser, selectedUser, returnCredit, setReturnCredit,
     paymentAmounts,
     setPaymentAmounts,
     setPaymentError,
@@ -30,6 +32,34 @@ const PaymentDialog = memo(() => {
     checkoutStep
   } = usePOS();
 
+  const [codeInput,setCodeInput]=useState(''),[creditStatus,setCreditStatus]=useState(''),[checking,setChecking]=useState(false);
+  const quote=useRef(0);
+  const creditForCustomer=returnCredit && String(returnCredit.customer)===String(selectedUser?.id) ? returnCredit : null;
+  const clearCredit=()=>{
+    quote.current++;setChecking(false);setReturnCredit(null);
+    setPaymentAmounts(current=>({...current,ReturnCredit:0}));
+  };
+  const lookupCredit=async()=>{
+    const code=codeInput.trim();
+    if(!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(code)||!selectedUser?.id){
+      setCreditStatus('Select the customer and enter the full store credit code.');return;
+    }
+    const seq=++quote.current;
+    const customer=selectedUser.id;
+    setChecking(true);setCreditStatus('');
+    try {
+      const {data,error}=await db.rpc('pos_return_credit_balance',{
+        p_tenant_id:currentUser.tenant_id,p_company_code:currentUser.company_code,p_customer_id:customer,p_code:code
+      });
+      if(seq!==quote.current)return;
+      if(error || !Number.isFinite(Number(data)) || Number(data)<=0)throw new Error('Credit unavailable.');
+      setReturnCredit({code,customer,balance:Number(data)});
+      setCreditStatus('Code verified for this customer. Enter the amount to apply.');
+    } catch {
+      if(seq===quote.current)setCreditStatus('Store credit not available for this customer, or the balance was already used.');
+    } finally {if(seq===quote.current)setChecking(false);}
+  };
+
   const updatePaymentAmount = (method, value) => {
     setPaymentAmounts((current) => ({ ...current, [method]: value }));
     setPaymentError('');
@@ -39,7 +69,7 @@ const PaymentDialog = memo(() => {
     INVALID_PAYMENT_TOTAL: 'The payable total is invalid.',
     INVALID_PAYMENT_AMOUNT: 'Enter non-negative amounts with up to two decimal places.',
     INVALID_PAYMENT_METHOD: 'This payment method is not supported.',
-    NON_CASH_PAYMENT_EXCEEDS_TOTAL: 'UPI and card amounts cannot exceed the payable total.',
+    NON_CASH_PAYMENT_EXCEEDS_TOTAL: 'Non-cash payments cannot exceed the payable total.',
     INSUFFICIENT_PAYMENT: `Insufficient payment: ₹${Math.max(0, Number(finalTotal) - paidTotal).toFixed(2)} remaining`
   };
 
@@ -119,6 +149,19 @@ const PaymentDialog = memo(() => {
                         }}
                       />
                     </div>
+                    {selectedUser?.id && <details className="rounded-xl border p-3">
+                      <summary className="cursor-pointer font-bold">Use return store credit</summary>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <input aria-label="Store credit code" placeholder="Store credit code" className="min-h-10 flex-1 rounded border px-2"
+                          value={codeInput} onChange={e=>{setCodeInput(e.target.value);clearCredit();setCreditStatus('');}} />
+                        <button type="button" className="min-h-10 rounded border px-3 font-bold" disabled={checking||isProcessing} onClick={lookupCredit}>{checking?'Checking…':'Verify code'}</button>
+                      </div>
+                      {creditStatus&&<p role="status" className="mt-2 text-sm">{creditStatus}</p>}
+                      {creditForCustomer&&<label className="mt-2 block text-sm">Credit to apply (balance ₹{creditForCustomer.balance.toFixed(2)})
+                        <input type="number" min="0" max={creditForCustomer.balance} step="0.01" className="ml-2 min-h-10 w-28 rounded border px-2"
+                          value={paymentAmounts.ReturnCredit||''} onChange={e=>updatePaymentAmount('ReturnCredit',e.target.value)} />
+                      </label>}
+                    </details>}
                   </div>
                   <div className="flex flex-col gap-4">
                     <p className="text-center text-xs font-semibold text-slate-500">
@@ -135,7 +178,7 @@ const PaymentDialog = memo(() => {
                     </div>
                     <button
                       onClick={handleCompletePayment}
-                      disabled={isProcessing || !isPaymentValid}
+                      disabled={isProcessing || !isPaymentValid || (Number(paymentAmounts.ReturnCredit)>0 && (!creditForCustomer || Number(paymentAmounts.ReturnCredit)>creditForCustomer.balance))}
                       className={cn(
                         "w-full bg-primary-600 text-white rounded-2xl font-black uppercase shadow-xl hover:bg-primary-700 disabled:bg-slate-200 transition-all",
                         isTouchMode ? "py-8 text-xl" : "py-5"

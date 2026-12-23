@@ -177,7 +177,7 @@ export const GlobalProvider = ({ children, currentUser }) => {
             forceFull: options?.fullProductRefresh === true || options?.fullRefresh === true,
             fetchFull: () => dbSync.fetchProducts({ includeDeleted }),
             fetchDelta: (updatedAfter) => dbSync.fetchProductsUpdatedSince(updatedAfter)
-          });
+          }).then(dbSync.fillProductCosts);
         })()
         : dbSync.fetch(DB_SCHEMA.PRODUCTS.table, productsQuery);
 

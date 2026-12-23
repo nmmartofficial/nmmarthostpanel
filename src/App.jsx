@@ -27,6 +27,7 @@ import { storeZone } from './utils/reporting';
 import { mayOpenTab } from './utils/workspaceAccess';
 import { getTabIdFromRouteSegment, getTabRouteSegment } from './utils/tabRoutes';
 import { dbSync } from './dbSync';
+import { canReadProductCosts, withoutProductCosts } from './utils/productCostPrivacy';
 import { DB_SCHEMA, roleForAdmin } from './dbSchema';
 import { handleERPAction, ERP_MODULES, ACTION_TYPES, parseERPCSV, exportToExcel } from './erpController';
 import { supabase, isSupabaseMock } from './supabase';
@@ -872,7 +873,7 @@ export default function App({ company, isTenantMode, companySlug }) {
         forceFull: query?.forceFull === true || query?.fullRefresh === true,
         fetchFull: () => dbSync.fetchProducts({ includeDeleted }),
         fetchDelta: (updatedAfter) => dbSync.fetchProductsUpdatedSince(updatedAfter)
-      });
+      }).then(dbSync.fillProductCosts);
     });
     inventoryFetchPromiseRef.current = request;
     try {
@@ -1508,7 +1509,14 @@ export default function App({ company, isTenantMode, companySlug }) {
               smartSync.invalidateResource(resource);
               return;
             }
-            const result = applyInventoryRealtimeChange(productsRef.current, payload, {
+            const existing=payload?.new && productsRef.current.find(p=>String(p.id)===String(payload.new.id));
+            const withCosts=canReadProductCosts(authUser);
+            const incoming=payload?.new && String(payload.new.tenant_id)==='1' && payload.new.company_code==='NMM001'
+              ? {...payload,new:{...withoutProductCosts(payload.new),...(withCosts && existing && {
+                purchase_rate:existing.purchase_rate,purcrate:existing.purcrate,cost_price:existing.cost_price
+              })}}
+              : payload;
+            const result = applyInventoryRealtimeChange(productsRef.current, incoming, {
               scope: smartSyncScope,
               includeDeleted: productsIncludeDeletedRef.current
             });
@@ -1544,6 +1552,7 @@ export default function App({ company, isTenantMode, companySlug }) {
               const rows = commitInventoryRows(result.rows);
               setStats((previous) => ({ ...previous, products: rows.length }));
               smartSync.publishResourceUpdates({ [resource]: rows });
+              if(withCosts && !isDelete) smartSync.invalidateResource(resource);
             }
             return;
           }
@@ -1573,7 +1582,7 @@ export default function App({ company, isTenantMode, companySlug }) {
       manager.clear();
       releaseRegistrations.forEach((release) => release());
     };
-  }, [activeSyncResources, authLoading, commitInventoryRows, isAuthorized, refreshSyncResource, smartSyncScope]);
+  }, [activeSyncResources, authLoading, authUser, commitInventoryRows, isAuthorized, refreshSyncResource, smartSyncScope]);
 
   // Load the authenticated tenant once; later updates use scoped Realtime and targeted refreshes.
   useEffect(() => {

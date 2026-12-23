@@ -123,6 +123,7 @@ function POSViewContent({
   }, [products]);
 
   // --- Payment, Checkout & Dialog States ---
+  const [returnCredit, setReturnCredit] = useState(null);
   const [paymentAmounts, setPaymentAmounts] = useState({ Cash: 0, UPI: 0, Card: 0 });
   const [paymentError, setPaymentError] = useState('');
   const cashInputRef = useRef(null);
@@ -358,6 +359,7 @@ function POSViewContent({
     setCustomerInfo({ name: '', mob: '', add: '' });
     setSelectedCartId(null);
     setPaymentAmounts({ Cash: 0, UPI: 0, Card: 0 });
+    setReturnCredit(null);
     setBillDiscount(0);
     setFlatDiscount(0);
     setCouponCode('');
@@ -792,7 +794,13 @@ function POSViewContent({
       toast.error('Local POS Test Mode - Live checkout is disabled.');
       return;
     }
-    const selectedPaymentMethod = pMethod || getPaymentMethod(paymentAmounts);
+    const creditAmount=Number(paymentAmounts.ReturnCredit || 0);
+    if (creditAmount>0 && (!returnCredit || String(returnCredit.customer)!==String(selectedUser?.id) || creditAmount>returnCredit.balance)) {
+      return toast.error('Verify return credit for the selected customer before taking payment.');
+    }
+    const selectedPaymentMethod = creditAmount>0
+      ? getPaymentMethod({...paymentAmounts,Cash:Math.max(0,Number(paymentAmounts.Cash||0)-changeReturn)})
+      : pMethod || getPaymentMethod(paymentAmounts);
     if (!isPaymentValid) {
       const messages = {
         INVALID_PAYMENT_TOTAL: 'The payable total is invalid.',
@@ -822,6 +830,7 @@ function POSViewContent({
           paymentMethod: selectedPaymentMethod,
           paidAmount: paidTotal,
           paymentAmounts,
+          returnCreditCode:returnCredit?.code,
           totalGst: totalGst,
           roundOff: roundOff,
           transactionId: null,
@@ -873,7 +882,7 @@ function POSViewContent({
       toast.error(error.message);
       setCheckoutStep('idle');
     }
-  }, [allowNegativeStock, touchSaleV2Enabled,pendingCheckout,holdResumeRequest, products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, completeSavedCheckout]);
+  }, [changeReturn,returnCredit,allowNegativeStock, touchSaleV2Enabled,pendingCheckout,holdResumeRequest, products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, completeSavedCheckout]);
 
   const handleCompletePayment = useCallback(() => handleCheckout(getPaymentMethod(paymentAmounts)), [handleCheckout, paymentAmounts]);
 
@@ -968,7 +977,7 @@ function POSViewContent({
     selectedProduct, setSelectedProduct, showSearchDropdown, setShowSearchDropdown,
     selectedIndex, setSelectedIndex, selectedCartId, setSelectedCartId,
     lastAddedId, setLastAddedId,
-    paymentAmounts, setPaymentAmounts, paymentError, setPaymentError,
+    returnCredit, setReturnCredit, paymentAmounts, setPaymentAmounts, paymentError, setPaymentError,
     checkoutStep, setCheckoutStep, showReceiptDialog, setShowReceiptDialog,
     printStatus, setPrintStatus, showVoidDialog, setShowVoidDialog,
     voidForm, setVoidForm, isVoiding, setIsVoiding,
@@ -1029,7 +1038,7 @@ function POSViewContent({
     cart, customerInfo, searchTerm, activeCategory, billDiscount,
     deliveryChargePercent, flatDiscount, selectedProduct, showSearchDropdown,
     selectedIndex, selectedCartId, lastAddedId,
-    paymentAmounts, paymentError, paymentValidationError, checkoutStep, showReceiptDialog,
+    returnCredit, paymentAmounts, paymentError, paymentValidationError, checkoutStep, showReceiptDialog,
     printStatus, showVoidDialog, voidForm, isVoiding,
     showDiscountPanel, discountInput, isTouchMode, showKeypad,
     keypadContext, showOverride, overrideAction, overrideData,

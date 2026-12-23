@@ -53,7 +53,7 @@ export const summarizePOSPaymentAmounts = (paymentAmounts = {}, payableAmount) =
   }
 
   const amounts = {};
-  for (const method of ['Cash', 'UPI', 'Card']) {
+  for (const method of ['Cash', 'UPI', 'Card', 'ReturnCredit']) {
     const rawAmount = paymentAmounts?.[method];
     const empty = rawAmount == null || (typeof rawAmount === 'string' && !rawAmount.trim());
     const amount = empty ? 0 : Number(rawAmount);
@@ -70,7 +70,7 @@ export const summarizePOSPaymentAmounts = (paymentAmounts = {}, payableAmount) =
   }
 
   const unsupportedTender = Object.entries(paymentAmounts || {}).some(([method, amount]) => (
-    !['Cash', 'UPI', 'Card'].includes(method)
+    !['Cash', 'UPI', 'Card', 'ReturnCredit'].includes(method)
     && amount != null
     && String(amount).trim() !== ''
     && Number(amount) !== 0
@@ -85,12 +85,12 @@ export const summarizePOSPaymentAmounts = (paymentAmounts = {}, payableAmount) =
     };
   }
 
-  const paidTotal = money(new Decimal(amounts.Cash).plus(amounts.UPI).plus(amounts.Card));
+  const paidTotal = money(new Decimal(amounts.Cash).plus(amounts.UPI).plus(amounts.Card).plus(amounts.ReturnCredit));
   if (!validTender(paidTotal)) {
     return { isValid: false, error: 'INVALID_PAYMENT_AMOUNT', paidTotal: 0, changeReturn: 0, remainingToPay: payable };
   }
-  const digitalTender = roundTo(amounts.UPI + amounts.Card, 2);
-  const paymentMethod = getPaymentMethod(amounts);
+  const digitalTender = roundTo(amounts.UPI + amounts.Card + amounts.ReturnCredit, 2);
+  const paymentMethod = getPaymentMethod(amounts.ReturnCredit>0 ? {...amounts,Cash:Math.min(amounts.Cash,Math.max(0,payable-digitalTender))} : amounts);
   const remainingToPay = roundTo(Math.max(0, payable - paidTotal), 2);
   if (digitalTender > roundTo(payable, 2)) {
     return {
@@ -571,11 +571,11 @@ export const calcShiftStats = (sessionOrders) => {
  * Determines payment method based on amounts
  */
 export const getPaymentMethod = (paymentAmounts) => {
-  const { Cash, UPI, Card, Credit } = paymentAmounts || {};
+  const { Cash, UPI, Card, Credit, ReturnCredit } = paymentAmounts || {};
   const hasCash = toFloat(Cash) > 0;
   const hasUPI = toFloat(UPI) > 0;
   const hasCard = toFloat(Card) > 0;
-  const hasCredit = toFloat(Credit) > 0;
+  const hasCredit = toFloat(Credit) > 0 || toFloat(ReturnCredit) > 0;
 
   const count = [hasCash, hasUPI, hasCard, hasCredit].filter(Boolean).length;
   if (count > 1) return 'mixed';

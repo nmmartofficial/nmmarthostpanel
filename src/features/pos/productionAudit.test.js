@@ -316,18 +316,18 @@ test('return UI calls the scoped atomic RPC and labels refunds as pending reques
   const ordersView = read('src/pages/Orders/OrdersView.jsx');
   const statusMigration = read('supabase/legacy-sql/20261005__secure_order_status_updates.sql');
   const step7Migration = read('supabase/legacy-sql/20261020__pos_step7_returns_refunds_shifts.sql');
-  const returnHandlerStart = ordersView.indexOf('const handleReturnOrder');
-  const returnHandlerEnd = ordersView.indexOf('/*\n   * ============================================================\n   * RENDER', returnHandlerStart);
-  const returnHandler = ordersView.slice(returnHandlerStart, returnHandlerEnd);
+  const counterReturn = read('src/features/pos/components/CounterReturn.jsx');
 
   assert.match(returnDialog, /Returns and refunds are unavailable/);
   assert.match(returnDialog, /No return or payment has been\s+processed/);
   assert.doesNotMatch(returnDialog, /mockInvoice|onProcessReturn|Process Return/);
-  assert.match(ordersView, /pos_order_returnable_items/);
-  assert.match(returnHandler, /process_pos_return/);
-  assert.match(returnHandler, /p_idempotency_key/);
-  assert.match(ordersView, /refund request; it does not confirm money transfer/);
-  assert.match(ordersView, /restockable: item\.restockable === true/);
+  assert.match(ordersView, /counterReturnAvailability/);
+  assert.match(ordersView, /<CounterReturn /);
+  assert.doesNotMatch(ordersView, /pos_order_returnable_items|process_pos_return/);
+  assert.match(counterReturn, /pos_counter_return_details/);
+  assert.match(counterReturn, /pos_counter_return_save/);
+  assert.match(counterReturn, /p_request:operation.key/);
+  assert.match(counterReturn, /no money was sent/i);
   assert.match(step7Migration, /POS_RETURN_QUANTITY_EXCEEDS_REMAINING/);
   assert.match(step7Migration, /refund_status.*'pending'/);
   assert.match(step7Migration, /IF \(v_input->>'restockable'\)::BOOLEAN IS TRUE THEN/);

@@ -19,6 +19,8 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '../../utils/helpers';
 import { handleERPAction, ACTION_TYPES, parseERPCSV } from '../../erpController';
+import {dbSync} from '../../dbSync';
+import {canReadProductCosts,withoutProductCosts} from '../../utils/productCostPrivacy';
 import { DB_SCHEMA } from '../../dbSchema';
 
 const SESSION_STORAGE_ITEMS_KEY = 'nm_bulk_entry_session_items';
@@ -62,8 +64,10 @@ export default function BulkProductEntry({
   subcategories = [],
   uploadImage,
   fetchInitialData,
-  onClose
+  onClose,
+  currentUser
 }) {
+  const showCosts=canReadProductCosts(currentUser);
   // =========================================================
   // SEARCH / SCANNER STATE
   // =========================================================
@@ -85,7 +89,7 @@ export default function BulkProductEntry({
   const [sessionItems, setSessionItems] = useState(() => {
     try {
       const saved = localStorage.getItem(SESSION_STORAGE_ITEMS_KEY);
-      return saved ? JSON.parse(saved) : [];
+      return saved ? JSON.parse(saved).map(withoutProductCosts) : [];
     } catch {
       return [];
     }
@@ -326,7 +330,7 @@ export default function BulkProductEntry({
           ...rest
         } = item;
 
-        return rest;
+        return withoutProductCosts(rest);
       });
 
       localStorage.setItem(
@@ -2206,15 +2210,10 @@ const resolveSubcategoryName = () => {
                     item.mrp
                   ) || 0,
 
-                purchase_rate:
-                  parseFloat(
-                    item.purchase_rate
-                  ) || 0,
-
-                purcrate:
-                  parseFloat(
-                    item.purchase_rate
-                  ) || 0,
+                ...(showCosts && item.purchase_rate != null && String(item.purchase_rate).trim()!=='' && {
+                  purchase_rate: parseFloat(item.purchase_rate)||0,
+                  purcrate: parseFloat(item.purchase_rate)||0
+                }),
 
                 sale_rate:
                   parseFloat(
@@ -2379,12 +2378,13 @@ const resolveSubcategoryName = () => {
                 );
               }
 
-              // dbSync.update returns the updated row. Verify that response
-              // locally instead of issuing another read for every product.
-              const freshProd =
-                Array.isArray(res.data)
-                  ? res.data[0]
-                  : res.data;
+              const publicRow = Array.isArray(res.data) ? res.data[0] : res.data;
+              // Protected costs are absent from the public INSERT/UPDATE response.
+              let freshProd=publicRow;
+              if (publicRow && publicRow.purchase_rate==null && updatePayload.purchase_rate!=null) {
+                try { [freshProd]=await dbSync.fillProductCosts([publicRow]); }
+                catch {throw new Error('Item details saved; cost could not be verified. Refresh Item Master before retrying.');}
+              }
 
               console.log(
                 `[BULK SAVE] FRESH DATABASE VERIFICATION`,
@@ -2397,9 +2397,6 @@ const resolveSubcategoryName = () => {
 
                   savedItname:
                     freshProd?.itname,
-
-                  savedPurchaseRate:
-                    freshProd?.purchase_rate,
 
                   savedSaleRate:
                     freshProd?.sale_rate,
@@ -2438,7 +2435,7 @@ const resolveSubcategoryName = () => {
                 freshProd.itname ===
                   updatePayload.itname;
 
-              const isPurcVerified =
+              const isPurcVerified = updatePayload.purchase_rate==null ||
                 Math.abs(
                   (
                     freshProd.purchase_rate ||
@@ -3955,10 +3952,8 @@ const resolveSubcategoryName = () => {
                       <input
                         type="number"
                         step="0.01"
-                        value={
-                          item.purchase_rate ||
-                          0
-                        }
+                        disabled={!showCosts}
+                        value={showCosts ? item.purchase_rate ?? '' : ''}
                         onChange={(
                           e
                         ) =>
@@ -4681,10 +4676,8 @@ const resolveSubcategoryName = () => {
                           <input
                             type="number"
                             step="0.01"
-                            value={
-                              item.purchase_rate ||
-                              0
-                            }
+                            disabled={!showCosts}
+                            value={showCosts ? item.purchase_rate ?? '' : ''}
                             onChange={(
                               e
                             ) =>

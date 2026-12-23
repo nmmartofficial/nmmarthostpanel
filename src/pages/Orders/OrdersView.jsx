@@ -1,8 +1,9 @@
 import { printMeasuredThermalPage } from '../../utils/pos/thermalPrintPage';
-import { reserveRequest } from '../../utils/pos/retryJournal';
+import CounterReturn from '../../features/pos/components/CounterReturn';
+import { counterReturnAvailability } from './orderCounterReturn.js';
 import { canArchive, statusOptions, isOnline } from './orderProtection.js';
 import { paymentRows } from './paymentRows.js';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Search,
   Eye,
@@ -125,15 +126,8 @@ export default function OrdersView({
   const [isEditing, setIsEditing] = useState(false);
   const [editFormData, setEditFormData] = useState({});
 
-  const [showReturnModal, setShowReturnModal] = useState(false);
-  const [returnReason, setReturnReason] = useState('');
-  const [returnableItems, setReturnableItems] = useState([]);
-  const [returnLoading, setReturnLoading] = useState(false);
-  const [returnSubmitting, setReturnSubmitting] = useState(false);
-  const [returnError, setReturnError] = useState('');
-  const [returnResult, setReturnResult] = useState(null);
-  const submittingReturn = useRef(false);
-  const returnRequestsRef = useRef(new Map());
+  const [returnOrder, setReturnOrder] = useState(null);
+  const returnAvailability = counterReturnAvailability(selectedOrder, currentUser);
 
   /*
    * ============================================================
@@ -1440,167 +1434,16 @@ return {
    * RETURN
    * ============================================================
    */
-  const openReturnModal = async (order) => {
-    setShowReturnModal(true);
-    const pendingRequest = returnRequestsRef.current.get(String(order?.id));
-    setReturnReason(pendingRequest?.payload?.p_reason || '');
-    setReturnError('');
-    setReturnResult(null);
-    setReturnableItems([]);
-    setReturnLoading(true);
-    const companyCode = order?.company_code || currentUser?.company_code;
-    const tenantId = order?.tenant_id || currentUser?.tenant_id;
-    try {
-      if (!companyCode || !tenantId) throw new Error('The order tenant/store scope is unavailable.');
-      const { data, error } = await supabase.rpc('pos_order_returnable_items', {
-        p_order_id: order.id,
-        p_company_code: companyCode,
-        p_tenant_id: tenantId
-      });
-      if (error) throw error;
-      if (!Array.isArray(data)) throw new Error('The backend returned invalid returnable-item data.');
-      const pendingLines = new Map((pendingRequest?.payload?.p_items || []).map((item) => [
-        String(item.order_item_id),
-        item
-      ]));
-      setReturnableItems(data.map((item) => {
-        const pendingLine = pendingLines.get(String(item.order_item_id));
-        return {
-          ...item,
-          return_quantity: pendingLine ? String(pendingLine.quantity) : '',
-          restockable: pendingLine?.restockable === true
-        };
-      }));
-    } catch (error) {
-      console.error('Returnable order items load failed:', error);
-      setReturnError(error?.message || 'Unable to load returnable items.');
-    } finally {
-      setReturnLoading(false);
-    }
+  const openReturnModal = (order) => {
+    if (counterReturnAvailability(order, currentUser).allowed) setReturnOrder(order);
   };
 
-  const handleReturnOrder = async (event) => {
-    event.preventDefault();
-    if (submittingReturn.current || returnSubmitting || returnResult) return;
-    const requestedItems = returnableItems
-      .filter((item) => Number(item.return_quantity) > 0)
-      .map((item) => ({
-        order_item_id: Number(item.order_item_id),
-        quantity: Number(item.return_quantity),
-        restockable: item.restockable === true
-      }));
-    if (!requestedItems.length) {
-      setReturnError('Enter a return quantity for at least one item.');
-      return;
-    }
-    if (returnableItems.some((item) => (
-      Number(item.return_quantity) > 0 && (!Number.isFinite(Number(item.remaining_quantity))
-        || Number(item.return_quantity) > Number(item.remaining_quantity))
-    ))) {
-      setReturnError('A return quantity exceeds the remaining quantity sold.');
-      return;
-    }
-    if (!returnReason.trim()) {
-      setReturnError('A return reason is required.');
-      return;
-    }
-    if (requestedItems.some((item) => (
-      !Number.isFinite(item.quantity)
-      || item.quantity <= 0
-      || !Number.isSafeInteger(item.order_item_id)
-    ))) {
-      setReturnError('Return quantities are invalid.');
-      return;
-    }
-
-    submittingReturn.current = true;
-    setReturnSubmitting(true);
-    setReturnError('');
-    try {
-      const companyCode = selectedOrder?.company_code || currentUser?.company_code;
-      const tenantId = selectedOrder?.tenant_id || currentUser?.tenant_id;
-      if (!companyCode || !tenantId) throw new Error('The order tenant/store scope is unavailable.');
-      const requestPayload = {
-        p_order_id: selectedOrder.id,
-        p_company_code: companyCode,
-        p_tenant_id: tenantId,
-        p_items: requestedItems,
-        p_reason: returnReason.trim()
-      };
-      const signature = JSON.stringify(requestPayload);
-      const orderKey = String(selectedOrder.id);
-      let pendingRequest = returnRequestsRef.current.get(orderKey);
-      if (pendingRequest && pendingRequest.signature !== signature) {
-        throw new Error('A prior return response may be pending. Retry the unchanged request so the backend can safely confirm its result.');
-      }
-      if (!pendingRequest) {
-        const randomUUID = globalThis.crypto?.randomUUID;
-        if (typeof randomUUID !== 'function') {
-          throw new Error('Secure request IDs are unavailable in this browser.');
-        }
-        pendingRequest = {
-          signature,
-          key: randomUUID.call(globalThis.crypto),
-          payload: requestPayload
-        };
-        returnRequestsRef.current.set(orderKey, pendingRequest);
-      }
-      if (String(currentUser?.tenant_id) !== String(tenantId) || companyCode !== currentUser?.company_code) {
-        throw new Error('Select an order from your active store.');
-      }
-      const journal = await reserveRequest(currentUser, 'return.' + orderKey, requestPayload, pendingRequest.key);
-      if (journal.changed) {
-        returnRequestsRef.current.delete(orderKey);
-        throw new Error('Verify the earlier return. Only retry the original items and reason.');
-      }
-      pendingRequest.key = journal.key;
-      const { data, error } = await supabase.rpc('process_pos_return', {
-        ...pendingRequest.payload,
-        p_idempotency_key: pendingRequest.key
-      });
-      if (error) throw error;
-      if (!data || data.return_status !== 'accepted') {
-        throw new Error('The backend did not confirm acceptance of this return.');
-      }
-      returnRequestsRef.current.delete(orderKey);
-      setReturnResult(data);
-      journal.finish();
-      try {
-        const { data: refreshedItems, error: refreshError } = await supabase.rpc('pos_order_returnable_items', {
-          p_order_id: selectedOrder.id,
-          p_company_code: companyCode,
-          p_tenant_id: tenantId
-        });
-        if (refreshError) throw refreshError;
-        if (!Array.isArray(refreshedItems)) throw new Error('Invalid refreshed returnable-item data.');
-        setReturnableItems(refreshedItems.map((item) => ({
-          ...item,
-          return_quantity: '',
-          restockable: false
-        })));
-        await fetchInitialData?.();
-      } catch (refreshError) {
-        console.error('Accepted return follow-up refresh failed:', refreshError);
-        setReturnError(`Return accepted; refresh failed: ${refreshError?.message || 'reload order details to see current status.'}`);
-      }
-    } catch (error) {
-      console.error('POS return request failed:', error);
-      setReturnError(error?.message || 'Return request failed.');
-    } finally {
-      submittingReturn.current = false;
-      setReturnSubmitting(false);
-    }
+  const closeCounterReturn = () => {
+    setReturnOrder(null);
+    void Promise.resolve().then(() => fetchInitialData?.(true, true, {
+      resources: [DB_SCHEMA.ORDERS.table, DB_SCHEMA.PRODUCTS.table, DB_SCHEMA.INVENTORY_LOGS.table]
+    })).catch(error => console.error('Counter return data refresh failed:', error));
   };
-
-  const returnAmountPreview = returnableItems.reduce((sum, item) => {
-    const quantity = Number(item.return_quantity);
-    const soldQuantity = Number(item.sold_quantity);
-    const lineTotal = Number(item.total_amount);
-    if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(soldQuantity) || soldQuantity <= 0 || !Number.isFinite(lineTotal)) {
-      return sum;
-    }
-    return sum + (lineTotal * quantity / soldQuantity);
-  }, 0);
 
   /*
    * ============================================================
@@ -2038,15 +1881,20 @@ return {
 
                 <div className="flex items-center gap-2">
 
-                  {!isEditing && (
+                  {!isEditing && (returnAvailability.allowed ? (
                     <button
+                      type="button"
                       onClick={() => openReturnModal(selectedOrder)}
                       className="flex items-center gap-2 px-3 py-1.5 bg-orange-50 text-orange-700 rounded-lg text-[10px] font-black uppercase border border-orange-100"
                     >
                       <Undo2 size={12} />
                       Process Return
                     </button>
-                  )}
+                  ) : (
+                    <p className="max-w-48 rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-700">
+                      Return unavailable: {returnAvailability.reason}
+                    </p>
+                  ))}
 
                   {!isEditing && (
                     <button
@@ -2668,202 +2516,9 @@ return {
 
       </AnimatePresence>
 
-      {/* RETURN MODAL */}
-      <AnimatePresence>
-
-        {showReturnModal &&
-          selectedOrder && (
-
-            <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-
-              <motion.div
-                initial={{
-                  scale: 0.95,
-                  opacity: 0
-                }}
-                animate={{
-                  scale: 1,
-                  opacity: 1
-                }}
-                exit={{
-                  scale: 0.95,
-                  opacity: 0
-                }}
-                className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
-              >
-
-                <div className="p-4 bg-orange-50 border-b border-orange-200 flex items-center justify-between">
-
-                  <h3 className="text-sm font-black text-orange-800 uppercase tracking-tighter">
-                    Return Sale Items
-                  </h3>
-
-                  <button
-                    disabled={returnSubmitting}
-                    onClick={() => setShowReturnModal(false)}
-                    className="p-2 hover:bg-orange-100 rounded-lg"
-                  >
-                    <X size={18} />
-                  </button>
-
-                </div>
-
-                <form
-                  onSubmit={
-                    handleReturnOrder
-                  }
-                  className="p-6 space-y-6"
-                >
-                  <div className="bg-orange-50 p-4 rounded-xl border border-orange-100">
-
-                    <div className="flex items-center gap-3 mb-2">
-
-                      <span className="text-[9px] font-black text-slate-500 uppercase">
-                        Order #:
-                      </span>
-
-                      <span className="text-[11px] font-black text-slate-800">
-                        {selectedOrder.order_number ||
-                          selectedOrder.id}
-                      </span>
-
-                    </div>
-
-                    <div className="flex items-center gap-3">
-
-                      <span className="text-[9px] font-black text-slate-500 uppercase">
-                        Total Amount:
-                      </span>
-
-                      <span className="text-[13px] font-black text-orange-700">
-                        ₹{returnAmountPreview.toFixed(2)} estimated
-                      </span>
-
-                    </div>
-
-                  </div>
-
-                  {returnLoading ? (
-                    <p className="text-sm text-slate-500">Loading authoritative returnable quantities…</p>
-                  ) : (
-                    <div className="max-h-60 space-y-3 overflow-y-auto">
-                      {returnableItems.map((item) => (
-                        <div key={item.order_item_id} className="rounded-xl border border-slate-200 p-3">
-                          <div className="flex items-start justify-between gap-3">
-                            <div>
-                              <p className="text-xs font-black text-slate-800">{item.product_name}</p>
-                              <p className="text-[10px] text-slate-500">
-                                Sold {item.sold_quantity} · previously returned {item.returned_quantity} · remaining {item.remaining_quantity}
-                              </p>
-                            </div>
-                            <label className="text-[10px] font-bold text-slate-600">
-                              Return qty
-                              <input
-                                type="number"
-                                min="0"
-                                max={item.remaining_quantity}
-                                step="0.001"
-                                value={item.return_quantity}
-                                disabled={returnSubmitting || Number(item.remaining_quantity) <= 0}
-                                onChange={(event) => {
-                                  const value = event.target.value;
-                                  setReturnableItems((items) => items.map((row) => (
-                                    row.order_item_id === item.order_item_id
-                                      ? { ...row, return_quantity: value }
-                                      : row
-                                  )));
-                                }}
-                                className="mt-1 block w-24 rounded-lg border border-slate-200 px-2 py-1 text-xs"
-                              />
-                            </label>
-                          </div>
-                          <label className="mt-2 flex items-center gap-2 text-[10px] font-semibold text-slate-600">
-                            <input
-                              type="checkbox"
-                              checked={item.restockable}
-                              disabled={returnSubmitting || Number(item.remaining_quantity) <= 0}
-                              onChange={(event) => {
-                                const checked = event.target.checked;
-                                setReturnableItems((items) => items.map((row) => (
-                                  row.order_item_id === item.order_item_id
-                                    ? { ...row, restockable: checked }
-                                    : row
-                                )));
-                              }}
-                            />
-                            Item is inspected and resellable (restock)
-                          </label>
-                        </div>
-                      ))}
-                      {!returnableItems.length && (
-                        <p className="text-xs text-slate-500">No returnable items were found for this order.</p>
-                      )}
-                    </div>
-                  )}
-
-                  <div>
-
-                    <label className="text-[9px] font-black text-slate-800 uppercase tracking-widest ml-1">
-                      Reason for Return
-                    </label>
-
-                    <textarea
-                      disabled={returnSubmitting || returnResult !== null}
-                      value={
-                        returnReason
-                      }
-                      onChange={(e) =>
-                        setReturnReason(
-                          e.target.value
-                        )
-                      }
-                      placeholder="Enter reason for return..."
-                      required
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold outline-none h-24 resize-none"
-                    />
-
-                  </div>
-
-                  <div className="flex justify-end gap-3">
-
-                    <button
-                      type="button"
-                      disabled={returnSubmitting}
-                      onClick={() => setShowReturnModal(false)}
-                      className="px-6 py-2 bg-white border border-slate-200 rounded-xl text-[10px] font-black uppercase tracking-widest"
-                    >
-                      Cancel
-                    </button>
-
-                    <button
-                      type="submit"
-                      disabled={returnLoading || returnSubmitting || !returnableItems.length || returnResult !== null}
-                      className="px-6 py-2 bg-orange-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {returnSubmitting ? 'Processing…' : 'Submit Return'}
-                    </button>
-
-                  </div>
-
-                  {returnError && (
-                    <p role="alert" className="mx-6 mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-800">
-                      {returnError}
-                    </p>
-                  )}
-                  {returnResult && (
-                    <p role="status" className="mx-6 mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-900">
-                      Return #{returnResult.return_id} accepted by the backend for {Number(returnResult.refund_amount || 0).toFixed(2)}. Refund status: {returnResult.refund_status}. This confirms only a refund request; it does not confirm money transfer.
-                    </p>
-                  )}
-                </form>
-
-              </motion.div>
-
-            </div>
-
-          )}
-
-      </AnimatePresence>
+      {returnOrder && counterReturnAvailability(returnOrder, currentUser).allowed && (
+        <CounterReturn key={returnOrder.id} bill={returnOrder} user={currentUser} onClose={closeCounterReturn} />
+      )}
 
     </div>
   );

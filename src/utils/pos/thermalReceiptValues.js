@@ -18,7 +18,7 @@ export function thermalTenderRows(order) {
   if (!tenders || typeof tenders !== 'object') return [];
   return [
     ['Cash', tenders.cash], ['UPI', tenders.upi], ['Card', tenders.card],
-    ['Cash tendered', tenders.cash_tendered], ['Change', tenders.cash_change]
+    ['Return store credit', tenders.return_credit], ['Cash tendered', tenders.cash_tendered], ['Change', tenders.cash_change]
   ].flatMap(([label, value]) => {
     const amount = receiptNumber(value);
     return amount != null && amount >= 0 && (amount > 0 || label === 'Change')

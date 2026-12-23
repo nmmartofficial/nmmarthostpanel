@@ -16,6 +16,7 @@ import {
   normalizePOSLayoutSettings
 } from '../settings/posLayoutSettings';
 
+const CounterRefundQueue = lazy(() => import('../components/CounterRefundQueue'));
 const SavedBillView = lazy(() => import('../components/SavedBillView'));
 const OnlineOrderDrawer = lazy(() => import('../components/OnlineOrderDrawer'));
 const RewardWalletDialog = lazy(() => import('../components/RewardWalletDialog'));
@@ -52,7 +53,7 @@ const formatMoney = (value: number) => `₹${Number(value || 0).toLocaleString('
 
 const POSLayout: React.FC = () => {
   const [mobileItemsVisible, setMobileItemsVisible] = useState(false);
-  const [overlay, setOverlay] = useState<'reports' | 'exit' | 'import' | 'new-item' | 'rewards' | 'online-orders' | 'saved-bills' | null>(null);
+  const [overlay, setOverlay] = useState<'reports' | 'exit' | 'import' | 'new-item' | 'rewards' | 'online-orders' | 'saved-bills' | 'refunds' | null>(null);
   const [newItemBarcode, setNewItemBarcode] = useState('');
   const [exitBusy, setExitBusy] = useState(false);
   const [exitError, setExitError] = useState('');
@@ -134,6 +135,7 @@ const POSLayout: React.FC = () => {
       exiting.current = false;
     }
   };
+  const canResolveRefunds=['admin','super_admin','manager'].includes(String(currentUser?.role||'').toLowerCase());
   const closeOverlay = () => { if (!exiting.current) setOverlay(null); };
 
   return (
@@ -272,6 +274,8 @@ const POSLayout: React.FC = () => {
           className="min-h-10 rounded-md border border-blue-200 bg-blue-50 px-4 text-xs font-black text-blue-950 disabled:opacity-40">Import Excel</button>
         {currentUser?.id && <button type="button" onClick={() => setOverlay('saved-bills')}
           className="min-h-10 rounded-md border border-blue-200 bg-blue-50 px-3 text-xs font-black text-blue-950">Bill View</button>}
+        {canResolveRefunds && <button type="button" onClick={() => setOverlay('refunds')}
+          className="min-h-10 rounded-md border border-blue-200 bg-blue-50 px-3 text-xs font-black text-blue-950">Refunds</button>}
         {canOpenOrders && <button type="button" onClick={() => {
           setOverlay('online-orders');
           void fetchInitialData?.(true,true,{resources:['orders']});
@@ -333,6 +337,11 @@ const POSLayout: React.FC = () => {
           <CounterImport onClose={closeOverlay} />
         </Suspense>
       )}
+      {overlay === 'refunds' && canResolveRefunds && (
+        <Suspense fallback={<CounterDialog title="Refunds" onClose={closeOverlay}><p className="p-4">Loading refunds…</p></CounterDialog>}>
+          <CounterRefundQueue user={currentUser} onClose={closeOverlay} />
+        </Suspense>
+      )}
       {overlay === 'saved-bills' && (
         <Suspense fallback={<CounterDialog title="Bill View" onClose={closeOverlay}><p className="p-4">Loading saved bills…</p></CounterDialog>}>
           <SavedBillView onClose={closeOverlay} />
@@ -351,7 +360,7 @@ const POSLayout: React.FC = () => {
       )}
       {overlay === 'new-item' && canCreateItem && (
         <Suspense fallback={<CounterDialog title="New Item" onClose={closeOverlay}><p className="p-4">Loading Item Master…</p></CounterDialog>}>
-          <ProductMaster createOnly canCreate={canCreateItem} initialBarcode={newItemBarcode}
+          <ProductMaster currentUser={currentUser} createOnly canCreate={canCreateItem} initialBarcode={newItemBarcode}
             products={products} categories={categories} brands={brands} subcategories={subcategories} units={units}
             uploadImage={uploadImage} fetchInitialData={fetchInitialData} onCloseCreate={closeOverlay} />
         </Suspense>

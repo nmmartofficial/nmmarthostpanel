@@ -1,70 +1,55 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
-  RefreshCw, Search, Package, AlertCircle, CheckCircle2, ArrowRight, Filter, Download
+  RefreshCw, Search, AlertCircle, CheckCircle2
 } from 'lucide-react';
 import { cn } from '../../utils/helpers';
 import { dbSync } from '../../dbSync';
 import { DB_SCHEMA } from '../../dbSchema';
+import { reconcileInventory } from '../../utils/inventoryReconciliation';
 
 export default function InventoryReconciliationView({ products }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [isAnalyzing, setIsProcessing] = useState(false);
   const [reconciliationData, setReconciliationData] = useState([]);
 
-  const analyzeStock = async () => {
+  const [analysisError, setAnalysisError] = useState('');
+  const latestRequest = useRef(0);
+
+  const analyzeStock = useCallback(async () => {
+    const requestId = ++latestRequest.current;
     setIsProcessing(true);
+    setAnalysisError('');
+    setReconciliationData([]);
     try {
-      // 1. Fetch all inventory logs for relevant products
-      const logs = await dbSync.fetch(DB_SCHEMA.INVENTORY_LOGS.table);
-
-      const analysis = products.map(p => {
-        const productLogs = logs.filter(l => l.product_id === p.id);
-
-        // Calculate theoretical stock based on logs
-        // This is simplified: it assumes logs are the source of truth
-        // In a real reconciliation, we compare System Stock (current) vs (Opening + Sum of Changes)
-
-        const openingLog = productLogs.find(l => l.change_type === 'opening');
-        const openingStock = openingLog ? parseFloat(openingLog.new_stock) : 0;
-
-        const netChange = productLogs.reduce((sum, l) => {
-          if (l.change_type === 'opening') return sum;
-          const qty = parseFloat(l.change_qty);
-          // If new_stock > old_stock, it was an increase
-          return sum + (parseFloat(l.new_stock) > parseFloat(l.old_stock) ? qty : -qty);
-        }, 0);
-
-        const theoreticalStock = openingStock + netChange;
-        const currentStock = parseFloat(p.stock || 0);
-        const difference = currentStock - theoreticalStock;
-
-        return {
-          id: p.id,
-          name: p.name,
-          barcode: p.barcode,
-          currentStock,
-          theoreticalStock,
-          difference,
-          status: Math.abs(difference) < 0.001 ? 'match' : 'mismatch'
-        };
+      // dbSync applies authenticated tenant and company filters and fetches every page.
+      // A failed read must not be mistaken for an empty movement history.
+      const currentProducts = await dbSync.fetch(DB_SCHEMA.PRODUCTS.table, { throwOnError: true });
+      const logs = await dbSync.fetch(DB_SCHEMA.INVENTORY_LOGS.table, {
+        order: { column: 'created_at', ascending: true },
+        throwOnError: true
       });
-
-      setReconciliationData(analysis);
+      const analysis = reconcileInventory(currentProducts, logs);
+      if (latestRequest.current === requestId) setReconciliationData(analysis);
     } catch (err) {
-      console.error('Analysis failed:', err);
+      if (latestRequest.current === requestId) {
+        setAnalysisError(err?.message || 'Inventory history could not be loaded.');
+      }
     } finally {
-      setIsProcessing(false);
+      if (latestRequest.current === requestId) setIsProcessing(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     analyzeStock();
-  }, [products]);
+    return () => { latestRequest.current += 1; };
+  }, [analyzeStock, products]);
+
+  const unknownCount = reconciliationData.filter(row => row.status === 'unknown').length;
 
   const filteredData = useMemo(() => {
     return reconciliationData.filter(d =>
       (d.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (d.barcode || '').toLowerCase().includes(searchTerm.toLowerCase())
+      String(d.barcode ?? '').toLowerCase().includes(searchTerm.toLowerCase())
     );
   }, [reconciliationData, searchTerm]);
 
@@ -103,6 +88,17 @@ export default function InventoryReconciliationView({ products }) {
         </div>
       </div>
 
+      {analysisError && (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          Could not verify inventory: {analysisError} Select Re-Analyze to retry. No stock changes have been made.
+        </div>
+      )}
+      {unknownCount > 0 && (
+        <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          {unknownCount} product(s) have an unknown opening balance or incomplete history. These are not verified discrepancies; review the stock logs first.
+        </div>
+      )}
+      <p className="text-xs text-slate-500">This compares recorded quantities, not a physical count. If stock moved while loading, re-analyze before investigating a discrepancy.</p>
       <div className="flex-1 bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm flex flex-col min-h-0">
         <div className="flex-1 overflow-auto">
           <table className="w-full text-left border-collapse">
@@ -119,7 +115,7 @@ export default function InventoryReconciliationView({ products }) {
               {filteredData.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-4 py-20 text-center text-slate-400">
-                    <p className="text-sm font-black uppercase tracking-widest">No reconciliation data</p>
+                    <p className="text-sm font-black uppercase tracking-widest">{isAnalyzing ? 'Loading stock and history…' : analysisError ? 'Analysis unavailable' : 'No reconciliation data'}</p>
                   </td>
                 </tr>
               ) : (
@@ -130,24 +126,31 @@ export default function InventoryReconciliationView({ products }) {
                       <p className="text-[9px] font-bold text-slate-400 uppercase">{row.barcode || 'NO-BARCODE'}</p>
                     </td>
                     <td className="px-4 py-4 text-center">
-                      <span className="text-xs font-black text-slate-700">{row.currentStock}</span>
+                      <span className="text-xs font-black text-slate-700">{row.currentStock ?? '—'}</span>
                     </td>
                     <td className="px-4 py-4 text-center">
-                      <span className="text-xs font-black text-slate-500">{row.theoreticalStock.toFixed(3)}</span>
+                      <span className="text-xs font-black text-slate-500">{row.theoreticalStock === null ? '—' : row.theoreticalStock.toFixed(3)}</span>
                     </td>
                     <td className="px-4 py-4 text-center">
                       <span className={cn(
                         "text-xs font-black px-2 py-1 rounded-lg",
-                        row.status === 'match' ? "text-slate-400" : "bg-red-50 text-red-600"
+                        row.status === 'mismatch' ? "bg-red-50 text-red-600" : "text-slate-400"
                       )}>
-                        {row.difference > 0 ? `+${row.difference.toFixed(3)}` : row.difference.toFixed(3)}
+                        {row.difference === null ? '—' : row.difference > 0 ? `+${row.difference.toFixed(3)}` : row.difference.toFixed(3)}
                       </span>
                     </td>
                     <td className="px-4 py-4 text-right">
                       {row.status === 'match' ? (
                         <div className="inline-flex items-center gap-1.5 text-emerald-600 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-100">
                           <CheckCircle2 size={12} />
-                          <span className="text-[9px] font-black uppercase">Verified</span>
+                          <span className="text-[9px] font-black uppercase">Matches history</span>
+                        </div>
+                      ) : row.status === 'unknown' ? (
+                        <div className="inline-flex flex-col items-end gap-1">
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[9px] font-black uppercase text-amber-700">
+                            <AlertCircle size={12} /> Unknown
+                          </span>
+                          <span className="max-w-[16rem] text-[10px] text-slate-600">{row.reason}</span>
                         </div>
                       ) : (
                         <div className="inline-flex items-center gap-1.5 text-red-600 bg-red-50 px-3 py-1 rounded-full border border-red-100">

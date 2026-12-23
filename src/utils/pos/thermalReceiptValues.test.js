@@ -15,3 +15,7 @@ test('line discount, recorded tender/change, and IST bill date only use saved in
     [['Cash',90],['UPI',40],['Cash tendered',100],['Change',10]]);
   assert.deepEqual(receiptTimestamp('2026-12-22T19:15:00Z'),{date:'23/12/2026',time:'00:45'});
 });
+
+test('reprints the persisted return credit separately from cash',()=>{
+  assert.deepEqual(thermalTenderRows({tenders:{cash:65,return_credit:35}}),[['Cash',65],['Return store credit',35]]);
+});
