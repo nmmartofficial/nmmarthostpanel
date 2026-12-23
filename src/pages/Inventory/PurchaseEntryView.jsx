@@ -7,16 +7,16 @@ import { cn } from '../../utils/helpers';
 import { handleERPAction, ACTION_TYPES } from '../../erpController';
 import { DB_SCHEMA } from '../../dbSchema';
 import { dayKey } from '../../utils/reporting';
-import { purchaseLine, purchaseTotals, purchaseError, scanProducts } from '../../utils/inventoryPurchase';
+import { purchaseLine, purchaseTotals, purchaseError, purchaseSaveMessage, scanProducts } from '../../utils/inventoryPurchase';
 
 export default function PurchaseEntryView({ products, accounts, purchases = [], fetchInitialData,
-  inventoryError, loading, reportZone, purchaseDraftIds = [], setPurchaseDraftIds }) {
+  inventoryError, loading, reportZone, currentUser, purchaseDraftIds = [], setPurchaseDraftIds }) {
   const blank = () => ({
     invoice_number: '', supplier_id: '', invoice_date: dayKey(new Date(), reportZone),
     paid_amount: 0, notes: '', tax_type: 'Exclude'
   });
   const [formData, setFormData] = useState(blank);
-  const active = useMemo(() => products.filter(p => p.is_active !== false), [products]);
+  const active = useMemo(() => products.filter(p => p.is_active !== false && !p.is_deleted), [products]);
   const [rows, setItems] = useState(() => active.filter(p => purchaseDraftIds.includes(p.id)).map(purchaseLine));
   useEffect(() => {
     if (purchaseDraftIds.length) setPurchaseDraftIds([]);
@@ -24,11 +24,13 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
   const saving = React.useRef(false);
   const totals = purchaseTotals(rows, formData.paid_amount);
   const { items, total } = totals;
+  const [saveNotice, setSaveNotice] = useState('');
+  const [saveError, setSaveError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [showProductSearch, setShowProductSearch] = useState(false);
 
-  const suppliers = useMemo(() => accounts.filter(a => a.account_type === 'Supplier'), [accounts]);
+  const suppliers = useMemo(() => accounts.filter(a => String(a.account_type).toLowerCase() === 'supplier' && a.is_active !== false && !a.is_deleted), [accounts]);
 
   const filteredProducts = useMemo(() => {
     if (!searchTerm) return [];
@@ -39,9 +41,10 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
   }, [active, searchTerm]);
 
   const addItem = product => {
-    if (rows.some(row => String(row.product_id) === String(product.id))) {
-      return alert('Product already added. Edit its quantity.');
+    if (rows.some(row => String(row.product_id) === String(product.id) && !row.batch_number?.trim())) {
+      return setSaveError('This item already has an unlabelled line. Enter a batch number before adding another batch.');
     }
+    setSaveError('');
     setItems(prev => [...prev, purchaseLine(product)]);
     setSearchTerm('');
     setShowProductSearch(false);
@@ -61,14 +64,19 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
   const handleSubmit = async e => {
     e.preventDefault();
     if (saving.current || inventoryError || loading) return;
-    const error = purchaseError(formData, totals, suppliers, active, purchases);
-    if (error) return alert(error);
+    setSaveNotice('');
+    setSaveError('');
+    if (!currentUser?.tenant_id || !currentUser?.company_code) return setSaveError('Sign in to the active store again.');
+    const error = purchaseError(formData, totals, suppliers, active, purchases, dayKey(new Date(), reportZone));
+    if (error) return setSaveError(error);
     saving.current = true;
     setIsSubmitting(true);
     try {
       const paid = Number(formData.paid_amount);
       const purchaseRes = await handleERPAction(DB_SCHEMA.PURCHASES.table, ACTION_TYPES.ATOMIC_PURCHASE, {
         purchase_header: {
+          tenant_id: currentUser.tenant_id,
+          company_code: currentUser.company_code,
           supplier_id: formData.supplier_id,
           invoice_number: formData.invoice_number.trim(),
           invoice_date: formData.invoice_date,
@@ -86,7 +94,8 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
         },
         items: items.map((item) => ({
           product_id: item.product_id,
-          product_name: item.item_name || item.itname || item.name,
+          batch_number: item.batch_number?.trim() || null,
+          expiry_date: item.expiry_date || null,
           quantity: Number(item.quantity),
           rate: Number(item.rate),
           gst_percent: Number(item.gst_percent || 0),
@@ -97,7 +106,7 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
         }))
       });
 
-      if (!purchaseRes.success || !purchaseRes.data?.purchase_id) {
+      if (!purchaseRes.success || !purchaseRes.data?.purchase_id || Number(purchaseRes.data.item_count) !== items.length || Number(purchaseRes.data.total_amount) !== total) {
         throw new Error(purchaseRes.error || 'Atomic purchase transaction failed');
       }
 
@@ -105,12 +114,12 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
       setFormData(blank());
       try {
         await fetchInitialData(true, true, { fullProductRefresh: true });
-        alert('Purchase recorded.');
+        setSaveNotice('Purchase recorded. Stock updated.');
       } catch {
-        alert('Purchase recorded. Refresh inventory before continuing.');
+        setSaveNotice('Purchase recorded. Refresh inventory before continuing.');
       }
     } catch (error) {
-      alert(error.message);
+      setSaveError(purchaseSaveMessage(error.message));
     } finally {
       saving.current = false;
       setIsSubmitting(false);
@@ -150,7 +159,8 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
                 <select 
                   required
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20"
-                  value={formData.supplier_id}
+                  aria-label="Supplier"
+                value={formData.supplier_id}
                   onChange={e => setFormData({...formData, supplier_id: e.target.value})}
                 >
                   <option value="">Select Supplier</option>
@@ -165,6 +175,7 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
                     type="text" 
                     placeholder="INV-001"
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-bold outline-none"
+                    aria-label="Supplier invoice number" maxLength={50}
                     value={formData.invoice_number}
                     onChange={e => setFormData({...formData, invoice_number: e.target.value})}
                   />
@@ -174,6 +185,7 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
                   <input 
                     type="date" 
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs font-bold outline-none"
+                    aria-label="Supplier invoice date"
                     value={formData.invoice_date}
                     onChange={e => setFormData({...formData, invoice_date: e.target.value})}
                   />
@@ -195,6 +207,9 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
           <div className="bg-emerald-600 p-6 rounded-2xl text-white shadow-xl shadow-emerald-100 space-y-4 flex-1">
             <h3 className="text-[10px] font-black uppercase tracking-widest opacity-70">Payment Summary</h3>
             <p className="text-xs">Subtotal ₹{totals.subtotal.toFixed(2)} + GST ₹{totals.totalGst.toFixed(2)}</p>
+            <p className="text-xs">Enter rates before GST, in the product’s stock unit.</p>
+            {saveError && <p role="alert" className="rounded bg-white p-2 text-sm font-semibold text-red-800">{saveError}</p>}
+            {saveNotice && <p role="status" className="rounded bg-white p-2 text-sm font-semibold text-emerald-900">{saveNotice}</p>}
             <div className="space-y-2">
               <div className="flex justify-between items-center">
                 <span className="text-xs font-bold opacity-80">Total Amount:</span>
@@ -220,7 +235,7 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
             
             <button 
               onClick={handleSubmit}
-              disabled={isSubmitting || items.length === 0}
+              disabled={isSubmitting || loading || Boolean(inventoryError) || items.length === 0}
               className="w-full bg-white text-emerald-700 font-black py-4 rounded-xl uppercase tracking-widest text-xs shadow-lg hover:bg-emerald-50 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {isSubmitting ? <RefreshCw className="animate-spin" size={16} /> : <Save size={16} />}
@@ -284,10 +299,12 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
 
           <div className="flex-1 bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm flex flex-col min-h-0">
             <div className="flex-1 overflow-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="w-full min-w-[860px] text-left border-collapse">
                 <thead className="sticky top-0 z-10 bg-slate-50">
                   <tr className="border-b border-slate-200">
                     <th className="px-4 py-3 text-[9px] font-black text-slate-800 uppercase tracking-widest">Product</th>
+                    <th className="px-4 py-3 text-[9px] font-black text-slate-800 uppercase tracking-widest w-20 text-center">Batch</th>
+                    <th className="px-4 py-3 text-[9px] font-black text-slate-800 uppercase tracking-widest">Expiry</th>
                     <th className="px-4 py-3 text-[9px] font-black text-slate-800 uppercase tracking-widest w-20 text-center">Qty</th>
                     <th className="px-4 py-3 text-[9px] font-black text-slate-800 uppercase tracking-widest w-24 text-right">Rate</th>
                     <th className="px-4 py-3 text-[9px] font-black text-slate-800 uppercase tracking-widest w-16 text-center">GST %</th>
@@ -304,8 +321,18 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
                         <p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">{item.barcode}</p>
                       </td>
                       <td className="px-4 py-3">
-                        <input 
-                          type="number" step="any"
+                        <input type="text" aria-label={`Batch, line ${idx + 1}`} maxLength={60} placeholder="Optional"
+                          className="w-24 rounded border border-slate-300 px-2 py-1.5 text-xs"
+                          value={item.batch_number} onChange={e => updateItem(idx, 'batch_number', e.target.value)} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <input type="date" aria-label={`Expiry, line ${idx + 1}`}
+                          className="rounded border border-slate-300 px-2 py-1.5 text-xs"
+                          value={item.expiry_date} onChange={e => updateItem(idx, 'expiry_date', e.target.value)} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <input
+                          type="number" step="0.001" aria-label={`Quantity, line ${idx + 1}`}
                           className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-[10px] font-black outline-none focus:ring-1 focus:ring-emerald-500 text-center"
                           value={item.quantity}
                           onChange={e => updateItem(idx, 'quantity', e.target.value)}
@@ -313,7 +340,7 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
                       </td>
                       <td className="px-4 py-3">
                         <input
-                          type="number" step="any"
+                          type="number" step="0.01" aria-label={`Purchase rate, line ${idx + 1}`}
                           className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-[10px] font-black outline-none focus:ring-1 focus:ring-emerald-500 text-right"
                           value={item.rate}
                           onChange={e => updateItem(idx, 'rate', e.target.value)}
@@ -330,14 +357,14 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
                         <p className="text-[10px] font-black text-slate-800">₹{parseFloat(item.total).toFixed(2)}</p>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button onClick={() => removeItem(idx)} className="p-1.5 text-red-600 hover:bg-red-50 rounded-md">
+                        <button type="button" aria-label={`Remove line ${idx + 1}`} onClick={() => removeItem(idx)} className="p-1.5 text-red-600 hover:bg-red-50 rounded-md">
                           <Trash2 size={14} />
                         </button>
                       </td>
                     </tr>
                   )) : (
                     <tr>
-                      <td colSpan="7" className="px-4 py-20 text-center">
+                      <td colSpan="9" className="px-4 py-20 text-center">
                         <div className="flex flex-col items-center gap-2 text-slate-200">
                           <Package size={64} strokeWidth={1} />
                           <p className="text-[10px] font-black uppercase tracking-widest">Add products to start purchase entry</p>

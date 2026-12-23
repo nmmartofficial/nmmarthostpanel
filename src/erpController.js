@@ -289,7 +289,7 @@ export const handleERPAction = async (moduleName, actionType, payload, options =
         break;
 
       case ACTION_TYPES.ATOMIC_PURCHASE:
-        data = await dbSync.executeAtomic('create_purchase_atomic', payload, DB_SCHEMA.PURCHASES.table, 'ATOMIC_CREATE_PURCHASE');
+        data = await dbSync.executeAtomic('create_purchase_entry_v2', payload, DB_SCHEMA.PURCHASES.table, 'ATOMIC_CREATE_PURCHASE');
         break;
 
       case ACTION_TYPES.ADJUST_STOCK:

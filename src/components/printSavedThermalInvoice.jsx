@@ -28,15 +28,21 @@ const thermalStyle = `
   .print-footer-cut { display:none; }
 `;
 
-export async function printSavedThermalInvoice(orderData, appConfig) {
+export function openThermalPrintWindow() {
+  const popup = window.open('', '_blank', 'popup,width=440,height=690');
+  if (!popup) throw new Error('Allow popups for the admin panel to open thermal print.');
+  popup.opener = null;
+  return popup;
+}
+
+export async function printSavedThermalInvoice(orderData, appConfig, pendingWindow) {
   if (!orderData?.order_number || !Array.isArray(orderData.items) || !orderData.items.length) {
     throw new Error('Load the saved invoice before printing.');
   }
   const markup = renderToStaticMarkup(<ThermalReceipt orderData={orderData} appConfig={appConfig} />);
-  const popup = window.open('', '_blank', 'popup,width=440,height=690');
-  if (!popup) throw new Error('Allow popups for the admin panel to open thermal print.');
+  const popup = pendingWindow ?? openThermalPrintWindow();
+  if (popup.closed) throw new Error('The print window was closed.');
   try {
-    popup.opener = null;
     popup.document.open();
     popup.document.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>NM Mart receipt</title><style>'+thermalStyle+'</style></head><body>'+markup+'</body></html>');
     popup.document.close();

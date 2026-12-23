@@ -1,3 +1,5 @@
+import { openThermalPrintWindow, printSavedThermalInvoice } from '../../components/printSavedThermalInvoice';
+import { isSavedCounterReceipt, readOrderCounterReceipt } from './orderCounterReceipt.js';
 import { printMeasuredThermalPage } from '../../utils/pos/thermalPrintPage';
 import CounterReturn from '../../features/pos/components/CounterReturn';
 import { counterReturnAvailability } from './orderCounterReturn.js';
@@ -116,6 +118,7 @@ export default function OrdersView({
   const [orderItems, setOrderItems] = useState([]);
   const [orderItemSummaries, setOrderItemSummaries] = useState({});
   const [loadingItems, setLoadingItems] = useState(false);
+  const [itemError, setItemError] = useState('');
 
   const [searchTerm, setSearchTerm] = useState('');
   const [dateFilter, setDateFilter] = useState('Today');
@@ -353,19 +356,28 @@ export default function OrdersView({
       ...selectedOrder
     });
 
-    fetchOrderItems(
-      selectedOrder.id,
-      selectedOrder
-    );
-  }, [selectedOrder]);
+    let cancelled = false;
+    setOrderItems([]);
+    setItemError('');
+    fetchOrderItems(selectedOrder.id, selectedOrder, () => cancelled);
+    return () => { cancelled = true; };
+  }, [selectedOrder, currentUser]);
 
   const fetchOrderItems = async (
     orderId,
-    order = null
+    order,
+    isCancelled
   ) => {
     setLoadingItems(true);
 
     try {
+      if (isSavedCounterReceipt(order)) {
+        const invoice = await readOrderCounterReceipt(supabase, currentUser, order);
+        if (!isCancelled()) setOrderItems(invoice.items.map(item => ({
+          ...item, mrp: item.pos_mrp, sale_rate: item.rate, hsn_code: item.hsn_code_snapshot
+        })));
+        return;
+      }
       /*
        * FIRST SOURCE:
        * orders.items
@@ -559,16 +571,19 @@ return {
           }
         );
 
-      setOrderItems(normalizedItems);
+      if (!isCancelled()) setOrderItems(normalizedItems);
     } catch (error) {
       console.error(
         'Error fetching order items:',
         error
       );
 
-      setOrderItems([]);
+      if (!isCancelled()) {
+        setOrderItems([]);
+        setItemError('Saved items could not be loaded. Close and reopen this order to retry.');
+      }
     } finally {
-      setLoadingItems(false);
+      if (!isCancelled()) setLoadingItems(false);
     }
   };
 
@@ -578,10 +593,29 @@ return {
    * ============================================================
    */
   const printOrderBill = async (order, items = null) => {
+  if (isSavedCounterReceipt(order)) {
+    let popup;
+    try {
+      // Reserve the window during the click; opening after the network request
+      // can be blocked by Chrome. Don't print until the saved bill is verified.
+      popup = openThermalPrintWindow();
+      popup.document.body.textContent = 'Loading saved receipt…';
+      const invoice = await readOrderCounterReceipt(supabase, currentUser, order);
+      await printSavedThermalInvoice(invoice, appConfig, popup);
+    } catch (error) {
+      popup?.close();
+      alert(popup ? 'Could not verify the saved bill and its items. No receipt was printed.' : error.message);
+    }
+    return;
+  }
   const printableItems =
     Array.isArray(items) && items.length > 0
       ? items
       : parseStoredOrderItems(order?.items);
+  if (printableItems.length === 0) {
+    alert('No saved items loaded. Open Order Details and try again before printing.');
+    return;
+  }
 
   const orderNumber =
     order?.order_number ??
@@ -1076,14 +1110,7 @@ return {
             Items
           </div>
 
-          ${
-            rows ||
-            `
-              <div class="center">
-                No items
-              </div>
-            `
-          }
+          ${rows}
 
 
           <!-- TOTALS -->
@@ -2249,7 +2276,9 @@ return {
 
                         <tbody className="divide-y divide-slate-50">
 
-                          {loadingItems ? (
+                          {itemError ? (
+                            <tr><td colSpan={9} role="alert" className="p-4 text-center text-red-700">{itemError}</td></tr>
+                          ) : loadingItems ? (
 
                             <tr>
                               <td
@@ -2491,6 +2520,7 @@ return {
                     </button>
 
                     <button
+                      disabled={loadingItems || Boolean(itemError)}
                       onClick={() =>
                         printOrderBill(
                           selectedOrder,

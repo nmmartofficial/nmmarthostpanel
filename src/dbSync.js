@@ -971,7 +971,7 @@ export const dbSync = {
       throw new Error('Local POS Test Mode - live wallet adjustments are disabled.');
     }
 
-    if (!['place_order_atomic', 'create_purchase_atomic', 'admin_adjust_wallet_atomic', 'adjust_stock_atomic'].includes(functionName)) {
+    if (!['place_order_atomic', 'create_purchase_atomic', 'create_purchase_entry_v2', 'admin_adjust_wallet_atomic', 'adjust_stock_atomic'].includes(functionName)) {
       throw new Error(`Unsupported atomic function: ${functionName}`);
     }
 

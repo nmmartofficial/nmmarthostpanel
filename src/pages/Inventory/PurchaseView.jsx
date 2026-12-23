@@ -1,8 +1,32 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { supabase } from '../../supabase';
 import { FileText, Plus, Search } from 'lucide-react';
 
-export default function PurchaseView({ title = 'Purchase History', data = [], accounts = [], onNewPurchase }) {
+export default function PurchaseView({ title = 'Purchase History', data = [], accounts = [], onNewPurchase, currentUser }) {
   const [searchTerm, setSearchTerm] = useState('');
+  const [selected, setSelected] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const tenantId = currentUser?.tenant_id;
+  const companyCode = currentUser?.company_code;
+  const canReadLines = ['admin','super_admin','manager'].includes(String(currentUser?.role).toLowerCase());
+  useEffect(() => {
+    if (!canReadLines || !selected || !tenantId || !companyCode ||
+      String(selected.tenant_id) !== String(tenantId) || selected.company_code !== companyCode) return;
+    let cancelled = false;
+    async function fetchLines() {
+      try {
+        const {data: lines, error} = await supabase.from('purchase_items')
+          .select('id,product_name_snapshot,barcode_snapshot,batch_number,expiry_date,quantity,rate')
+          .eq('tenant_id',tenantId).eq('company_code',companyCode).eq('purchase_id',selected.id).order('id');
+        if (error) throw error;
+        if (!cancelled) setDetail({selected, lines: lines ?? []});
+      } catch {
+        if (!cancelled) setDetail({selected, error: 'Could not load saved items. Close and reopen the invoice to retry.'});
+      }
+    }
+    void fetchLines();
+    return () => { cancelled = true; };
+  }, [selected,tenantId,companyCode,canReadLines]);
 
   const supplierNames = useMemo(() => new Map(
     accounts.map((account) => [String(account.id), account.name])
@@ -63,6 +87,7 @@ export default function PurchaseView({ title = 'Purchase History', data = [], ac
                 <th className="px-6 py-4 text-xs font-black text-slate-800 uppercase">Status</th>
                 <th className="px-6 py-4 text-xs font-black text-slate-800 uppercase text-right">Total</th>
                 <th className="px-6 py-4 text-xs font-black text-slate-800 uppercase text-right">Payment</th>
+                <th className="px-6 py-4 text-xs font-black text-slate-800 uppercase text-right">Items</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -76,16 +101,37 @@ export default function PurchaseView({ title = 'Purchase History', data = [], ac
                   <td className="px-6 py-4 text-xs font-black text-slate-700 uppercase">{purchase.status || '-'}</td>
                   <td className="px-6 py-4 text-xs font-black text-slate-900 text-right">{purchase.total_amount ?? 0}</td>
                   <td className="px-6 py-4 text-xs font-black text-slate-700 text-right uppercase">{purchase.payment_status || '-'}</td>
+                  <td className="px-6 py-4 text-right">
+                    {canReadLines && String(purchase.tenant_id) === String(tenantId) && purchase.company_code === companyCode &&
+                      <button type="button" className="font-bold text-blue-800" onClick={() => {setDetail(null); setSelected(purchase);}}>View items</button>}
+                  </td>
                 </tr>
               )) : (
                 <tr>
-                  <td colSpan="6" className="py-20 text-center text-slate-400 font-black uppercase text-[10px]">No purchase records found</td>
+                  <td colSpan="7" className="py-20 text-center text-slate-400 font-black uppercase text-[10px]">No purchase records found</td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
       </div>
+      {canReadLines && selected && String(selected.tenant_id) === String(tenantId) && selected.company_code === companyCode && (
+        <section aria-label="Saved purchase items" className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center justify-between gap-4">
+            <h3 className="font-bold">Items: {selected.invoice_number}</h3>
+            <button type="button" className="rounded border px-3 py-1 text-sm" onClick={() => {setSelected(null);setDetail(null);}}>Close items</button>
+          </div>
+          {detail?.selected !== selected ? <p role="status">Loading saved items…</p> :
+            detail.error ? <p role="alert" className="text-red-800">{detail.error}</p> :
+            detail.lines.length === 0 ? <p>No saved lines available.</p> :
+            <div className="overflow-x-auto"><table className="mt-3 w-full min-w-[630px] text-left text-sm">
+              <thead><tr>{['Item','Barcode','Batch','Expiry','Quantity','Purchase rate'].map(label => <th key={label} className="p-2">{label}</th>)}</tr></thead>
+              <tbody>{detail.lines.map(line => <tr key={line.id} className="border-t">
+                {[line.product_name_snapshot,line.barcode_snapshot,line.batch_number,line.expiry_date,line.quantity,line.rate].map((value,i) => <td key={i} className="p-2">{value ?? '—'}</td>)}
+              </tr>)}</tbody>
+            </table></div>}
+        </section>
+      )}
     </div>
   );
 }

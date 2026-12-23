@@ -8621,7 +8621,7 @@ function renderTabContent(activeTab, props) {
     case 'HSNMaster': return <HSNMasterView title="HSN Master" table={DB_SCHEMA.HSN_MASTER.table} data={props.hsnMaster} {...props} />;
     case 'Units': return <UnitsView title="Unit Master" table={DB_SCHEMA.UNITS.table} data={props.units} {...props} />;
     case 'Accounts': return <AccountsView title="Account Master" table={DB_SCHEMA.ACCOUNTS.table} data={props.accounts} {...props} />;
-    case 'Purchase': return <PurchaseView title="Purchase History" data={props.purchases} accounts={props.accounts} onNewPurchase={() => props.setActiveTab('PurchaseEntry')} />;
+    case 'Purchase': return <PurchaseView title="Purchase History" data={props.purchases} accounts={props.accounts} currentUser={props.currentUser} onNewPurchase={() => props.setActiveTab('PurchaseEntry')} />;
     case 'Transaction': return <TransactionView {...props} />;
 
     default: return <DashboardView {...props} />;
