@@ -7,6 +7,7 @@ import { printSavedThermalInvoice } from '../../../components/printSavedThermalI
 import { readSavedBill,readSavedBills,safeBillViewError } from '../savedBills';
 import CounterDialog from './CounterDialog';
 import CounterReturn from './CounterReturn';
+const DirectThermalPrintButton = lazy(() => import('../../../components/DirectThermalPrintButton'));
 const ThermalReceipt = lazy(() => import('../../../components/ThermalReceipt'));
 const dt=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const money = n => n == null || !Number.isFinite(Number(n))?'—':Number(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -121,6 +122,9 @@ export default function SavedBillView({onClose}) {
             {canReturn && <button type="button" disabled={!invoice || blockedReturn} title={blockedReturn ? 'Cancelled or returned bills are not eligible' : undefined} className={btn} onClick={()=>setReturning(true)}>Return items</button>}
             <button type="button" disabled={!invoice} className={btn} onClick={()=>void copy()}><Copy size={15}/> Copy bill no.</button>
             <button type="button" disabled={!invoice} className={btn} onClick={()=>setPreview(value=>!value)}>{preview?'Hide preview':'Preview receipt'}</button>
+                      {String(tenant)==='1' && company==='NMM001' && import.meta.env.VITE_RETSOL_DIRECT_PRINT!=='false' &&
+              <Suspense fallback={null}><DirectThermalPrintButton key={invoice?.id||'no-invoice'}
+                invoice={invoice} appConfig={appConfig} buttonClass={btn} disabled={detailLoading} /></Suspense>}
             <button type="button" disabled={!invoice} className={btn+' !border-blue-800 !bg-blue-800 !text-white'} onClick={()=>void print()}><Printer size={15}/> Reprint</button>
           </div>
         </div>
