@@ -1,3 +1,4 @@
+import StudioCustomerSync from './StudioCustomerSync';
 import CustomerNotificationCenter from './CustomerNotificationCenter';
 import StudioStoreHours, {StoreHoursPreview} from './StudioStoreHours';
 import StudioPublishCheck from './StudioPublishCheck';
@@ -322,7 +323,10 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
     {needsEngagement&&!engagementReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Not connected yet. This tool needs an AppHost database update before it can save or send anything.</p>}
     {notificationCenter&&engagementReady&&<CustomerNotificationCenter key={tenant+':'+company} tenant={tenant} company={company}/>}
     {section===hoursSection&&!hoursReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Store hours are not connected to this backend yet.</p>}
-    {v&&section===publishSection&&<StudioPublishCheck config={v} issues={issues} dirty={dirty} revision={space.live.revision} draftExists={Boolean(space.draft)} />}
+    {v&&section===publishSection&&<>
+      <StudioPublishCheck config={v} issues={issues} dirty={dirty} revision={space.live.revision} draftExists={Boolean(space.draft)} />
+      <StudioCustomerSync key={JSON.stringify([tenant,company,space.live.revision,reload])} tenant={tenant} company={company} published={space.live} />
+    </>}
     {v && active && section!==publishSection && <div className="grid lg:grid-cols-2 gap-5">
       <fieldset disabled={busy} className="min-w-0 space-y-4">
         {section==='Theme' && <>

@@ -1,3 +1,4 @@
+import { needsPosCessReview, taxReviewItemName } from '../../../utils/catalogTaxReview';
 import { billingMessage } from '../../../utils/pos/calculations';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Banknote, CreditCard, Flame, Smartphone } from 'lucide-react';
@@ -317,6 +318,9 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
         {(taxError || billingError) && (
           <p role="alert" className="mt-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[9px] font-semibold text-amber-800">
             {billingMessage(billingError, taxError)}
+            {!billingError && taxError === 'POS_LOCAL_GST_CESS_REVIEW' && (
+              <span className="mt-1 block max-h-10 overflow-auto">Review: {cart.filter(needsPosCessReview).map(taxReviewItemName).join(', ')}</span>
+            )}
           </p>
         )}
         <button

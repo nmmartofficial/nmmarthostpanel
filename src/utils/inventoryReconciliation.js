@@ -71,3 +71,66 @@ export function reconcileInventory(products, logs) {
     };
   });
 }
+
+export const STOCK_COUNT_LIMIT = 40;
+const SALE_WINDOW_DAYS = 30;
+
+/** A read-only queue, not a recommendation to alter stock. */
+export function buildStockCountQueue(products, logs, asOf = Date.now()) {
+  const cutoff = asOf - SALE_WINDOW_DAYS * 86_400_000;
+  const sales = new Map();
+  const seen = new Set();
+  for (const log of logs) {
+    const timestamp = Date.parse(log.created_at);
+    const oldStock = toQuantity(log.old_stock);
+    const newStock = toQuantity(log.new_stock);
+    if (log.id == null || log.product_id == null || seen.has(String(log.id)) ||
+        String(log.change_type ?? '').trim().toLowerCase() !== 'sale' ||
+        !Number.isFinite(timestamp) || timestamp < cutoff || timestamp > asOf ||
+        oldStock === null || newStock === null || newStock >= oldStock) continue;
+    seen.add(String(log.id));
+    const id = String(log.product_id);
+    sales.set(id, (sales.get(id) ?? 0) + 1);
+  }
+  const rows = products.filter(p => p.is_active === true && p.is_deleted !== true).map(p => ({
+    id: p.id,
+    name: p.name || p.itname || 'Unnamed product',
+    barcode: String(p.barcode ?? '').trim(),
+    unit: p.unit_name || p.unitcode || '',
+    systemStock: toQuantity(p.stock),
+    recordedSales: sales.get(String(p.id)) ?? 0,
+  }));
+  const byName = (a, b) => a.name.localeCompare(b.name) || String(a.id).localeCompare(String(b.id));
+  const negatives = rows.filter(r => r.systemStock !== null && r.systemStock < 0)
+    .sort((a, b) => a.systemStock - b.systemStock || byName(a, b));
+  const zero = rows.filter(r => r.systemStock === 0)
+    .sort((a, b) => b.recordedSales - a.recordedSales || byName(a, b));
+  const noBarcode = rows.filter(r => !r.barcode).sort(byName);
+  return {
+    negatives,
+    zero: zero.slice(0, STOCK_COUNT_LIMIT),
+    zeroTotal: zero.length,
+    zeroWithSales: zero.filter(r => r.recordedSales > 0).length,
+    noBarcode,
+    asOf,
+  };
+}
+
+export function stockCountWorkbookRows(queue) {
+  const ids = new Set();
+  const countRows = [...queue.negatives, ...queue.zero].filter(row => {
+    if (ids.has(row.id)) return false;
+    ids.add(row.id);
+    return true;
+  });
+  return {
+    count: [
+      ['Product ID', 'Product', 'Barcode', 'Unit', 'System stock', 'Recorded sale movements (last 30 days)', 'Physical count', 'Counted at', 'Counted by', 'Notes'],
+      ...countRows.map(r => [String(r.id), r.name, r.barcode, r.unit, r.systemStock, r.recordedSales]),
+    ],
+    barcode: [
+      ['Product ID', 'Product', 'Unit', 'System stock', 'Loose / no barcode needed?', 'Verified barcode', 'Notes'],
+      ...queue.noBarcode.map(r => [String(r.id), r.name, r.unit, r.systemStock]),
+    ],
+  };
+}

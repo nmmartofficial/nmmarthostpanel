@@ -236,6 +236,7 @@ const StockLogsView = lazy(() => import('./pages/Inventory/StockLogsView'));
 const StockAlertsView = lazy(() => import('./pages/Inventory/StockAlertsView'));
 const CustomerAnalyticsView = lazy(() => import('./pages/CustomerAnalyticsView'));
 const StockReductionView = lazy(() => import('./pages/Inventory/StockReductionView'));
+const CatalogTaxReview = lazy(() => import('./pages/Inventory/CatalogTaxReview'));
 const InventoryReconciliationView = lazy(() => import('./pages/Inventory/InventoryReconciliationView'));
 const ExpensesView = lazy(() => import('./features/analytics/ExpensesView'));
 const PurchaseView = lazy(() => import('./features/inventory/PurchaseView'));
@@ -8219,7 +8220,10 @@ function renderTabContent(activeTab, props) {
     case 'Addresses': return <AddressesView title="Address Master" table={DB_SCHEMA.ADDRESSES.table} data={props.addresses} {...props} />;
     case 'WalletMaster': return <WalletMasterView currentUser={props.currentUser} />;
     case 'Departments': return <DepartmentsView title="Department Master" table={DB_SCHEMA.DEPARTMENTS.table} data={props.departments} {...props} />;
-    case 'HSNMaster': return <HSNMasterView title="HSN Master" table={DB_SCHEMA.HSN_MASTER.table} data={props.hsnMaster} {...props} />;
+    case 'HSNMaster': return <>
+      <CatalogTaxReview products={props.products} currentUser={props.currentUser} dataReady={props.dataReady} loading={props.loading} inventoryError={props.inventoryError} />
+      <HSNMasterView title="HSN Master" table={DB_SCHEMA.HSN_MASTER.table} data={props.hsnMaster} {...props} />
+    </>;
     case 'Units': return <UnitsView title="Unit Master" table={DB_SCHEMA.UNITS.table} data={props.units} {...props} />;
     case 'Accounts': return <AccountsView title="Account Master" table={DB_SCHEMA.ACCOUNTS.table} data={props.accounts} {...props} />;
     case 'Purchase': return <PurchaseView title="Purchase History" data={props.purchases} accounts={props.accounts} currentUser={props.currentUser} onNewPurchase={() => props.setActiveTab('PurchaseEntry')} />;

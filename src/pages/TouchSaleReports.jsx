@@ -5,6 +5,9 @@ import { dayKey } from '../utils/reporting';
 import { downloadAdminReportCsv } from '../utils/adminReportCsv';
 import { loadTouchSaleReport, reportWindow } from '../features/pos/touchSaleReports';
 
+import DailyClosing from '../features/pos/components/DailyClosing';
+import {canViewDailyClosing, loadDailyClosing} from '../features/pos/dailyClosing';
+
 const money = amount => (amount / 100).toLocaleString('en-IN', {style:'currency',currency:'INR'});
 const quantity = value => Number(value).toLocaleString('en-IN', {maximumFractionDigits:3});
 const button = 'min-h-10 rounded-lg border px-4 py-2 text-sm font-bold';
@@ -12,25 +15,28 @@ const modes = [['day','Day-wise sales'],['month','Monthly sales'],['stock','Stoc
 
 export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed }) {
   const today = dayKey(new Date());
-  const [mode,setMode] = useState('day');
+  const [selectedMode,setMode] = useState('day');
+  const closingAllowed = canViewDailyClosing(currentUser);
+  const mode = selectedMode === 'closing' && !closingAllowed ? 'day' : selectedMode;
   const [day,setDay] = useState(today);
   const [month,setMonth] = useState(today.slice(0,7));
   const [refresh,setRefresh] = useState(0);
   const [search,setSearch] = useState('');
   const [stockFilter,setStockFilter] = useState('all');
   const [state,setState] = useState(null);
-  const window = useMemo(() => mode === 'stock' ? null : reportWindow(mode,day,month),[mode,day,month]);
+  const window = useMemo(() => mode === 'stock' ? null : reportWindow(mode === 'closing' ? 'day' : mode,day,month),[mode,day,month]);
   const key = JSON.stringify([mode,window,currentUser?.id,currentUser?.tenant_id,currentUser?.company_code,refresh]);
   const active = state?.key === key ? state : null;
   useEffect(() => {
     if (mode !== 'stock' && !window) return;
     let cancelled = false;
-    loadTouchSaleReport(supabase,currentUser,window,() => cancelled).then(
+    const request = mode === 'closing' ? loadDailyClosing(supabase,currentUser,day,() => cancelled) : loadTouchSaleReport(supabase,currentUser,window,() => cancelled);
+    request.then(
       data => { if (!cancelled) setState({key,data}); },
       () => { if (!cancelled) setState({key,error:'Could not load this report from Supabase. Please refresh.'}); }
     );
     return () => { cancelled = true; };
-  },[key,currentUser,mode,window]);
+  },[key,currentUser,mode,window,day]);
   const data = active?.data;
   const term = search.trim().toLowerCase();
   const stock = (data?.stock || []).filter(row =>
@@ -55,12 +61,12 @@ export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed 
         </div>
       </header>
       <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-white p-3">
-        {modes.map(([value,label]) => <button key={value} type="button" aria-pressed={mode === value}
+        {(closingAllowed ? [...modes,['closing','Daily Closing']] : modes).map(([value,label]) => <button key={value} type="button" aria-pressed={mode === value}
           className={button + (mode === value ? ' border-blue-800 bg-blue-800 text-white' : ' border-slate-200 text-slate-700')}
           onClick={() => setMode(value)}>{label}</button>)}
-        {mode !== 'stock' && <input className={button+' border-slate-300 sm:ml-auto'} aria-label={mode === 'day' ? 'Report date' : 'Report month'}
-          type={mode === 'day' ? 'date' : 'month'} value={mode === 'day' ? day : month}
-          onChange={e => (mode === 'day' ? setDay : setMonth)(e.target.value)} />}
+        {mode !== 'stock' && <input className={button+' border-slate-300 sm:ml-auto'} aria-label={mode !== 'month' ? 'Report date' : 'Report month'}
+          type={mode !== 'month' ? 'date' : 'month'} value={mode !== 'month' ? day : month}
+          onChange={e => (mode !== 'month' ? setDay : setMonth)(e.target.value)} />}
       </div>
       {!active && <p role="status" className="rounded-lg border bg-white p-4">{mode !== 'stock' && !window ? 'Choose a valid date.' : 'Loading report…'}</p>}
       {active?.error && <p role="alert" className="rounded-lg bg-red-50 p-4 text-red-800">{active.error}</p>}
@@ -76,7 +82,8 @@ export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed 
         </div>
         <Table label="Current stock" columns={['Item','Barcode','Stock']} rows={stock.map(row => [row.id,row.name,row.barcode || '—',row.stock == null ? 'Unknown' : <span className={Number(row.stock) < 0 ? 'font-bold text-red-700' : ''}>{quantity(row.stock)}</span>])} />
       </>}
-      {data && mode !== 'stock' && <>
+      {data && mode === 'closing' && <DailyClosing key={key} data={data} />}
+      {data && (mode === 'day' || mode === 'month') && <>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Metric label="Counter bills" value={quantity(data.total.bills)} /><Metric label="Gross billed sales" value={money(data.total.gross)} />
           {data.includesReturns && <><Metric label="Accepted returns" value={money(data.total.returns)} /><Metric label="Net sales" value={money(data.total.net)} /></>}

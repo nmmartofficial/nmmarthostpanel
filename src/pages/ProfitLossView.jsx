@@ -119,6 +119,10 @@ export default function ProfitLossView({ orders, purchases, expenses, currentUse
 
   return (
     <div className="min-h-0 flex-1 flex flex-col space-y-6 overflow-y-auto">
+      <section aria-label="Cost of goods sold coverage" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+        <h3 className="font-bold">Cost of goods sold: not available</h3>
+        <p>Sold lines do not have cost snapshots or linked batch movements. Current item costs and purchases in this period cannot establish what the sold units cost. Returns need their original costs too. The figures below are a period balance, not actual profit.</p>
+      </section>
       {/* Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex-shrink-0">
         <div>

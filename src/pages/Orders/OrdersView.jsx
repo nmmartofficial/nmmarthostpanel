@@ -6,6 +6,8 @@ import { printMeasuredThermalPage } from '../../utils/pos/thermalPrintPage';
 import CounterReturn from '../../features/pos/components/CounterReturn';
 import { counterReturnAvailability } from './orderCounterReturn.js';
 import { canArchive, statusOptions, isOnline } from './orderProtection.js';
+import { findCounterOrderHandoff, readCounterOrderPointer } from '../../features/pos/onlineOrderQueue.js';
+import { useLocation } from 'react-router-dom';
 import { paymentRows } from './paymentRows.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -115,8 +117,17 @@ export default function OrdersView({
   currentUser
 }) {
   const safeOrders = Array.isArray(orders) ? orders : [];
+  const { search } = useLocation();
+  const counterOrderPointer = readCounterOrderPointer(search);
+  const handedOffOrder = counterOrderPointer ? findCounterOrderHandoff(orders, currentUser, counterOrderPointer) : null;
+  const followedCounterLink = useRef(null);
 
   const [selectedOrder, setSelectedOrder] = useState(null);
+  useEffect(() => {
+    if (!handedOffOrder || followedCounterLink.current === counterOrderPointer) return;
+    followedCounterLink.current = counterOrderPointer;
+    setSelectedOrder(previous => previous ?? handedOffOrder);
+  }, [counterOrderPointer, handedOffOrder]);
   const [orderItems, setOrderItems] = useState([]);
   const [counterInvoice, setCounterInvoice] = useState(null);
   const browserPrintLock = useRef(false);
@@ -1453,6 +1464,12 @@ return {
    */
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-3 sm:gap-4">
+
+      {counterOrderPointer && !handedOffOrder && followedCounterLink.current !== counterOrderPointer && (
+        <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          The linked order is not in the loaded open orders for this store. It may still be loading or no longer be open.
+        </p>
+      )}
 
       {/* SUMMARY */}
       <div className="bg-blue-600 px-3 py-2 sm:px-4 sm:py-3 rounded-xl text-white shadow-lg flex justify-between items-center flex-shrink-0">
