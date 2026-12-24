@@ -320,7 +320,7 @@ export default function MasterListView({ title, table, bucket, fields, data, upl
     if (!field || isMainCategory) return false;
     const result=await handleERPAction(table,ACTION_TYPES.UPDATE,{
       id:item.id,[field]:status,
-      ...((isDepartmentMaster || isAccountMaster) && status ? {is_deleted:false} : {}),
+      ...((isDepartmentMaster || isAccountMaster) && status ? { is_deleted: false } : {}),
       ...(isAdminUserMaster ? { status: status ? 'active' : 'disabled' } : {})
     },{silentSuccess:true});
     return confirmedMasterStatus(result,item.id,field,status);
