@@ -5,7 +5,7 @@ import CounterReturn from '../../features/pos/components/CounterReturn';
 import { counterReturnAvailability } from './orderCounterReturn.js';
 import { canArchive, statusOptions, isOnline } from './orderProtection.js';
 import { paymentRows } from './paymentRows.js';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   Eye,
@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '../../utils/helpers';
-import { handleERPAction, ACTION_TYPES } from '../../erpController';
+import { canCorrectOrderContact, getOrderContact, mergeConfirmedContact, orderContactPayload } from './orderContact.js';
 import { dbSync } from '../../dbSync';
 import { DB_SCHEMA } from '../../dbSchema';
 import { supabase } from '../../supabase';
@@ -128,6 +128,10 @@ export default function OrdersView({
 
   const [isEditing, setIsEditing] = useState(false);
   const [editFormData, setEditFormData] = useState({});
+  const contactBusy = useRef(false);
+  const [contactSaving,setContactSaving] = useState(false);
+  const [contactError,setContactError] = useState('');
+  const [contactNotice,setContactNotice] = useState('');
 
   const [returnOrder, setReturnOrder] = useState(null);
   const returnAvailability = counterReturnAvailability(selectedOrder, currentUser);
@@ -351,10 +355,6 @@ export default function OrdersView({
       setOrderItems([]);
       return;
     }
-
-    setEditFormData({
-      ...selectedOrder
-    });
 
     let cancelled = false;
     setOrderItems([]);
@@ -1377,72 +1377,30 @@ return {
    * ============================================================
    */
   const handleEditSave = async () => {
+    if (contactBusy.current || !canCorrectOrderContact(selectedOrder,currentUser)) return;
+    setContactError('');setContactNotice('');
+    contactBusy.current=true;setContactSaving(true);
     try {
-      const result =
-        await handleERPAction(
-          DB_SCHEMA.ORDERS.table,
-          ACTION_TYPES.UPDATE,
-          {
-            id: selectedOrder.id,
-            total_amount:
-              editFormData.total_amount,
-            payment_method:
-              editFormData.payment_method,
-            payment_status:
-              editFormData.payment_status,
-            customer_name:
-              editFormData.customer_name,
-            user_mobile:
-              editFormData.user_mobile,
-            delivery_address:
-              editFormData.delivery_address ??
-              editFormData.shipping_address ??
-              ''
-          }
-        );
-
-      if (
-        !result ||
-        result.success === false
-      ) {
-        throw new Error(
-          result?.error ||
-            'Update failed'
-        );
-      }
-
-      alert(
-        'Bill updated successfully!'
-      );
-
-      setIsEditing(false);
-
-      setSelectedOrder({
-        ...selectedOrder,
-        ...(result.data || editFormData)
+      const payload=orderContactPayload(selectedOrder,editFormData);
+      const {data,error}=await supabase.rpc('admin_correct_order_contact',{
+        p_order_id:String(selectedOrder.id),p_expected_updated_at:selectedOrder.updated_at??null,p_contact:payload
       });
-
-      await fetchInitialData?.(
-        true,
-        true
-      );
-    } catch (error) {
-      console.error(
-        'Bill update error:',
-        error
-      );
-
-      alert(
-        'Update failed: ' +
-          (error?.message || '')
-      );
-    }
+      if(error) {
+        if(error.code==='NC001')throw new Error('This order changed. Close this form and refresh Orders before editing again.');
+        if(error.code==='NC002')throw new Error('This order is no longer open for contact corrections.');
+        if(error.code==='42501')throw new Error('You are not authorized to correct this order.');
+        if(error.code==='22023')throw new Error('Check the name, mobile and address. A different pincode requires a new delivery quote.');
+        throw new Error('Could not confirm the correction. Refresh Orders before trying again.');
+      }
+      setSelectedOrder(mergeConfirmedContact(selectedOrder,data));
+      setIsEditing(false);
+      setContactNotice('Customer details saved. Bill and payment unchanged.');
+      Promise.resolve().then(()=>fetchInitialData?.(true,true)).catch(()=>{});
+    } catch(error) {
+      setContactError(error.message || 'Could not save customer details.');
+    } finally {contactBusy.current=false;setContactSaving(false);}
   };
 
-  /*
-   * ============================================================
-   * ARCHIVE
-   */
   const archiveButton = order => canArchive(order) && (
     <button type="button" className="inline-flex items-center gap-1 text-xs text-blue-700"
       onClick={async () => {
@@ -1889,7 +1847,7 @@ return {
 
                   <h3 className="text-sm font-black text-slate-800 uppercase tracking-tighter">
                     {isEditing
-                      ? 'Edit Bill'
+                      ? 'Correct customer details'
                       : 'Order Details'}
                     : #
                     {selectedOrder.order_number ||
@@ -1923,24 +1881,24 @@ return {
                     </p>
                   ))}
 
-                  {!isEditing && (
+                  {!isEditing && canCorrectOrderContact(selectedOrder,currentUser) && (
                     <button
-                      onClick={() =>
-                        setIsEditing(true)
-                      }
+                      onClick={() => {
+                        setEditFormData(getOrderContact(selectedOrder));
+                        setContactError('');setContactNotice('');setIsEditing(true);
+                      }}
                       className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 text-blue-700 rounded-lg text-[10px] font-black uppercase border border-blue-100"
                     >
                       <Edit2 size={12} />
-                      Edit Bill
+                      Correct customer details
                     </button>
                   )}
 
                   <button
+                    disabled={contactSaving}
                     onClick={() => {
-                      setSelectedOrder(
-                        null
-                      );
-                      setIsEditing(false);
+                      setSelectedOrder(null);
+                      setContactError('');setContactNotice('');setIsEditing(false);
                     }}
                     className="p-2 hover:bg-white rounded-lg border border-slate-200 transition-all"
                   >
@@ -1953,182 +1911,30 @@ return {
               {/* BODY */}
               <div className="flex-1 overflow-y-auto p-6 space-y-6">
 
+                {contactNotice && <p role="status" className="rounded bg-emerald-50 p-2 text-emerald-900">{contactNotice}</p>}
                 {isEditing ? (
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-
-                    <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-4">
-
-                      <h4 className="text-[10px] font-black text-blue-700 uppercase tracking-widest">
-                        Customer Info
-                      </h4>
-
-                      <div>
-                        <label className="text-[9px] font-black text-slate-400 uppercase mb-1 block">
-                          Name
-                        </label>
-
-                        <input
-                          type="text"
-                          value={
-                            editFormData.customer_name ??
-                            ''
-                          }
-                          onChange={(e) =>
-                            setEditFormData({
-                              ...editFormData,
-                              customer_name:
-                                e.target.value
-                            })
-                          }
-                          className="w-full bg-white border border-slate-200 rounded px-3 py-1.5 text-[10px] font-bold"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[9px] font-black text-slate-400 uppercase mb-1 block">
-                          Mobile
-                        </label>
-
-                        <input
-                          type="text"
-                          value={
-                            editFormData.user_mobile ??
-                            editFormData.customer_phone ??
-                            ''
-                          }
-                          onChange={(e) =>
-                            setEditFormData({
-                              ...editFormData,
-                              user_mobile:
-                                e.target.value
-                            })
-                          }
-                          className="w-full bg-white border border-slate-200 rounded px-3 py-1.5 text-[10px] font-bold"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[9px] font-black text-slate-400 uppercase mb-1 block">
-                          Address
-                        </label>
-
-                        <textarea
-                          value={
-                            editFormData.delivery_address ??
-                            editFormData.shipping_address ??
-                            ''
-                          }
-                          onChange={(e) =>
-                            setEditFormData({
-                              ...editFormData,
-                              delivery_address:
-                                e.target.value
-                            })
-                          }
-                          className="w-full bg-white border border-slate-200 rounded px-3 py-1.5 text-[10px] font-bold h-20"
-                        />
-                      </div>
-
-                    </div>
-
-                    <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-4">
-
-                      <h4 className="text-[10px] font-black text-blue-700 uppercase tracking-widest">
-                        Billing Info
-                      </h4>
-
-                      <div>
-                        <label className="text-[9px] font-black text-slate-400 uppercase mb-1 block">
-                          Total Amount
-                        </label>
-
-                        <input
-                          type="number"
-                          value={
-                            editFormData.total_amount ??
-                            0
-                          }
-                          onChange={(e) =>
-                            setEditFormData({
-                              ...editFormData,
-                              total_amount:
-                                Number(
-                                  e.target.value
-                                )
-                            })
-                          }
-                          className="w-full bg-white border border-slate-200 rounded px-3 py-1.5 text-[10px] font-bold font-mono"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[9px] font-black text-slate-400 uppercase mb-1 block">
-                          Payment Method
-                        </label>
-
-                        <select
-                          value={
-                            editFormData.payment_method ??
-                            'Cash'
-                          }
-                          onChange={(e) =>
-                            setEditFormData({
-                              ...editFormData,
-                              payment_method:
-                                e.target.value
-                            })
-                          }
-                          className="w-full bg-white border border-slate-200 rounded px-3 py-1.5 text-[10px] font-black uppercase"
-                        >
-                          <option value="Cash">
-                            Cash
-                          </option>
-                          <option value="UPI">
-                            UPI
-                          </option>
-                          <option value="Online">
-                            Online
-                          </option>
-                          <option value="Credit">
-                            Credit
-                          </option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="text-[9px] font-black text-slate-400 uppercase mb-1 block">
-                          Payment Status
-                        </label>
-
-                        <select
-                          value={
-                            editFormData.payment_status ??
-                            'pending'
-                          }
-                          onChange={(e) =>
-                            setEditFormData({
-                              ...editFormData,
-                              payment_status:
-                                e.target.value
-                            })
-                          }
-                          className="w-full bg-white border border-slate-200 rounded px-3 py-1.5 text-[10px] font-black uppercase"
-                        >
-                          <option value="paid">
-                            Paid
-                          </option>
-                          <option value="pending">
-                            Pending
-                          </option>
-                          <option value="unpaid">
-                            Unpaid
-                          </option>
-                        </select>
-                      </div>
-
-                    </div>
-
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <fieldset disabled={contactSaving} className="space-y-3 rounded-xl border bg-slate-50 p-4">
+                      <legend className="font-bold">Order contact only</legend>
+                      <label className="block text-sm">Customer name<input maxLength={100} value={editFormData.name??''}
+                        onChange={e=>setEditFormData(v=>({...v,name:e.target.value}))}
+                        className="mt-1 block w-full rounded border p-2"/></label>
+                      <label className="block text-sm">Mobile<input type="tel" maxLength={20} value={editFormData.mobile??''}
+                        onChange={e=>setEditFormData(v=>({...v,mobile:e.target.value}))}
+                        className="mt-1 block w-full rounded border p-2"/></label>
+                      <label className="block text-sm">Address correction (same pincode)<textarea disabled={!/^[1-9][0-9]{5}$/.test(selectedOrder.pincode??'')} maxLength={500} value={editFormData.address??''}
+                        onChange={e=>setEditFormData(v=>({...v,address:e.target.value}))}
+                        className="mt-1 block w-full rounded border p-2"/></label>
+                      <p className="text-sm">{selectedOrder.pincode ? 'Current pincode: '+selectedOrder.pincode : 'Address changes require an existing delivery pincode.'}</p>
+                    </fieldset>
+                    <section className="space-y-2 rounded-xl border bg-slate-50 p-4">
+                      <h4 className="font-bold">Bill details · read-only</h4>
+                      <p>Amount: {(selectedOrder.total_amount??selectedOrder.total)!=null?'₹'+Number(selectedOrder.total_amount??selectedOrder.total).toFixed(2):'Not recorded'}</p>
+                      <p>Payment method: {selectedOrder.payment_method||'Not recorded'}</p>
+                      <p>Payment status: {selectedOrder.payment_status||'Not recorded'}</p>
+                      <p className="text-sm text-slate-600">Use the separate returns or refund workflow where eligible. This form cannot change charges, payments or bill amounts.</p>
+                    </section>
+                    {contactError&&<p role="alert" className="rounded bg-red-50 p-2 text-red-800 md:col-span-2">{contactError}</p>}
                   </div>
 
                 ) : (
@@ -2487,21 +2293,19 @@ return {
 
                   <>
                     <button
-                      onClick={() =>
-                        setIsEditing(false)
-                      }
+                      disabled={contactSaving}
+                      onClick={() => {setIsEditing(false);setContactError('');}}
                       className="px-6 py-2 bg-white border border-slate-200 rounded-xl text-[10px] font-black uppercase tracking-widest"
                     >
                       Cancel
                     </button>
 
                     <button
-                      onClick={
-                        handleEditSave
-                      }
+                      disabled={contactSaving}
+                      onClick={handleEditSave}
                       className="px-6 py-2 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest"
                     >
-                      Save Changes
+                      {contactSaving ? 'Saving…' : 'Save customer details'}
                     </button>
                   </>
 
