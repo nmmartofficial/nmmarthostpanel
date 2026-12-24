@@ -1,4 +1,5 @@
 [
+  "qa/wallet-vouchers/wallet-vouchers.test.mjs",
   "src/utils/adminBell.test.js",
   "src/utils/studioConfig.test.js",
   "scripts/nm-sahayak-local.test.js",

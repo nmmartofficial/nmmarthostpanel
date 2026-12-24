@@ -558,13 +558,19 @@ test('wallet intelligence reads are tenant-scoped and never write order or walle
 
 test('wallet hardening revokes legacy RPC and direct client writes', () => {
   const controller = read('src/erpController.js');
-  const app = read('src/App.jsx');
+  const voucher = read('src/pages/TransactionView.jsx');
+  const voucherMigration = read('qa/wallet-vouchers/wallet-vouchers.sql');
   const sync = read('src/dbSync.js');
   const migration = read('supabase/legacy-sql/20261005__harden_wallet_access.sql');
 
   assert.match(controller, /executeAtomic\('admin_adjust_wallet_atomic'/);
   assert.match(controller, /p_company_code: payload\?\.company_code/);
-  assert.match(app, /tenant_id: currentUser\?\.tenant_id,[\s\S]*company_code: currentUser\?\.company_code/);
+  assert.match(voucher, /const tenant=currentUser\?\.tenant_id;[\s\S]*const company=currentUser\?\.company_code;/);
+  assert.match(voucher, /rpc\('admin_wallet_voucher',[\s\S]*p_tenant:tenant,p_company:company,p_request:request/);
+  assert.doesNotMatch(voucher, /WALLET_ADJUST|admin_adjust_wallet_atomic/);
+  assert.match(voucherMigration, /a\.auth_user_id=v_actor and a\.tenant_id=p_tenant and a\.company_code=p_company/);
+  assert.match(voucherMigration, /public\.admin_adjust_wallet_atomic\(/);
+  assert.match(voucherMigration, /revoke all on nm_settlement\.wallet_vouchers from public, anon, authenticated/);
   assert.doesNotMatch(sync, /['"]adjust_wallet_atomic['"]/);
   assert.match(migration, /REVOKE ALL ON FUNCTION public\.adjust_wallet_atomic\(BIGINT, NUMERIC, TEXT, TEXT\)\s+FROM PUBLIC, anon, authenticated/);
   assert.match(migration, /REVOKE ALL ON TABLE public\.wallet_master, public\.wallet_transactions\s+FROM PUBLIC, anon/);
