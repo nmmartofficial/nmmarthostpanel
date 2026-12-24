@@ -1,4 +1,5 @@
 import { validSaleRate, appPrice, appDiscount } from './validSaleRate.js';
+import { itemMasterBrand, itemMasterCategory, itemMasterSubcategory, itemMasterStoredValues, itemMasterPurchaseValue } from './itemMasterDisplay.js';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { 
@@ -288,33 +289,9 @@ export default function ProductsView({ products = [], categories = [], brands = 
   }, [isBulkMode, createOnly]);
 
   // --- Brand name resolver: NEVER render raw numeric brand_id as brand label ---
-  const resolveBrandName = useCallback((product) => {
-    if (!product) return '-';
-    // Prefer the brand master, including legacy numeric code fields.
-    const brandIdCandidates = [product.brand_id, product.brandId, product.brandcode, product.brand_code]
-      .filter(value => value != null && String(value).trim() !== '' && /^\d+$/.test(String(value).trim()));
-    if (brandIdCandidates.length > 0) {
-      const match = Array.isArray(brands) && brands.find(b => brandIdCandidates.some(value => Number(b.id) === Number(value)));
-      if (match?.name) return match.name;
-    }
-    const textFallback = product.brand_name || product.brand || product.brandName || product.brandcode || product.brand_code || '';
-    if (textFallback && !/^\d+$/.test(String(textFallback).trim())) return textFallback;
-    return '-';
-  }, [brands]);
-
-  const resolveCategoryName = useCallback((product) => {
-    if (!product) return '-';
-    const match = (categories || []).find(category => String(category.id) === String(product.category_id));
-    if (match?.name) return match.name;
-    return product.category_name || product.itc || product.item_category || '-';
-  }, [categories]);
-
-  const resolveSubcategoryName = useCallback((product) => {
-    if (!product) return '-';
-    const match = (subcategories || []).find(subcategory => String(subcategory.id) === String(product.subcategory_id));
-    if (match?.name) return match.name;
-    return product.subcategory_name || product.sub_category_name || '-';
-  }, [subcategories]);
+  const resolveBrandName = useCallback(product => itemMasterBrand(product,brands),[brands]);
+  const resolveCategoryName = useCallback(product => itemMasterCategory(product,categories),[categories]);
+  const resolveSubcategoryName = useCallback(product => itemMasterSubcategory(product,subcategories),[subcategories]);
 
   // Filtered subcategories based on selected category
   const availableSubcategories = useMemo(() => {
@@ -513,12 +490,12 @@ export default function ProductsView({ products = [], categories = [], brands = 
 
     // Category Filter (only apply to products that have category_id)
     if (selectedCategoryId) {
-      list = list.filter(p => p.category_id === selectedCategoryId);
+      list = list.filter(p => String(p.category_id) === String(selectedCategoryId));
     }
 
     // Subcategory Filter (only apply to products that have subcategory_id)
     if (selectedSubcategoryId) {
-      list = list.filter(p => p.subcategory_id === selectedSubcategoryId);
+      list = list.filter(p => String(p.subcategory_id) === String(selectedSubcategoryId));
     }
 
     return list.filter(p => {
@@ -1342,7 +1319,8 @@ export default function ProductsView({ products = [], categories = [], brands = 
               {paginatedProducts.map((product, idx) => {
                 // Helper function to get value from either new or old column
                 const getVal = (newField, oldField) => product[newField] ?? product[oldField];
-                const productName = getVal('itname', 'name');
+                const { name: productName, hsn, gst, discount, stock, purchaseRate } = itemMasterStoredValues(product,showCosts);
+                const subcategoryLabel=resolveSubcategoryName(product);
                 
                 return (
                 <tr key={product.id} className="odd:bg-white even:bg-slate-100 hover:bg-blue-50/30 transition-colors group">
@@ -1352,12 +1330,12 @@ export default function ProductsView({ products = [], categories = [], brands = 
                   <td className="px-4 py-3">
                     <p className="text-[11px] font-black text-slate-800 uppercase tracking-tighter leading-tight">{productName}</p>
                     <p className="text-[9px] font-bold text-slate-400 mt-1 uppercase">
-                      {resolveCategoryName(product)} {resolveSubcategoryName(product) !== '-' ? `/ ${resolveSubcategoryName(product)}` : ''}
+                      {resolveCategoryName(product)} {subcategoryLabel !== '—' ? `/ ${subcategoryLabel}` : ''}
                     </p>
                   </td>
                   <td className="px-4 py-3 text-center">
                     <p className="text-[11px] font-bold text-slate-600">{product.barcode || '-'}</p>
-                    <p className="text-[9px] font-bold text-slate-400 uppercase">HSN: {getVal('hsncode', 'hsn_code') || '-'}</p>
+                    <p className="text-[9px] font-bold text-slate-400 uppercase">HSN: {hsn ?? '—'}</p>
                   </td>
                   <td className="px-4 py-3 text-center">
                     <p className="text-[11px] font-bold text-slate-600 uppercase">{resolveBrandName(product)}</p>
@@ -1367,24 +1345,24 @@ export default function ProductsView({ products = [], categories = [], brands = 
                     <div className="flex flex-col items-center">
                       <span className="text-[11px] font-black text-blue-700">App: ₹{appPrice(product)}</span>
                       <span className="text-[9px] text-slate-400 line-through font-bold">MRP: ₹{product.mrp}</span>
-                      {showCosts && <span className="text-[9px] text-slate-500 font-bold">Purc: ₹{getVal('purcrate', 'purchase_rate') ?? '—'}</span>}
+                      {showCosts && <span className="text-[9px] text-slate-500 font-bold">Purc: {purchaseRate === null ? '—' : `₹${purchaseRate.toFixed(2)}`}</span>}
                     </div>
                   </td>
                   <td className="px-4 py-3 text-center">
                     <div className="flex flex-col items-center gap-1">
                       <span className="bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest">
-                        {getVal('discperc', 'discount_percent') || 0}% OFF
+                        {discount === null ? 'Disc: —' : `${discount}% OFF`}
                       </span>
-                      <span className="text-[9px] font-bold text-slate-500 uppercase">GST: {getVal('gst', 'gst_percent') || 0}%</span>
+                      <span className="text-[9px] font-bold text-slate-500 uppercase">GST: {gst === null ? '—' : `${gst}%`}</span>
                     </div>
                   </td>
                   <td className="px-4 py-3 text-center">
                     <div className="flex flex-col items-center">
                       <span className={cn(
                         "text-[11px] font-black",
-                        getCurrentStock(product) <= 5 ? "text-red-600" : "text-green-600"
+                        stock === null ? "text-slate-500" : stock <= 5 ? "text-red-600" : "text-green-600"
                       )}>
-                        Stock: {getCurrentStock(product)}
+                        Stock: {stock ?? '—'}
                       </span>
                       <span className="text-[9px] font-bold text-slate-400 uppercase">
                         {product.size ? `Size: ${product.size}` : ''} {product.color ? `| ${product.color}` : ''}
@@ -1477,7 +1455,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
                                 opstock: getCurrentStock(product),
                                 category: product.itc || product.category_name || product.category || '',
                                 subcategory: product.subcategory_name || product.subcategory || '',
-                                brand: resolveBrandName(product),
+                                brand: resolveBrandName(product) === '—' ? '' : resolveBrandName(product),
                                 unit: product.unitcode || product.unit_name || 'Nos'
                               };
 
@@ -1560,9 +1538,9 @@ export default function ProductsView({ products = [], categories = [], brands = 
                 </p>
               </div>
               {showCosts && <div className="space-y-1 border-l border-slate-800 pl-10">
-                <p className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Inventory Value (Purchase)</p>
+                <p className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Inventory Value (Recorded Purchase Rates)</p>
                 <p className="text-xl font-black text-amber-400">
-                  ₹{filteredProducts.reduce((sum, p) => sum + ((parseFloat(p.stock) || 0) * (parseFloat(p.purcrate || p.purchase_rate) || 0)), 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  ₹{filteredProducts.reduce((sum, p) => sum + (itemMasterPurchaseValue(p,showCosts) ?? 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>}
               <div className="space-y-1 border-l border-slate-800 pl-10">
@@ -1574,17 +1552,17 @@ export default function ProductsView({ products = [], categories = [], brands = 
             </div>
             <button
               onClick={() => {
-                const data = filteredProducts.map(p => ({
-                  'Item Name': p.itname || p.name,
-                  'Barcode': p.barcode,
-                  'Stock': p.stock,
-                  'Unit': p.unit_name,
-                  ...(showCosts && {'Purchase Rate': p.purcrate || p.purchase_rate}),
-                  'App Price': appPrice(p),
-                  'Sale Rate': p.sale_rate ?? p.onlinerate,
-                  ...(showCosts && {'Purchase Value': (parseFloat(p.stock) || 0) * (parseFloat(p.purcrate || p.purchase_rate) || 0)}),
-                  'Sale Value': (parseFloat(p.stock) || 0) * (parseFloat(p.sale_rate ?? p.onlinerate) || 0)
-                }));
+                const data = filteredProducts.map(p => {
+                  const v=itemMasterStoredValues(p,showCosts);
+                  return {
+                    'Item Name': v.name, 'Barcode': p.barcode, 'HSN': v.hsn, 'GST %': v.gst,
+                    'Discount %': v.discount, 'Brand': resolveBrandName(p), 'Category': resolveCategoryName(p),
+                    'Subcategory': resolveSubcategoryName(p), 'Stock': v.stock, 'Unit': p.unit_name,
+                    ...(showCosts && {'Purchase Rate': v.purchaseRate, 'Purchase Value': itemMasterPurchaseValue(p,showCosts)}),
+                    'App Price': appPrice(p), 'Sale Rate': p.sale_rate ?? p.onlinerate,
+                    'Sale Value': v.stock === null ? null : v.stock * (parseFloat(p.sale_rate ?? p.onlinerate) || 0)
+                  };
+                });
                 import('../../erpController').then(m => m.exportToExcel(data, `Inventory_Valuation_${new Date().toISOString().split('T')[0]}`));
               }}
               className="bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 border border-white/10"
