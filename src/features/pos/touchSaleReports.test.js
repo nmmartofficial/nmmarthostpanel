@@ -15,13 +15,13 @@ test('day and monthly windows include midnight IST and exclude the next period',
   assert.equal(reportWindow('day','2027-02-29',''),null);
 });
 test('groups counter bills by IST, excludes void bills and counts each line once', () => {
-  const lines = [{id:9,order_id:1,product_id:3,product_name:'Tea',quantity:2}];
+  const lines = [{id:9,order_id:1,product_id:3,product_name:'Tea',quantity:2,total:'40.01'}];
   const before = {id:1,created_at:'2026-12-21T18:29:59Z',total_amount:40.01};
-  const after = {id:2,created_at:'2026-12-21T18:30:00Z',total_amount:25.55,items:[{product_id:3,name:'Tea',quantity:1}]};
+  const after = {id:2,created_at:'2026-12-21T18:30:00Z',total_amount:25.55,items:[{product_id:3,name:'Tea',quantity:1,total:null}]};
   assert.deepEqual(summarizeTouchSale([before,after,before,{...after,id:3,order_status:'voided'}],[...lines,...lines]),{
     missingItemDetails:0,
     daily:[{day:'2026-12-22',bills:1,gross:2555},{day:'2026-12-21',bills:1,gross:4001}],
-    total:{bills:2,gross:6556},items:[{key:'3',name:'Tea',quantity:3}]
+    total:{bills:2,gross:6556},items:[{key:'3',name:'Tea',quantity:3,linePaise:4001,missingLineAmounts:1}]
   });
 });
 

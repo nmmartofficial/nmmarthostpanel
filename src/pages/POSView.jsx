@@ -1,6 +1,6 @@
 import { printSavedThermalInvoice } from '../components/printSavedThermalInvoice';
 import { billingMessage } from '../utils/pos/calculations';
-import React, { useState, useEffect, useMemo, useRef, useCallback, Suspense } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, Suspense } from 'react';
 import { AlertOctagon, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -57,8 +57,14 @@ import { canBillNegativeStock } from '../features/pos/negativeStock';
 import { useUnfocusedScanner } from '../features/pos/hooks/useUnfocusedScanner';
 import CheckoutRecoveryDialog from '../components/CheckoutRecoveryDialog';
 
+import CounterDialog from '../features/pos/components/CounterDialog';
+import {
+  counterScope, scopedCounterDraft, inspectSelfCheckout, switchSelfCheckout,
+  holdPricingDetails, readHeldPricingDetails
+} from '../utils/pos/selfCheckoutHandoff';
+
 function POSViewContent({
-  counterCart = [], setCounterCart,
+  counterCart, setCounterCart, counterDraftRef,
   products,
   categories,
   brands,
@@ -87,25 +93,38 @@ function POSViewContent({
     renderCount.current++;
   }
 
-  // --- Main POS States ---
-  const [cart, setCart] = useState(() => counterCart);
-  useEffect(() => {
-    if (counterCart.length) setCounterCart([]);
-  }, [counterCart, setCounterCart]);
+  // A queued kiosk list is not the cashier's active cart. Keep that draft in RAM,
+  // scoped to this cashier and store while moving between admin screens.
+  const draftScope=counterScope(currentUser);
+  const [initialDraft]=useState(() => scopedCounterDraft(counterDraftRef?.current,currentUser));
+  const mounted = useRef(false);
+  useLayoutEffect(()=>{
+    mounted.current=true;
+    return ()=>{mounted.current=false;};
+  },[]);
+  const localPendingHoldRef = useRef(null);
+  const pendingHoldRef = initialDraft?.pendingHoldRef || localPendingHoldRef;
+  const [cart, setCart] = useState(() => initialDraft?.cart || []);
+  const [dismissedHandoff,setDismissedHandoff]=useState(null);
+  const [handoffBusy,setHandoffBusy]=useState(false);
+  const [handoffError,setHandoffError]=useState('');
+  const handoffInFlight=useRef(false);
+  const waitingHandoff=Boolean(counterCart?.scope && counterCart.scope===draftScope);
+  const wantsHandoffReview=waitingHandoff && dismissedHandoff!==counterCart;
   useEffect(() => {
     if (!cart.length) return;
     const confirmLeave = event => { event.preventDefault(); event.returnValue = true; };
     window.addEventListener('beforeunload', confirmLeave);
     return () => window.removeEventListener('beforeunload', confirmLeave);
   }, [cart.length]);
-  const [customerInfo, setCustomerInfo] = useState({ name: '', mob: '', add: '' });
+  const [customerInfo, setCustomerInfo] = useState(() => initialDraft?.customerInfo || { name: '', mob: '', add: '' });
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
-  const [billDiscount, setBillDiscount] = useState(0);
-  const [deliveryChargePercent, setDeliveryChargePercent] = useState(0);
-  const [flatDiscount, setFlatDiscount] = useState(0);
-  const [couponCode, setCouponCode] = useState('');
-  const [discountOverrideApprovalId, setDiscountOverrideApprovalId] = useState(null);
+  const [billDiscount, setBillDiscount] = useState(initialDraft?.billDiscount || 0);
+  const [deliveryChargePercent, setDeliveryChargePercent] = useState(initialDraft?.deliveryChargePercent || 0);
+  const [flatDiscount, setFlatDiscount] = useState(initialDraft?.flatDiscount || 0);
+  const [couponCode, setCouponCode] = useState(initialDraft?.couponCode || '');
+  const [discountOverrideApprovalId, setDiscountOverrideApprovalId] = useState(initialDraft?.discountOverrideApprovalId ?? null);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
@@ -123,8 +142,8 @@ function POSViewContent({
   }, [products]);
 
   // --- Payment, Checkout & Dialog States ---
-  const [returnCredit, setReturnCredit] = useState(null);
-  const [paymentAmounts, setPaymentAmounts] = useState({ Cash: 0, UPI: 0, Card: 0 });
+  const [returnCredit, setReturnCredit] = useState(initialDraft?.returnCredit ?? null);
+  const [paymentAmounts, setPaymentAmounts] = useState(() => initialDraft?.paymentAmounts || { Cash: 0, UPI: 0, Card: 0 });
   const [paymentError, setPaymentError] = useState('');
   const cashInputRef = useRef(null);
   const [checkoutStep, setCheckoutStep] = useState('idle');
@@ -154,7 +173,7 @@ function POSViewContent({
   const invoiceLoadRequestRef = useRef(0);
   const [posFilter, setPosFilter] = useState('All');
   const [showScanner, setShowScanner] = useState(false);
-  const [isSplitPayment, setIsSplitPayment] = useState(false);
+  const [isSplitPayment, setIsSplitPayment] = useState(Boolean(initialDraft?.isSplitPayment));
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [recoveryMessage,setRecoveryMessage]=useState('');
@@ -344,7 +363,8 @@ function POSViewContent({
   const { scanStatus, barcodeInputRef, handleBarcodeScan, submitBarcode, triggerScanFeedback } = barcodeEngine;
 
   const customerEngine = useCustomerEngine({
-    users, orders, addSessionActivity, barcodeInputRef
+    users, orders, addSessionActivity, barcodeInputRef,
+    initialCustomer: initialDraft?.customer, initialRedeemPoints: initialDraft?.redeemPoints
   });
   const {
     custSearch, setCustSearch, showCustDropdown, setShowCustDropdown,
@@ -353,6 +373,17 @@ function POSViewContent({
     customerDataLoading, customerDataError,
     filteredUsers, customerStats, selectCustomer, handleCustSearchKeyDown
   } = customerEngine;
+
+  useLayoutEffect(()=>{
+    if(!counterDraftRef || !draftScope)return;
+    counterDraftRef.current={scope:draftScope,draft:cart.length&&!showReceiptDialog ? {
+      cart,customerInfo,customer:{user:selectedUser,search:custSearch},
+      billDiscount,flatDiscount,couponCode,deliveryChargePercent,
+      discountOverrideApprovalId,returnCredit,paymentAmounts,isSplitPayment,
+      redeemPoints,pendingHoldRef
+    } : null};
+  },[counterDraftRef,draftScope,cart,customerInfo,selectedUser,custSearch,billDiscount,flatDiscount,couponCode,
+    deliveryChargePercent,discountOverrideApprovalId,returnCredit,paymentAmounts,isSplitPayment,redeemPoints,showReceiptDialog,pendingHoldRef]);
 
   const clearCart = useCallback(() => {
     setCart([]);
@@ -372,6 +403,24 @@ function POSViewContent({
     setIsSplitPayment(false);
     setDiscountInput({ type: 'percent', value: '' });
   }, [setSelectedUser, setCustSearch, setRedeemPoints]);
+
+  // Clear the saved draft even when the browser navigated away during a confirmed
+  // hold, but never clear a different cashier's draft or a replacement cart.
+  const onHoldConfirmed = useCallback(heldCart=>{
+    const preserved=counterDraftRef?.current;
+    if(preserved?.scope===draftScope && preserved?.draft?.pendingHoldRef===pendingHoldRef &&
+      preserved.draft.cart===heldCart){
+      counterDraftRef.current={scope:draftScope,draft:null};
+      if(!mounted.current)pendingHoldRef.clearRestoredCart?.(heldCart);
+    }
+  },[counterDraftRef,draftScope,pendingHoldRef]);
+  useLayoutEffect(()=>{
+    const clearRestoredCart=heldCart=>{if(cart===heldCart)clearCart();};
+    pendingHoldRef.clearRestoredCart=clearRestoredCart;
+    return ()=>{
+      if(pendingHoldRef.clearRestoredCart===clearRestoredCart)delete pendingHoldRef.clearRestoredCart;
+    };
+  },[cart,clearCart,pendingHoldRef]);
 
   const gstPricingMode = useMemo(() => {
     const setting = appConfigRows.find((row) => (
@@ -458,9 +507,12 @@ function POSViewContent({
     return { ...baseTaxBreakdown, cgst: cgst / 100, sgst: (paise - cgst) / 100 };
   }, [posSellerGstin, baseTaxBreakdown, totalGst, taxError]);
 
+  const heldCustomerInfo=useMemo(()=>({...customerInfo,counterPricingV1:
+    holdPricingDetails({selectedUser,billDiscount,flatDiscount,couponCode,deliveryChargePercent})
+  }),[customerInfo,selectedUser,billDiscount,flatDiscount,couponCode,deliveryChargePercent]);
   const holdEngine = useHoldEngine({
-    cart, customerInfo, finalTotal,
-    clearCart, addSessionActivity, barcodeInputRef, setSessionActivitiesCount, currentUser
+    cart, customerInfo:heldCustomerInfo, finalTotal,
+    clearCart, addSessionActivity, barcodeInputRef, setSessionActivitiesCount, currentUser,pendingHoldRef,onHoldConfirmed
   });
   const {
     heldBills, showHoldQueue, setShowHoldQueue,
@@ -554,7 +606,15 @@ function POSViewContent({
         replace: data => {
           clearCart();
           setCart(data.cart);
-          setCustomerInfo(data.customerInfo);
+          const heldInfo=data.customerInfo||{};
+          setCustomerInfo({name:heldInfo.name||'',mob:heldInfo.mob||'',add:heldInfo.add||''});
+          const settings=readHeldPricingDetails(heldInfo);
+          if(settings){
+            setBillDiscount(settings.billDiscount);setFlatDiscount(settings.flatDiscount);
+            setCouponCode(settings.couponCode);setDeliveryChargePercent(settings.deliveryChargePercent);
+            const customer=settings.customerId!=null && users?.find(user=>String(user.id)===String(settings.customerId));
+            if(customer)selectCustomer(customer);
+          }
         }
       });
       setHoldResumeRequest(outcome);
@@ -562,7 +622,7 @@ function POSViewContent({
       resumingRef.current = false;
       setHoldResumeBusy(false);
     }
-  }, [holdResumeRequest, handleHoldBill, resumeHoldBillEngine, clearCart]);
+  }, [holdResumeRequest, handleHoldBill, resumeHoldBillEngine, clearCart,users,selectCustomer]);
 
   const requestOverride = useCallback((actionId, label, onApprove, authorization) => {
     lastFocusedElement.current = document.activeElement;
@@ -742,6 +802,9 @@ function POSViewContent({
   }, [clearCart, barcodeInputRef]);
 
   const completeSavedCheckout = useCallback(async (orderId,key) => {
+    // A mounted counter reconciles this journal; a detached one must not clear it
+    // while the preserved draft could be about to reload.
+    if (!mounted.current) return;
     clearConfirmedCheckout(currentUser,key);
     setRecoveryTick(n=>n+1);
     setRecoveryMessage('');
@@ -933,9 +996,53 @@ function POSViewContent({
     setShowKeypad(true);
   }, [isTouchMode]);
 
+  const canReviewHandoff=wantsHandoffReview && !pendingCheckout && !recoveryBusy && !isProcessing &&
+    !showPaymentModal && !showReceiptDialog && !holdResumeRequest && !showHoldQueue &&
+    !showOverride && !showDiscountPanel && !showVoidDialog && !showShiftPanel && !showTimeline && !showHardwareDashboard && !showKeypad;
+  const reviewList = useCallback(()=>inspectSelfCheckout(counterCart,currentUser,products,appConfigRows,
+    inventoryError || (loading?'Inventory is still loading.':'')),[counterCart,currentUser,products,appConfigRows,inventoryError,loading]);
+  const handoffLatest=useRef(null);
+  useLayoutEffect(()=>{handoffLatest.current={request:counterCart,readIncoming:reviewList};},[counterCart,reviewList]);
+  const finishHandoff=async (choice)=>{
+    if(!canReviewHandoff || handoffInFlight.current)return;
+    if(choice!=='hold' && pendingHoldRef.current){
+      setHandoffError('A hold is awaiting confirmation. Retry Hold before replacing this bill.');
+      return;
+    }
+    handoffInFlight.current=true;
+    setHandoffBusy(true);setHandoffError('');
+    try {
+      const result=await switchSelfCheckout(choice,{
+        hasCurrent:cart.length>0,
+        canChange:()=>{
+          if(!mounted.current || checkoutInFlightRef.current || recoveryRef.current || handoffLatest.current?.request!==counterCart)return false;
+          try{return !getPendingCheckout(currentUser);}catch{return false;}
+        },
+        readIncoming:()=>handoffLatest.current.readIncoming(),
+        holdCurrent:()=>handleHoldBill({focusAfter:false}),
+        replace:rows=>{
+          clearCart();
+          setCart(rows);
+          setCounterCart?.(previous=>previous===counterCart?null:previous);
+          toast.info('Self-checkout items loaded. Verify prices before taking payment.');
+        }
+      });
+      if(result.error)setHandoffError(result.held?'Current bill is safely held. '+result.error:result.error);
+    }catch {
+      setHandoffError('Could not confirm the handoff. Check the current bill before trying again.');
+    }finally {
+      handoffInFlight.current=false;setHandoffBusy(false);
+    }
+  };
+  const keepCurrentBill=()=>{
+    if(handoffInFlight.current)return;
+    setDismissedHandoff(counterCart);
+    setHandoffError('');
+  };
+
   useUnfocusedScanner({
     barcodeMap, submitBarcode,
-    blocked: Boolean(isProcessing || pendingCheckout || holdResumeRequest || showHoldQueue ||
+    blocked: Boolean(isProcessing || pendingCheckout || canReviewHandoff || holdResumeRequest || showHoldQueue ||
       showPaymentModal || showReceiptDialog || showOverride || showDiscountPanel ||
       showVoidDialog || showShiftPanel || showTimeline || showHardwareDashboard || showKeypad)
   });
@@ -944,11 +1051,11 @@ function POSViewContent({
   const keyboardWorkflow = useKeyboardWorkflow({
     checkoutStep, isProcessing, showReceiptDialog, showVoidDialog, showShiftPanel, showDiscountPanel,
     showTimeline, showHardwareDashboard, showPaymentModal, showHoldQueue, showOverride, showSearchDropdown, showCustDropdown,
-    holdResumeBlocked: Boolean(holdResumeRequest||pendingCheckout),
+    holdResumeBlocked: Boolean(holdResumeRequest||pendingCheckout||canReviewHandoff),
     cart, selectedCartId, setSelectedCartId, finalTotal, heldBills, filteredHeldBills, selectedHoldIdx, setSelectedHoldIdx,
     billDiscount, flatDiscount, discountInput, setDiscountInput, setPaymentAmounts, setPaymentError,
     setShowPaymentModal, setShowHoldQueue, setShowShiftPanel, setShowDiscountPanel, setShowTimeline, setShowHardwareDashboard,
-    setShowOverride, setShowVoidDialog, handleHoldBill, resumeHoldBill: handleResumeHoldBill, handleCheckout, handlePrintAgain,
+    setShowOverride, setShowVoidDialog, handleHoldBill, resumeHoldBill: handleResumeHoldBill, handleCheckout,
     closeReceiptDialog, confirmVoidSale: handleConfirmVoidSale, handleDiscountChangeAttempt, handleClearCartAttempt, handleCompletePayment,
     removeFromCart, updateQty, applyLastQty, focusBillGrid, searchInputRef, custSearchRef, barcodeInputRef
   });
@@ -958,7 +1065,7 @@ function POSViewContent({
   useEffect(() => { if (showPaymentModal) setTimeout(() => cashInputRef.current?.focus(), 100); else if (!showHoldQueue && !showReceiptDialog) barcodeInputRef.current?.focus(); }, [showPaymentModal, showHoldQueue, showReceiptDialog, barcodeInputRef]);
   useEffect(() => { if (!showOverride && lastFocusedElement.current) lastFocusedElement.current.focus(); }, [showOverride]);
 
-  const exitLocked = Boolean(pendingCheckout || isProcessing || holdResumeRequest || showPaymentModal || showReceiptDialog);
+  const exitLocked = Boolean(pendingCheckout || isProcessing || canReviewHandoff || holdResumeRequest || showPaymentModal || showReceiptDialog);
   const contextValue = useMemo(() => ({
     // Basic Data
     products, categories, brands, subcategories, units, uploadImage, canCreateItem, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab,
@@ -1081,6 +1188,31 @@ function POSViewContent({
         )}
         <div inert={pendingCheckout&&!isProcessing&&!showReceiptDialog?'':undefined}><POSLayout />
         </div>
+        {waitingHandoff && !wantsHandoffReview && !exitLocked && <button type="button"
+          onClick={()=>setDismissedHandoff(null)} className="fixed bottom-10 right-4 z-[120] rounded-lg border border-blue-200 bg-blue-900 px-4 py-3 font-bold text-white shadow">
+          Review waiting Self Checkout items
+        </button>}
+        {canReviewHandoff&&<CounterDialog title="Review Self Checkout handoff" onClose={keepCurrentBill}>
+          <div className="space-y-3 p-5">
+            <p>{counterCart.lines.length} unpaid item line(s) are waiting from Self Checkout. No payment is taken by loading them.</p>
+            {cart.length>0&&<p className="font-semibold">Your current bill has {cart.length} item line(s). Choose what to do before loading the new list.</p>}
+            {handoffError&&<p role="alert" className="rounded bg-red-50 p-2 text-red-900">{handoffError}</p>}
+            <button type="button" disabled={handoffBusy} onClick={keepCurrentBill} className="w-full rounded border px-3 py-2 font-bold">
+              {cart.length?'Keep current bill':'Not now'}
+            </button>
+            {cart.length>0 ? <>
+              <button type="button" disabled={handoffBusy} onClick={()=>void finishHandoff('hold')} className="w-full rounded bg-blue-800 px-3 py-2 font-bold text-white disabled:opacity-50">
+                {handoffBusy?'Checking…':'Hold current bill and load'}
+              </button>
+              <button type="button" disabled={handoffBusy || Boolean(pendingHoldRef.current)} onClick={()=>void finishHandoff('replace')} className="w-full rounded border border-red-300 px-3 py-2 font-bold text-red-900 disabled:opacity-50">
+                Discard current bill and replace
+              </button>
+              <p className="text-xs text-slate-600">Hold saves items, customer and pricing details. Recheck payment, credit and any manager approval when resuming.</p>
+            </> : <button type="button" disabled={handoffBusy} onClick={()=>void finishHandoff('load')} className="w-full rounded bg-blue-800 px-3 py-2 font-bold text-white disabled:opacity-50">
+                Load Self Checkout items
+              </button>}
+          </div>
+        </CounterDialog>}
         {!isProcessing&&!showReceiptDialog&&<CheckoutRecoveryDialog pending={pendingCheckout} busy={recoveryBusy} message={recoveryMessage} canRetry={cart.length>0&&isPaymentValid&&Boolean(cashierShift)&&!isShiftLoading&&!shiftError} onCheck={()=>checkPreviousBill(false)} onRetry={handleCompletePayment} onAbandon={()=>checkPreviousBill(true)}/>}
 
         {/* Global POS Dialogs */}

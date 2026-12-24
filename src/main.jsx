@@ -7,7 +7,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams, useNavi
 const App = React.lazy(() => import('./App.jsx'))
 
 import LandingPage from './pages/LandingPage.jsx'
-const PublicInvoicePage = React.lazy(() => import('./pages/PublicInvoicePage.jsx'))
+const PublicDigitalBill = React.lazy(() => import('./pages/PublicDigitalBill.jsx'))
 
 const LoginView = React.lazy(() => import('./pages/LoginView.jsx'))
 
@@ -197,8 +197,8 @@ reactRoot.render(
               {/* Public Landing Page */}
 
               <Route path="/" element={<LandingPage />} />
-              <Route path="/bill/:token" element={<PublicInvoicePage />} />
-              <Route path="/invoice/:token" element={<PublicInvoicePage />} />
+              <Route path="/bill/:token" element={<PublicDigitalBill />} />
+              <Route path="/invoice/:token" element={<PublicDigitalBill />} />
 
 
 

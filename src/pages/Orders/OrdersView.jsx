@@ -1,5 +1,7 @@
-import { openThermalPrintWindow, printSavedThermalInvoice } from '../../components/printSavedThermalInvoice';
+import { printSavedThermalInvoice } from '../../components/printSavedThermalInvoice';
 import { isSavedCounterReceipt, readOrderCounterReceipt } from './orderCounterReceipt.js';
+import { matchesSavedPrintReceipt } from '../../utils/pos/receiptPrintPolicy.js';
+import ReceiptPrintActions from '../../components/ReceiptPrintActions';
 import { printMeasuredThermalPage } from '../../utils/pos/thermalPrintPage';
 import CounterReturn from '../../features/pos/components/CounterReturn';
 import { counterReturnAvailability } from './orderCounterReturn.js';
@@ -116,6 +118,9 @@ export default function OrdersView({
 
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [orderItems, setOrderItems] = useState([]);
+  const [counterInvoice, setCounterInvoice] = useState(null);
+  const browserPrintLock = useRef(false);
+  const [browserPrintBusy, setBrowserPrintBusy] = useState(false);
   const [orderItemSummaries, setOrderItemSummaries] = useState({});
   const [loadingItems, setLoadingItems] = useState(false);
   const [itemError, setItemError] = useState('');
@@ -135,6 +140,11 @@ export default function OrdersView({
 
   const [returnOrder, setReturnOrder] = useState(null);
   const returnAvailability = counterReturnAvailability(selectedOrder, currentUser);
+  const selectedCounter = isSavedCounterReceipt(selectedOrder);
+  const scopedCounterReceipt = selectedCounter &&
+    String(currentUser?.tenant_id) === String(selectedOrder.tenant_id) &&
+    currentUser?.company_code === selectedOrder.company_code &&
+    matchesSavedPrintReceipt(counterInvoice, selectedOrder.id, selectedOrder.order_number) ? counterInvoice : null;
 
   /*
    * ============================================================
@@ -351,6 +361,7 @@ export default function OrdersView({
    * ============================================================
    */
   useEffect(() => {
+    setCounterInvoice(null);
     if (!selectedOrder) {
       setOrderItems([]);
       return;
@@ -373,9 +384,12 @@ export default function OrdersView({
     try {
       if (isSavedCounterReceipt(order)) {
         const invoice = await readOrderCounterReceipt(supabase, currentUser, order);
-        if (!isCancelled()) setOrderItems(invoice.items.map(item => ({
-          ...item, mrp: item.pos_mrp, sale_rate: item.rate, hsn_code: item.hsn_code_snapshot
-        })));
+        if (!isCancelled()) {
+          setCounterInvoice(invoice);
+          setOrderItems(invoice.items.map(item => ({
+            ...item, mrp: item.pos_mrp, sale_rate: item.rate, hsn_code: item.hsn_code_snapshot
+          })));
+        }
         return;
       }
       /*
@@ -594,18 +608,12 @@ return {
    */
   const printOrderBill = async (order, items = null) => {
   if (isSavedCounterReceipt(order)) {
-    let popup;
-    try {
-      // Reserve the window during the click; opening after the network request
-      // can be blocked by Chrome. Don't print until the saved bill is verified.
-      popup = openThermalPrintWindow();
-      popup.document.body.textContent = 'Loading saved receipt…';
-      const invoice = await readOrderCounterReceipt(supabase, currentUser, order);
-      await printSavedThermalInvoice(invoice, appConfig, popup);
-    } catch (error) {
-      popup?.close();
-      alert(popup ? 'Could not verify the saved bill and its items. No receipt was printed.' : error.message);
+    if (!scopedCounterReceipt || !matchesSavedPrintReceipt(scopedCounterReceipt,order.id,order.order_number)) {
+      alert('Could not verify the saved bill and its items. No receipt was printed.');
+      return;
     }
+    try { await printSavedThermalInvoice(scopedCounterReceipt, appConfig); }
+    catch (error) { alert(error.message || 'Could not open the browser print dialog.'); }
     return;
   }
   const printableItems =
@@ -1376,6 +1384,14 @@ return {
    * EDIT SAVE
    * ============================================================
    */
+  const printInBrowser = async (order, items) => {
+    if (!order || browserPrintLock.current) return;
+    browserPrintLock.current=true;
+    setBrowserPrintBusy(true);
+    try { await printOrderBill(order, items); }
+    finally { browserPrintLock.current=false;setBrowserPrintBusy(false); }
+  };
+
   const handleEditSave = async () => {
     if (contactBusy.current || !canCorrectOrderContact(selectedOrder,currentUser)) return;
     setContactError('');setContactNotice('');
@@ -1706,12 +1722,12 @@ return {
                         </button>
 
                         <button
-                          onClick={() =>
-                            printOrderBill(
-                              order
-                            )
-                          }
-                          className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-md transition-all"
+                          type="button"
+                          disabled={browserPrintBusy}
+                          title={isSavedCounterReceipt(order) ? 'Receipt print options' : 'Browser print'}
+                          aria-label={isSavedCounterReceipt(order) ? 'Receipt print options' : 'Browser print'}
+                          onClick={() => isSavedCounterReceipt(order) ? setSelectedOrder(order) : void printInBrowser(order)}
+                          className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-md transition-all disabled:opacity-50"
                         >
                           <Printer size={14} />
                         </button>
@@ -2287,7 +2303,7 @@ return {
               </div>
 
               {/* FOOTER */}
-              <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+              <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-start justify-end gap-3">
 
                 {isEditing ? (
 
@@ -2323,19 +2339,12 @@ return {
                       Close
                     </button>
 
-                    <button
-                      disabled={loadingItems || Boolean(itemError)}
-                      onClick={() =>
-                        printOrderBill(
-                          selectedOrder,
-                          orderItems
-                        )
-                      }
-                      className="px-6 py-2 bg-blue-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2"
-                    >
-                      <Printer size={14} />
-                      Print Receipt
-                    </button>
+                    <ReceiptPrintActions key={selectedOrder.id}
+                      currentUser={currentUser} counter={selectedCounter} invoice={scopedCounterReceipt}
+                      appConfig={appConfig} disabled={loadingItems || Boolean(itemError)}
+                      browserBusy={browserPrintBusy} onBrowserPrint={()=>void printInBrowser(selectedOrder,orderItems)}
+                      buttonClass="inline-flex min-h-10 items-center gap-2 rounded-xl bg-blue-800 px-4 text-xs font-bold text-white disabled:opacity-50"
+                      browserButtonClass="inline-flex min-h-10 items-center gap-2 rounded-xl border px-4 text-xs font-bold text-blue-900 disabled:opacity-50" />
                   </>
 
                 )}

@@ -1,7 +1,9 @@
 import React, { memo } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Copy, Printer, RefreshCw, XCircle, Info, MessageCircle } from 'lucide-react';
+import { CheckCircle2, Copy, RefreshCw, XCircle, Info, MessageCircle } from 'lucide-react';
 import ThermalReceipt from './ThermalReceipt';
+import ReceiptPrintActions from './ReceiptPrintActions';
+import { matchesSavedPrintReceipt } from '../utils/pos/receiptPrintPolicy.js';
 import { toast } from 'sonner';
 import { usePOS } from '../context';
 
@@ -14,6 +16,7 @@ const ReceiptDialog = memo(() => {
     invoiceError,
     retryInvoiceLoad,
     appConfig,
+    currentUser,
     printStatus,
     handlePrintAgain,
     closeReceiptDialog
@@ -34,7 +37,6 @@ const ReceiptDialog = memo(() => {
 
   return (
     <>
-    {lastOrderData && <div className="hidden print:block"><ThermalReceipt orderData={lastOrderData} appConfig={appConfig} /></div>}
     <div className="fixed inset-0 print:hidden z-[2500] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md">
       <motion.div
         initial={{ scale: 0.9, opacity: 0, y: 20 }}
@@ -142,19 +144,17 @@ const ReceiptDialog = memo(() => {
             </>
           )}
 
-          <div className="grid grid-cols-2 gap-3 mb-4">
-            <button
-              onClick={handlePrintAgain}
-              disabled={!lastOrderData || invoiceLoading || printStatus === 'printing'}
-              className="flex items-center justify-center gap-2 bg-primary-600 text-white py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl shadow-primary-200 hover:bg-primary-700 transition-all disabled:opacity-50"
-            >
-              {printStatus === 'printing' ? <RefreshCw className="animate-spin" size={16} /> : <Printer size={16} />}
-              Print Invoice
-            </button>
+          <div className="flex flex-wrap items-start gap-3 mb-4">
+            <ReceiptPrintActions key={lastSavedOrderId}
+              currentUser={currentUser} counter appConfig={appConfig}
+              invoice={matchesSavedPrintReceipt(lastOrderData,lastSavedOrderId) ? lastOrderData : null}
+              disabled={invoiceLoading} browserBusy={printStatus==='printing'} onBrowserPrint={handlePrintAgain}
+              buttonClass="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-800 px-4 text-xs font-bold text-white disabled:opacity-50"
+              browserButtonClass="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border px-4 text-xs font-bold text-blue-900 disabled:opacity-50" />
             <button
               onClick={copyInvoiceNumber}
               disabled={!lastOrderData?.order_number}
-              className="flex items-center justify-center gap-2 bg-slate-100 text-slate-600 py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-slate-200 transition-all disabled:opacity-50"
+              className="flex items-center justify-center gap-2 bg-slate-100 text-slate-600 px-4 py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-slate-200 transition-all disabled:opacity-50"
             >
               <Copy size={16} />
               Copy Invoice No.

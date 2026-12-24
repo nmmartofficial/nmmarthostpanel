@@ -14,17 +14,18 @@ export const useCustomerEngine = ({
   users = [],
   orders = [],
   addSessionActivity,
-  barcodeInputRef
+  barcodeInputRef, initialCustomer, initialRedeemPoints = 0
 }) => {
-  const [custSearch, setCustSearch] = useState('');
+  const [custSearch, setCustSearch] = useState(initialCustomer?.search || '');
   const [showCustDropdown, setShowCustDropdown] = useState(false);
   const [selectedCustIdx, setSelectedCustIdx] = useState(-1);
-  const [selectedUser, setSelectedUser] = useState(null);
+  const [selectedUser, setSelectedUser] = useState(initialCustomer?.user || null);
   const [customerHistory, setCustomerHistory] = useState([]);
   const [customerLoyalty, setCustomerLoyalty] = useState({ points: null, wallet: null });
   const [customerDataLoading, setCustomerDataLoading] = useState(false);
   const [customerDataError, setCustomerDataError] = useState('');
-  const [redeemPoints, setRedeemPoints] = useState(0);
+  const [redeemPoints, setRedeemPoints] = useState(initialRedeemPoints);
+  const previousCustomer = useRef(selectedUser);
   const customerRequestId = useRef(0);
 
   const filteredUsers = useMemo(() => {
@@ -82,7 +83,8 @@ export const useCustomerEngine = ({
     const requestId = ++customerRequestId.current;
     setCustomerHistory([]);
     setCustomerLoyalty({ points: null, wallet: null });
-    setRedeemPoints(0);
+    if(previousCustomer.current!==selectedUser)setRedeemPoints(0);
+    previousCustomer.current=selectedUser;
     setCustomerDataError('');
 
     if (!selectedUser?.id) {

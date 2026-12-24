@@ -12,7 +12,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { buildWhatsAppInvoiceUrl } from '../utils/digitalInvoice';
+import { buildWhatsAppInvoiceUrl, normalizeWhatsAppMobile } from '../utils/digitalInvoice';
 import { downloadInvoicePdf } from '../utils/publicInvoicePdf';
 
 const formatMoney = (value) => {
@@ -39,7 +39,9 @@ export default function DigitalBillsView({
   onRefresh,
   onCreateLink,
   onMarkShareInitiated,
-  onDownloadPdf
+  onDownloadPdf,
+  onRevokeLink,
+  serverSearch = false
 }) {
   const [searchText, setSearchText] = useState('');
   const [workingBillId, setWorkingBillId] = useState('');
@@ -107,67 +109,49 @@ export default function DigitalBillsView({
 
   const renderBillActions = (bill) => {
     const invoiceUrl = bill.invoiceUrl || '';
-    const whatsappUrl = buildWhatsAppInvoiceUrl(bill.customerMobile, bill.billNumber, invoiceUrl);
+    const mobile=normalizeWhatsAppMobile(bill.customerMobile);
+    const whatsappUrl = /^91[6-9][0-9]{9}$/.test(mobile) ? buildWhatsAppInvoiceUrl(mobile,bill.billNumber,invoiceUrl) : '';
     const key = billKey(bill);
     const working = workingBillId === key;
     const hasInvoice = Boolean(bill.invoice || Array.isArray(bill.items));
 
-    if (!invoiceUrl) {
-      return (
-        <button
-          type="button"
-          onClick={() => runBillAction(bill, onCreateLink, 'Invoice link created.', 'Could not create the invoice link.')}
-          disabled={!backendConnected || typeof onCreateLink !== 'function' || !key || Boolean(workingBillId)}
-          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-blue-700 px-3 py-2 text-[10px] font-black uppercase tracking-wide text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {working ? <RefreshCw size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
-          Create bill link
-        </button>
-      );
-    }
-
+    const linkActive = bill.expiresAt && new Date(bill.expiresAt)>new Date();
+    const attach = (action,success,failed) => runBillAction(bill,action,success,failed);
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => copyLink(invoiceUrl)}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] font-black uppercase text-slate-700 hover:bg-slate-50"
-        >
-          <Clipboard size={14} /> Copy URL
-        </button>
-        {whatsappUrl ? (
-          <a
-            href={whatsappUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#128c4a] px-3 py-2 text-[10px] font-black uppercase text-white hover:bg-[#0f773f]"
-          >
-            <MessageCircle size={14} /> WhatsApp <ExternalLink size={12} />
-          </a>
-        ) : (
-          <span className="text-[10px] font-semibold text-amber-800">Mobile or invoice URL unavailable</span>
+        {!invoiceUrl && bill.eligible && (
+          <button type="button"
+            onClick={()=>{
+              if(window.confirm(linkActive ? 'Replace the existing bill link? The old link stops working.' : 'Create a link valid for 7 days? Anyone with this link can view this bill, without customer contact details.')){
+                void attach(onCreateLink,'Invoice link created.','Could not create the invoice link.');
+              }
+            }}
+            disabled={!backendConnected||!onCreateLink||!key||Boolean(workingBillId)}
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-blue-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+          ><ShieldCheck size={14}/> {linkActive?'Replace bill link':'Create bill link'}</button>
         )}
-        <button
-          type="button"
-          onClick={() => downloadBill(bill)}
-          disabled={Boolean(workingBillId) || (!hasInvoice && typeof onDownloadPdf !== 'function')}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] font-black uppercase text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {working ? <RefreshCw size={14} className="animate-spin" /> : <Download size={14} />}
-          PDF
+        {invoiceUrl && <button type="button" onClick={()=>void copyLink(invoiceUrl)} className="inline-flex min-h-10 items-center gap-1 rounded-lg border px-3 text-xs font-bold"><Clipboard size={14}/> Copy URL</button>}
+        {whatsappUrl && <a href={whatsappUrl} target="_blank" rel="noopener noreferrer"
+          className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-[#128c4a] px-3 text-xs font-bold text-white">
+          <MessageCircle size={14}/> Open WhatsApp <ExternalLink size={12}/>
+        </a>}
+        {invoiceUrl && !whatsappUrl && <span className="text-xs text-amber-900">No valid mobile; copy the link instead.</span>}
+        <button type="button" onClick={()=>void downloadBill(bill)}
+          disabled={Boolean(workingBillId)||(!hasInvoice&&!onDownloadPdf)}
+          className="inline-flex min-h-10 items-center gap-1 rounded-lg border px-3 text-xs font-bold disabled:opacity-50">
+          {working?<RefreshCw size={14} className="animate-spin"/>:<Download size={14}/>} PDF
         </button>
-        {bill.shareStatus !== 'initiated' && (
-          <button
-            type="button"
-            onClick={() => runBillAction(bill, onMarkShareInitiated, 'Share Initiated status recorded.', 'Could not update the share status.')}
-            disabled={!backendConnected || typeof onMarkShareInitiated !== 'function' || !key || Boolean(workingBillId)}
-            title="Use only after staff has pressed Send in WhatsApp."
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[10px] font-black uppercase text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {working ? <RefreshCw size={14} className="animate-spin" /> : <Send size={14} />}
-            Mark initiated
+        {linkActive && onRevokeLink && <button type="button" disabled={Boolean(workingBillId)}
+          onClick={()=>{if(window.confirm('Disable this shared bill link?'))void attach(onRevokeLink,'Bill link disabled.','Could not disable bill link.');}}
+          className="inline-flex min-h-10 items-center gap-1 rounded-lg border px-3 text-xs font-bold disabled:opacity-50">Disable link</button>}
+        {invoiceUrl && whatsappUrl && bill.shareStatus!=='initiated' && (
+          <button type="button" disabled={!onMarkShareInitiated||Boolean(workingBillId)}
+            onClick={()=>{if(window.confirm('Mark as initiated only after you have pressed Send in WhatsApp. This is not a delivery confirmation.'))void attach(onMarkShareInitiated,'Share initiation recorded.','Could not record the share initiation.');}}
+            className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-emerald-200 px-3 text-xs font-bold text-emerald-800 disabled:opacity-50">
+            <Send size={14}/> Mark initiated
           </button>
         )}
+        {!bill.eligible && <p className="text-xs text-amber-900">Link unavailable for this bill.</p>}
       </div>
     );
   };
@@ -204,6 +188,7 @@ export default function DigitalBillsView({
         </button>
       </header>
 
+      {!serverSearch && <>
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
         <label className="relative min-w-[min(100%,18rem)] flex-1">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -220,6 +205,8 @@ export default function DigitalBillsView({
         </label>
         <p className="text-[11px] font-semibold text-slate-500">Bill details and registered mobile numbers come from your existing backend.</p>
       </div>
+
+      </>}
 
       {loadError && (
         <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-800">
@@ -244,10 +231,10 @@ export default function DigitalBillsView({
                   ? 'Backend connection is pending.'
                   : searchText
                     ? 'No matching bills found.'
-                    : 'No bills were provided by the backend.'}
+                    : 'No paid counter bills match these filters.'}
               </p>
               <p className="mt-1 max-w-lg text-xs text-slate-500">
-                This screen will use the bill and registered customer number supplied by your backend. It does not create separate bill or customer records.
+                Search another date range or bill number. This screen does not create separate sale or customer records.
               </p>
             </div>
           </div>
@@ -305,7 +292,7 @@ export default function DigitalBillsView({
 
       <p className="flex items-start gap-2 text-[11px] font-medium text-slate-500">
         <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-emerald-600" />
-        WhatsApp will use the mobile number and invoice URL returned by your backend. A message is not considered sent until staff presses Send.
+        Open WhatsApp fills a draft only. Staff must review the recipient and press Send. Share Initiated is not confirmation of delivery.
       </p>
     </section>
   );

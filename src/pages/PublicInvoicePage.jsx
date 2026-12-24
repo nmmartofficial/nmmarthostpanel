@@ -98,9 +98,9 @@ export default function PublicInvoicePage({ invoice: invoiceData = null }) {
           <div role="status" className="grid min-h-64 place-items-center text-center">
             <div>
               <AlertCircle size={34} className="mx-auto mb-3 text-blue-600" />
-              <h1 className="text-xl font-black text-slate-900">Digital bill preview</h1>
+              <h1 className="text-xl font-black text-slate-900">Bill unavailable</h1>
               <p className="mt-2 max-w-md text-sm text-slate-600">
-                Bill details and the registered customer number will appear here when the existing backend is connected.
+                This link is invalid, expired or disabled. Ask the store for a new link.
               </p>
             </div>
           </div>
@@ -111,6 +111,7 @@ export default function PublicInvoicePage({ invoice: invoiceData = null }) {
                 <div>
                   <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-700">NM Mart</p>
                   <h1 className="mt-1 text-2xl font-black uppercase tracking-tight text-slate-950 sm:text-3xl">Digital Bill</h1>
+                  {invoice.sellerGstin && <p className="mt-1 text-xs">GSTIN: {invoice.sellerGstin}</p>}
                 </div>
                 <div className="text-left sm:text-right">
                   <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Bill number</p>
@@ -178,6 +179,7 @@ export default function PublicInvoicePage({ invoice: invoiceData = null }) {
                 {hasNonZeroAmount(invoice.deliveryCharge) && <div className="flex justify-between gap-4"><span className="text-slate-600">Delivery charge</span><strong>{formatMoney(invoice.deliveryCharge)}</strong></div>}
                 {hasNonZeroAmount(invoice.cgstAmount) && <div className="flex justify-between gap-4"><span className="text-slate-600">CGST</span><strong>{formatMoney(invoice.cgstAmount)}</strong></div>}
                 {hasNonZeroAmount(invoice.sgstAmount) && <div className="flex justify-between gap-4"><span className="text-slate-600">SGST</span><strong>{formatMoney(invoice.sgstAmount)}</strong></div>}
+                {hasNonZeroAmount(invoice.cessAmount) && <div className="flex justify-between gap-4"><span className="text-slate-600">CESS</span><strong>{formatMoney(invoice.cessAmount)}</strong></div>}
                 {hasNonZeroAmount(invoice.igstAmount) && <div className="flex justify-between gap-4"><span className="text-slate-600">IGST</span><strong>{formatMoney(invoice.igstAmount)}</strong></div>}
                 <div className="flex justify-between gap-4"><span className="text-slate-600">Total GST (included)</span><strong>{formatMoney(invoice.totalGst)}</strong></div>
                 {hasNonZeroAmount(invoice.roundOff) && <div className="flex justify-between gap-4"><span className="text-slate-600">Round off</span><strong>{formatMoney(invoice.roundOff)}</strong></div>}

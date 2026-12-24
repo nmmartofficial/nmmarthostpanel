@@ -122,7 +122,7 @@ export default function ProfitLossView({ orders, purchases, expenses, currentUse
       {/* Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex-shrink-0">
         <div>
-          <h2 className="text-xl font-black text-slate-800 uppercase tracking-tighter">Financial Intelligence</h2>
+          <h2 className="text-xl font-black text-slate-800 uppercase tracking-tighter">Sales &amp; Expense Summary</h2>
           <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{rangeData.period.start} – {rangeData.period.end} · {reportZone}</p>
         </div>
         <div className="flex items-center gap-2">

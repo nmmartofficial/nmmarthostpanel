@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Bell, Package, CheckCircle2, Send, RefreshCw, Users } from 'lucide-react';
 import { handleERPAction, ACTION_TYPES } from '../erpController';
 import { DB_SCHEMA } from '../dbSchema';
-import { cn, generateUUID } from '../utils/helpers';
+import { cn } from '../utils/helpers';
 import { supabase } from '../supabase';
+import { markNotificationsRead } from '../utils/adminNotificationRead';
 
 export default function NotificationsView(props = {}) {
   const notificationItems = Array.isArray(props.notifications) ? props.notifications : [];
@@ -13,11 +14,21 @@ export default function NotificationsView(props = {}) {
   const [userNotif, setUserNotif] = useState({ title: '', message: '', target: 'all', action: '/offers' });
   const [isSending, setIsSending] = useState(false);
 
-  const markAsRead = async (id) => {
+  const readInFlight=useRef(false);
+  const [markingRead,setMarkingRead]=useState(false);
+  const [readNotice,setReadNotice]=useState('');
+  const markAsRead = async (ids) => {
+    if (readInFlight.current || !ids.length) return;
+    readInFlight.current=true;setMarkingRead(true);setReadNotice('');
     try {
-      await handleERPAction(DB_SCHEMA.NOTIFICATIONS.table, ACTION_TYPES.UPDATE, { id, is_read: true });
-      fetchInitialData();
-    } catch (e) { console.error(e); }
+      const {confirmed,failed}=await markNotificationsRead(ids,id=>handleERPAction(
+        DB_SCHEMA.NOTIFICATIONS.table,ACTION_TYPES.UPDATE,{id,is_read:true},{silentSuccess:true}
+      ));
+      setReadNotice(failed.length?`${confirmed.length} marked read; ${failed.length} could not be confirmed.`:`${confirmed.length} marked read.`);
+      if (confirmed.length) {
+        try {await fetchInitialData?.(true,true);} catch {setReadNotice('Updates saved. Refresh to see the current list.');}
+      }
+    } finally {readInFlight.current=false;setMarkingRead(false);}
   };
 
   const handleSendUserNotification = async (e) => {
@@ -75,17 +86,16 @@ export default function NotificationsView(props = {}) {
             <div className="flex items-center justify-between sticky top-0 bg-neutral-50/80 backdrop-blur-sm py-2 z-10">
               <h3 className="text-sm font-black text-slate-800 uppercase tracking-tighter">System Notifications</h3>
               <button
-                onClick={async () => {
-                  const unread = notificationItems.filter(n => !n.is_read);
-                  await Promise.all(unread.map(n => handleERPAction(DB_SCHEMA.NOTIFICATIONS.table, ACTION_TYPES.UPDATE, { id: n.id, is_read: true })));
-                  fetchInitialData();
-                }}
+                type="button"
+                disabled={markingRead||!notificationItems.some(n=>!n.is_read)}
+                onClick={()=>void markAsRead(notificationItems.filter(n=>!n.is_read).map(n=>n.id))}
                 className="text-[9px] font-black text-blue-600 hover:underline uppercase tracking-widest"
               >
-                Mark all as read
+                {markingRead?'Updating…':'Mark all as read'}
               </button>
             </div>
 
+            {readNotice&&<p role="status" className="text-sm">{readNotice}</p>}
             <div className="space-y-2">
               {!hasNotifications ? (
                 <div className="bg-white p-12 rounded-2xl border border-slate-200 text-center">
@@ -111,7 +121,8 @@ export default function NotificationsView(props = {}) {
                     <p className="text-[10px] font-bold text-slate-600 mt-1">{n.message}</p>
                     {!n.is_read && (
                       <button
-                        onClick={() => markAsRead(n.id)}
+                        disabled={markingRead}
+                        onClick={()=>void markAsRead([n.id])}
                         className="mt-3 text-[8px] font-black text-blue-600 uppercase tracking-widest flex items-center gap-1 hover:underline"
                       >
                         <CheckCircle2 size={10} /> Mark as Read

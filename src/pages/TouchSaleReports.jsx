@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { RefreshCw, ShoppingCart } from 'lucide-react';
 import { supabase } from '../supabase';
 import { dayKey } from '../utils/reporting';
+import { downloadAdminReportCsv } from '../utils/adminReportCsv';
 import { loadTouchSaleReport, reportWindow } from '../features/pos/touchSaleReports';
 
 const money = amount => (amount / 100).toLocaleString('en-IN', {style:'currency',currency:'INR'});
@@ -36,6 +37,14 @@ export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed 
     (stockFilter === 'all' || (row.stock != null && (stockFilter === 'negative' ? Number(row.stock) < 0 : Number(row.stock) === 0))) &&
     (!term || [row.name,row.barcode].some(v => String(v ?? '').toLowerCase().includes(term)))
   ).sort((a,b) => Number(a.stock ?? Infinity)-Number(b.stock ?? Infinity) || String(a.name).localeCompare(String(b.name)));
+  const period=mode==='day'?day:month;
+  const exportStock=()=>downloadAdminReportCsv('nmmart-stock.csv',['Item','Barcode','Stock'],
+    stock.map(row=>[row.name,row.barcode,row.stock==null?'Unknown':Number(row.stock)]));
+  const exportDays=()=>downloadAdminReportCsv(`nmmart-counter-sales-${period}.csv`,
+    ['Date (IST)','Bills','Gross billed sales (INR)',...(data.includesReturns?['Accepted returns (INR)','Net sales (INR)']:[])],
+    data.daily.map(row=>[row.day,row.bills,row.gross/100,...(data.includesReturns?[row.returns/100,row.net/100]:[])]));
+  const exportItems=()=>downloadAdminReportCsv(`nmmart-counter-items-${period}.csv`,['Item','Quantity billed','Saved line amount (INR)'],
+    data.items.map(row=>[row.name,row.quantity,row.missingLineAmounts?'Incomplete':row.linePaise/100]));
   return (
     <section className="mx-auto max-w-6xl space-y-4 p-2 pb-8 text-slate-900 md:p-5">
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-blue-950 p-5 text-white">
@@ -62,6 +71,7 @@ export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed 
             <option value="all">All active items</option><option value="negative">Negative stock</option><option value="zero">Zero stock</option>
           </select>
           <span className="text-sm font-semibold text-slate-600">{stock.length} items</span>
+          <button type="button" disabled={!stock.length} className={button+' border-slate-300 bg-white disabled:opacity-50'} onClick={exportStock}>Export filtered stock CSV</button>
           {isAllowed?.('StockLogs') && <button type="button" className={button+' border-slate-300 bg-white'} onClick={() => setActiveTab('StockLogs')}>Stock movement history</button>}
         </div>
         <Table label="Current stock" columns={['Item','Barcode','Stock']} rows={stock.map(row => [row.id,row.name,row.barcode || '—',row.stock == null ? 'Unknown' : <span className={Number(row.stock) < 0 ? 'font-bold text-red-700' : ''}>{quantity(row.stock)}</span>])} />
@@ -76,9 +86,14 @@ export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed 
           : 'Gross sales are before returns.'}</p>
         {data.returnError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">Return totals could not load. Net sales are not shown; refresh to try again.</p>}
         {data.includesReturns && <p className="text-sm font-semibold">Refunds pending on these returns: {money(data.total.pending)}. Pending does not mean paid.</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={!data.daily.length} className={button+' border-slate-300 bg-white disabled:opacity-50'} onClick={exportDays}>Export sales CSV</button>
+          <button type="button" disabled={!data.items.length} className={button+' border-slate-300 bg-white disabled:opacity-50'} onClick={exportItems}>Export billed items CSV</button>
+        </div>
         <Table label="Sales by day" columns={['Date (IST)','Bills','Gross sales',...(data.includesReturns?['Returns','Net sales']:[])]} rows={data.daily.map(row => [row.day,row.day,quantity(row.bills),money(row.gross),...(data.includesReturns?[money(row.returns),money(row.net)]:[])])} />
         {data.missingItemDetails > 0 && <p role="status" className="rounded-lg bg-amber-50 p-3 text-amber-900">Item details unavailable for {data.missingItemDetails} bill(s). Bill totals are still included.</p>}
-        <Table label="Item-wise sales" columns={['Item','Quantity billed']} rows={data.items.map(row => [row.key,row.name,quantity(row.quantity)])} />
+        <p className="text-sm text-slate-600">Item amounts are saved line totals, not net sales after bill-level adjustments or returns. Incomplete historical amounts are shown as unavailable.</p>
+        <Table label="Item-wise sales" columns={['Item','Quantity billed','Saved line amount']} rows={data.items.map(row => [row.key,row.name,quantity(row.quantity),row.missingLineAmounts?'Unavailable':money(row.linePaise)])} />
       </>}
     </section>
   );

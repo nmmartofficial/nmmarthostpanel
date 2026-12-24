@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../supabase';
 import { FileText, Plus, Search } from 'lucide-react';
+import ReceivedBatchExpiry, {canReadReceivedBatches} from './ReceivedBatchExpiry';
 
 export default function PurchaseView({ title = 'Purchase History', data = [], accounts = [], onNewPurchase, currentUser }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selected, setSelected] = useState(null);
   const [detail, setDetail] = useState(null);
+  const [showBatches,setShowBatches]=useState(false);
   const tenantId = currentUser?.tenant_id;
   const companyCode = currentUser?.company_code;
   const canReadLines = ['admin','super_admin','manager'].includes(String(currentUser?.role).toLowerCase());
@@ -55,7 +57,9 @@ export default function PurchaseView({ title = 'Purchase History', data = [], ac
           </div>
         </div>
 
-        <div className="flex items-center gap-3 w-full md:w-auto">
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+          {canReadReceivedBatches(currentUser)&&<button type="button" aria-expanded={showBatches} onClick={()=>setShowBatches(v=>!v)}
+            className="rounded border px-3 py-2 text-sm font-bold text-blue-900">{showBatches?'Hide batch expiry':'Received Batch Expiry'}</button>}
           <div className="relative flex-1 md:w-64">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
             <input
@@ -76,6 +80,7 @@ export default function PurchaseView({ title = 'Purchase History', data = [], ac
         </div>
       </div>
 
+      {showBatches&&canReadReceivedBatches(currentUser)&&<ReceivedBatchExpiry key={JSON.stringify([tenantId,companyCode,currentUser?.id])} currentUser={currentUser}/>}
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
         <div className="overflow-auto">
           <table className="w-full text-left border-collapse">

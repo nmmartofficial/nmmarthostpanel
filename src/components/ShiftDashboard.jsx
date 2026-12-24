@@ -296,20 +296,7 @@ const ShiftDashboard = memo(() => {
 
             {/* Shift Footer */}
             <div className="p-8 border-t border-slate-100 bg-slate-50 flex items-center justify-between">
-              <div className="flex gap-3">
-                 <button disabled className="bg-slate-100 text-slate-400 px-6 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest border border-slate-200 cursor-not-allowed group relative">
-                    Export PDF
-                    <span className="absolute -top-10 left-1/2 -translate-x-1/2 bg-slate-800 text-white px-3 py-1 rounded text-[8px] opacity-0 group-hover:opacity-100 transition-all pointer-events-none">Future Version</span>
-                 </button>
-                 <button disabled className="bg-slate-100 text-slate-400 px-6 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest border border-slate-200 cursor-not-allowed group relative">
-                    Export Excel
-                    <span className="absolute -top-10 left-1/2 -translate-x-1/2 bg-slate-800 text-white px-3 py-1 rounded text-[8px] opacity-0 group-hover:opacity-100 transition-all pointer-events-none">Future Version</span>
-                 </button>
-                 <button disabled className="bg-slate-100 text-slate-400 px-6 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest border border-slate-200 cursor-not-allowed group relative">
-                    Print Shift Summary
-                    <span className="absolute -top-10 left-1/2 -translate-x-1/2 bg-slate-800 text-white px-3 py-1 rounded text-[8px] opacity-0 group-hover:opacity-100 transition-all pointer-events-none">Future Version</span>
-                 </button>
-              </div>
+              <p className="text-xs text-slate-600">Shift export and printing are not available here. Use Touch Sale Reports for sales and stock exports.</p>
               <div className="flex items-center gap-2">
                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Data Status:</span>
                  <span className="bg-amber-100 text-amber-800 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border border-amber-200 flex items-center gap-2">

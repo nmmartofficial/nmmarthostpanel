@@ -1,4 +1,5 @@
 [
+  "qa/digital-bill-sharing/digital-bill-sharing.test.mjs",
   "qa/master-category-safety/master-category-safety.test.mjs",
   "qa/order-contact-corrections/order-contact-corrections.test.mjs",
   "qa/wallet-vouchers/wallet-vouchers.test.mjs",

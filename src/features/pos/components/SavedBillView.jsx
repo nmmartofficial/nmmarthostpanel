@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Copy, Printer, RefreshCw } from 'lucide-react';
+import { Copy, RefreshCw } from 'lucide-react';
 import { supabase } from '../../../supabase';
 import { usePOS } from '../../../context';
 import { dayKey } from '../../../utils/reporting';
@@ -7,7 +7,8 @@ import { printSavedThermalInvoice } from '../../../components/printSavedThermalI
 import { readSavedBill,readSavedBills,safeBillViewError } from '../savedBills';
 import CounterDialog from './CounterDialog';
 import CounterReturn from './CounterReturn';
-const DirectThermalPrintButton = lazy(() => import('../../../components/DirectThermalPrintButton'));
+import ReceiptPrintActions from '../../../components/ReceiptPrintActions';
+import { matchesSavedPrintReceipt } from '../../../utils/pos/receiptPrintPolicy.js';
 const ThermalReceipt = lazy(() => import('../../../components/ThermalReceipt'));
 const dt=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const money = n => n == null || !Number.isFinite(Number(n))?'—':Number(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -29,6 +30,8 @@ export default function SavedBillView({onClose}) {
   const [error,setError]=useState('');
   const [detailError,setDetailError]=useState('');
   const [notice,setNotice]=useState('');
+  const [browserBusy,setBrowserBusy]=useState(false);
+  const browserPrint=useRef(false);
   const request=useRef(0),detail=useRef(0);
   const tenant=currentUser?.tenant_id, company=currentUser?.company_code,staff=currentUser?.id;
   const scoped={tenant_id:tenant,company_code:company,id:staff};
@@ -76,11 +79,13 @@ export default function SavedBillView({onClose}) {
     catch{setNotice('Could not copy. You can select the bill number in the table.');}
   };
   const print=async()=>{
-    if(!invoice)return;
+    if(!invoice||browserPrint.current)return;
+    browserPrint.current=true;setBrowserBusy(true);
     try{
       await printSavedThermalInvoice(invoice,appConfig);
       setNotice('Print preview opened. No new bill was created.');
     }catch(err){setNotice(err?.message||'Could not open the print dialog.');}
+    finally{browserPrint.current=false;setBrowserBusy(false);}
   };
 
   if (returning && invoice) return <CounterReturn bill={invoice} user={currentUser} onClose={()=>setReturning(false)} />;
@@ -122,10 +127,11 @@ export default function SavedBillView({onClose}) {
             {canReturn && <button type="button" disabled={!invoice || blockedReturn} title={blockedReturn ? 'Cancelled or returned bills are not eligible' : undefined} className={btn} onClick={()=>setReturning(true)}>Return items</button>}
             <button type="button" disabled={!invoice} className={btn} onClick={()=>void copy()}><Copy size={15}/> Copy bill no.</button>
             <button type="button" disabled={!invoice} className={btn} onClick={()=>setPreview(value=>!value)}>{preview?'Hide preview':'Preview receipt'}</button>
-                      {String(tenant)==='1' && company==='NMM001' && import.meta.env.VITE_RETSOL_DIRECT_PRINT!=='false' &&
-              <Suspense fallback={null}><DirectThermalPrintButton key={invoice?.id||'no-invoice'}
-                invoice={invoice} appConfig={appConfig} buttonClass={btn} disabled={detailLoading} /></Suspense>}
-            <button type="button" disabled={!invoice} className={btn+' !border-blue-800 !bg-blue-800 !text-white'} onClick={()=>void print()}><Printer size={15}/> Reprint</button>
+            <ReceiptPrintActions key={selected||'no-invoice'}
+              currentUser={currentUser} counter appConfig={appConfig}
+              invoice={matchesSavedPrintReceipt(invoice,selected) ? invoice : null}
+              disabled={detailLoading} browserBusy={browserBusy} onBrowserPrint={()=>void print()}
+              buttonClass={btn+' !border-blue-800 !bg-blue-800 !text-white'} browserButtonClass={btn} />
           </div>
         </div>
         {notice && <p role="status" className="p-2 text-xs text-slate-700">{notice}</p>}

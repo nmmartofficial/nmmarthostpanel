@@ -41,7 +41,6 @@ export const useKeyboardWorkflow = ({
   handleHoldBill,
   handleCheckout,
   resumeHoldBill,
-  handlePrintAgain,
   closeReceiptDialog,
   confirmVoidSale,
   handleDiscountChangeAttempt,
@@ -59,7 +58,7 @@ export const useKeyboardWorkflow = ({
     if (checkoutStep === 'processing' || isProcessing || holdResumeBlocked) return;
 
     if (showReceiptDialog) {
-      if (e.key === 'Enter') { e.preventDefault(); handlePrintAgain(); }
+      // Printing is explicit: Enter belongs to the focused control, not a global browser print shortcut.
       if (e.key === 'Escape') { e.preventDefault(); closeReceiptDialog(); }
       return;
     }
@@ -159,7 +158,7 @@ export const useKeyboardWorkflow = ({
     heldBills, filteredHeldBills, selectedHoldIdx, setSelectedHoldIdx, billDiscount, flatDiscount,
     discountInput, setDiscountInput, setPaymentAmounts, setPaymentError, setShowPaymentModal,
     setShowHoldQueue, setShowShiftPanel, setShowDiscountPanel, setShowTimeline, setShowHardwareDashboard,
-    setShowOverride, setShowVoidDialog, handleHoldBill, handleCheckout, resumeHoldBill, handlePrintAgain,
+    setShowOverride, setShowVoidDialog, handleHoldBill, handleCheckout, resumeHoldBill,
     closeReceiptDialog, confirmVoidSale, handleDiscountChangeAttempt, handleClearCartAttempt,
     handleCompletePayment, removeFromCart, updateQty, applyLastQty, focusBillGrid, searchInputRef, custSearchRef, barcodeInputRef
   ]);

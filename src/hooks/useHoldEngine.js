@@ -18,7 +18,7 @@ export const useHoldEngine = ({
   addSessionActivity,
   barcodeInputRef,
   setSessionActivitiesCount,
-  currentUser
+  currentUser, pendingHoldRef, onHoldConfirmed
 }) => {
   const [heldBills, setHeldBills] = useState([]);
   const [heldBillsScopeKey, setHeldBillsScopeKey] = useState('');
@@ -31,7 +31,8 @@ export const useHoldEngine = ({
   const [heldBillsError, setHeldBillsError] = useState('');
   const refreshRequestRef = useRef(0);
   const operationRef = useRef(false);
-  const pendingSaveRef = useRef(null);
+  const localPendingSaveRef = useRef(null);
+  const pendingSaveRef = pendingHoldRef || localPendingSaveRef;
   const scopeKey = isLocalPosTestMode
     ? 'local-pos-test'
     : `${String(currentUser?.tenant_id ?? '')}:${String(currentUser?.company_code ?? '')}`;
@@ -147,6 +148,7 @@ export const useHoldEngine = ({
       setHeldBillsLoading(false);
       setHeldBillsScopeKey(scopeKey);
       setHeldBills((previous) => [heldBill, ...previous.filter((bill) => bill.id !== heldBill.id)]);
+      onHoldConfirmed?.(cart);
       clearCart();
       setHoldSuccessMsg(true);
       setSessionActivitiesCount?.((previous) => ({ ...previous, holds: previous.holds + 1 }));
@@ -166,7 +168,7 @@ export const useHoldEngine = ({
     }
   }, [
     cart, customerInfo, finalTotal, clearCart, setSessionActivitiesCount,
-    addSessionActivity, barcodeInputRef, currentUser, scopeKey
+    addSessionActivity, barcodeInputRef, currentUser, scopeKey, pendingSaveRef, onHoldConfirmed
   ]);
 
   const resumeHoldBill = useCallback(async (heldBill, { throwOnError = false } = {}) => {

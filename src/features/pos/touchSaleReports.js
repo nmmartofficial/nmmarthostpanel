@@ -31,7 +31,9 @@ export function summarizeTouchSale(orders, lines) {
     seenLines.add(String(line.id));
     const name = line.product_name || 'Unnamed item';
     const key = String(line.product_id ?? name);
-    const row = items.get(key) || { key, name, quantity: 0 };
+    const row = items.get(key) || { key, name, quantity: 0, linePaise: 0, missingLineAmounts: 0 };
+    if (line.total == null || String(line.total).trim()==='' || !Number.isFinite(Number(line.total)) || Number(line.total)<0) row.missingLineAmounts++;
+    else row.linePaise += paise(line.total);
     row.quantity += Number(line.quantity ?? line.qty) || 0;
     items.set(key, row);
   }
@@ -81,7 +83,7 @@ export async function loadTouchSaleReport(db, user, window, cancelled) {
   const lines = [];
   for (let i=0; i<orders.length && !cancelled(); i+=100) {
     const ids = orders.slice(i,i+100).map(row => row.id);
-    lines.push(...await readAll(() => scoped('order_items','id,order_id,product_id,product_name,quantity,qty').in('order_id',ids), cancelled));
+    lines.push(...await readAll(() => scoped('order_items','id,order_id,product_id,product_name,quantity,qty,total').in('order_id',ids), cancelled));
   }
   const sales=summarizeTouchSale(orders,lines);
   if (cancelled() || !['admin','super_admin','manager'].includes(String(user.role||'').toLowerCase())) return sales;

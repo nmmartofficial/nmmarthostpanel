@@ -37,6 +37,7 @@ export const createInvoicePdf = async (invoice) => {
   pdf.setFontSize(10);
   pdf.text(`Bill number: ${String(invoice.billNumber || 'Unavailable')}`, 14, 25);
   pdf.text(`Date: ${formatDate(invoice.createdAt)}`, 14, 31);
+  if (invoice.sellerGstin) pdf.text(`GSTIN: ${String(invoice.sellerGstin)}`, 105, 25);
 
   autoTable(pdf, {
     startY: 37,
@@ -67,6 +68,7 @@ export const createInvoicePdf = async (invoice) => {
     ...(hasNonZeroAmount(invoice.cgstAmount) ? [['CGST', invoice.cgstAmount]] : []),
     ...(hasNonZeroAmount(invoice.sgstAmount) ? [['SGST', invoice.sgstAmount]] : []),
     ...(hasNonZeroAmount(invoice.igstAmount) ? [['IGST', invoice.igstAmount]] : []),
+    ...(hasNonZeroAmount(invoice.cessAmount) ? [['CESS', invoice.cessAmount]] : []),
     ['Total GST (included)', invoice.totalGst],
     ['Round off', invoice.roundOff],
     ['Final bill amount', invoice.totalAmount]

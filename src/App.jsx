@@ -23,6 +23,7 @@ import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { failedInputs, refreshStatus } from './utils/reportStatus';
+import { counterScope, snapshotSelfCheckout } from './utils/pos/selfCheckoutHandoff';
 import { storeZone } from './utils/reporting';
 import { mayOpenTab } from './utils/workspaceAccess';
 import { getTabIdFromRouteSegment, getTabRouteSegment } from './utils/tabRoutes';
@@ -220,7 +221,7 @@ const ProductsView = lazy(() => import('./features/inventory/ProductsView'));
 const MRPStripPrinterView = lazy(() => import('./features/inventory/MRPStripPrinterView'));
 const GstPurchaseCalculatorView = lazy(() => import('./features/inventory/GstPurchaseCalculatorView'));
 const OrdersView = lazy(() => import('./features/orders/OrdersView'));
-const DigitalBillsView = lazy(() => import('./pages/DigitalBillsView'));
+const DigitalBillsView = lazy(() => import('./pages/DigitalBillsConnected'));
 const TransactionView = lazy(() => import('./pages/TransactionView'));
 const NotificationsView = lazy(() => import('./features/admin/NotificationsView'));
 const SupportTicketsView = lazy(() => import('./features/admin/SupportTicketsView'));
@@ -615,7 +616,8 @@ export default function App({ company, isTenantMode, companySlug }) {
   const [reportStatus, setReportStatus] = useState({});
   const [reportReady, setReportReady] = useState(isLocalPosTestMode && !isLocalPosReadOnlyMode);
   const reportZone = storeZone(authCompany?.timezone);
-  const [counterCart, setCounterCart] = useState([]);
+  const [counterCart, setCounterCart] = useState(null);
+  const counterDraftRef = useRef(null);
   const [purchaseDraftIds, setPurchaseDraftIds] = useState([]);
   const [inventoryError, setInventoryError] = useState('');
   const productsRef = useRef(products);
@@ -1590,6 +1592,8 @@ export default function App({ company, isTenantMode, companySlug }) {
     if (authLoading) return;
     if (!isAuthorized || !currentUser || !smartSyncScope) {
       initialDataScopeRef.current = null;
+      counterDraftRef.current = null;
+      setCounterCart(null);
       hasLoadedInitialDataRef.current = false;
       return;
     }
@@ -1604,7 +1608,9 @@ export default function App({ company, isTenantMode, companySlug }) {
     productsRef.current = [];
     productsScopeRef.current = null;
     hasLoadedInitialDataRef.current = false;
-    [setCounterCart,setPurchaseDraftIds,setOrders,setOrderItems,setUsers,setProducts,setCategories,setSubcategories,setBrands,
+    counterDraftRef.current = null;
+    setCounterCart(null);
+    [setPurchaseDraftIds,setOrders,setOrderItems,setUsers,setProducts,setCategories,setSubcategories,setBrands,
       setWallets,setWalletTx,setAdminUsers,setCoupons,setOffers,setPincodes,setCart,setWishlist,
       setNotifications,setInventoryLogs,setExpenses,setLoyaltyPoints,setLoyaltyTransactions,
       setLoyaltyTiers,setBanners,setCredits,setDeliveryBoys,setDeliveryCustomers,setPurchases,
@@ -1775,7 +1781,7 @@ export default function App({ company, isTenantMode, companySlug }) {
     { id: 'TouchSaleReports', label: 'Touch Sale Reports', icon: <Receipt size={14} /> },
     { id: 'CustomerAnalytics', label: 'Customer Analytics', icon: <Users size={14} /> },
     { id: 'LoyaltyManagement', label: 'Loyalty Management', icon: <Trophy size={14} /> },
-    { id: 'ProfitLoss', label: 'Profit & Loss Analysis', icon: <TrendingUp size={14} /> },
+    { id: 'ProfitLoss', label: 'Sales & Expense Summary', icon: <TrendingUp size={14} /> },
     { id: 'Expenses', label: 'Expense Management', icon: <Receipt size={14} /> },
   ];
 
@@ -1816,8 +1822,6 @@ export default function App({ company, isTenantMode, companySlug }) {
   const viewItems = viewDefaultItems.filter(item =>
     isAllowed(item.id) && (!navigationConfig.views.length || navigationConfig.views.includes(item.id))
   );
-
-  const storeItems = [];
 
   const toolsItems = toolsDefaultItems.filter(item =>
     isAllowed(item.id) && (!navigationConfig.tools.length || navigationConfig.tools.includes(item.id))
@@ -1990,16 +1994,6 @@ export default function App({ company, isTenantMode, companySlug }) {
                 />
               )}
 
-              {storeItems.length > 0 && (
-                <NavDropdown
-                  label="Store"
-                  icon={<Building2 size={14} className="mr-1.5" />}
-                  items={storeItems}
-                  activeTab={activeTab}
-                  setActiveTab={setActiveTab}
-                />
-              )}
-
               {isAllowed('Transaction') && (
                 <button
                   onClick={() => setActiveTab('Transaction')}
@@ -2137,7 +2131,6 @@ export default function App({ company, isTenantMode, companySlug }) {
                   { key: 'Purchase', label: 'Purchase', icon: <ShoppingCart size={24} />, direct: 'Purchase' },
                   { key: 'View', label: 'View', icon: <List size={24} />, items: viewItems },
                   { key: 'Report', label: 'Report', icon: <Flag size={24} />, items: reportItemsNav },
-                  { key: 'Store', label: 'Store', icon: <ChevronRight size={24} />, items: storeItems },
                   { key: 'Transaction', label: 'Transaction', icon: <RefreshCw size={24} />, direct: 'Transaction' },
                   { key: 'Tools', label: 'Tools', icon: <Wrench size={24} />, items: toolsItems.filter(item => !item.hidden) },
                   ...(isAllowed('MRPStripPrinter')
@@ -2457,7 +2450,7 @@ export default function App({ company, isTenantMode, companySlug }) {
             <Suspense fallback={<ModuleLoadingFallback title={`Loading ${activeTab}...`} />}>
               {renderTabContent(activeTab, {
                   activeTab, setActiveTab, currentUser,
-                  isAllowed, isTenantMode, reportStatus, reportReady, reportZone, counterCart, setCounterCart, purchaseDraftIds, setPurchaseDraftIds,
+                  isAllowed, isTenantMode, reportStatus, reportReady, reportZone, counterCart, setCounterCart, counterDraftRef, purchaseDraftIds, setPurchaseDraftIds,
                   stats, appConfig, appConfigRows, appConfigLoadError, banners, categories, subcategories, brands, products, orders, orderItems: orderItems || [], users, coupons, dataReady: hasLoadedInitialDataRef.current, loading, inventoryError,
                   offers, pincodes, homeConfig, walletTx, wallets, addresses, cart, wishlist, adminUsers, credits, deliveryBoys, deliveryCustomers,
                   purchases, departments, units, accounts, inventoryLogs, expenses, festivals, previewFestival, activeFestival,
@@ -8176,7 +8169,7 @@ function renderTabContent(activeTab, props) {
     case 'MRPStripPrinter': return <MRPStripPrinterView {...props} />;
     case 'GSTCalculator': return <GstPurchaseCalculatorView setActiveTab={props.setActiveTab} />;
     case 'Orders': return <OrdersView {...props} />;
-    case 'DigitalBills': return <DigitalBillsView />;
+    case 'DigitalBills': return <DigitalBillsView currentUser={props.currentUser} />;
     case 'Notifications': return <NotificationsView {...props} />;
     case 'SupportTickets': return <SupportTicketsView {...props} />;
     case 'AppConfig': return <AppConfigView {...props} />;
@@ -8188,9 +8181,14 @@ function renderTabContent(activeTab, props) {
     case 'TouchSaleReports': return <TouchSaleReports {...props} />;
     case 'Analytics': return <AnalyticsView {...props} orderItems={props.orderItems || []} />;
     case 'CustomerAnalytics': return <CustomerAnalyticsView {...props} />;
-    case 'POS': return <POSView orders={props.orders} {...props} />;
+    case 'POS': return <POSView key={counterScope(props.currentUser)} orders={props.orders} {...props} />;
     case 'SelfCheckout': return <SelfCheckoutView {...props} onHandoff={props.isAllowed('POS') ? cart => {
-      props.setCounterCart(cart);
+      const request = snapshotSelfCheckout(cart, props.currentUser);
+      if (!request) {
+        toast.error('Could not prepare these items. Check the cart and cashier sign-in.');
+        return;
+      }
+      props.setCounterCart(request);
       props.setActiveTab('POS');
     } : undefined} />;
 
