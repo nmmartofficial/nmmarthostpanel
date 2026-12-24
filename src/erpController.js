@@ -324,7 +324,7 @@ export const handleERPAction = async (moduleName, actionType, payload, options =
     if ([ACTION_TYPES.INSERT,ACTION_TYPES.UPDATE,ACTION_TYPES.BULK_UPSERT,ACTION_TYPES.DELETE].includes(actionType)) {
       smartSync.invalidateResource(moduleName);
     }
-    if (toastId && [DB_SCHEMA.CATEGORIES.table, DB_SCHEMA.SUBCATEGORIES.table].includes(moduleName)) {
+    if (toastId && (options.silentSuccess || [DB_SCHEMA.CATEGORIES.table, DB_SCHEMA.SUBCATEGORIES.table].includes(moduleName))) {
       toast.dismiss(toastId);
     } else if (toastId) {
       toast.success(`${actionType} Successful`, { id: toastId });

@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { 
   Search, FileJson, Download, Plus, GitBranch, 
-  Edit2, Eye, Trash2, Database, X, Save, RefreshCw, Image as ImageIcon
+  Edit2, Trash2, Database, X, Save, RefreshCw, Image as ImageIcon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn, generateUUID } from '../utils/helpers';
@@ -12,6 +12,10 @@ import { dbSync } from '../dbSync';
 import { toast } from 'sonner';
 import PaginationFooter from './PaginationFooter';
 import { buildBannerActionFields } from '../utils/bannerActions';
+import { supabase } from '../supabase';
+import { smartSync } from '../utils/smartSync';
+import { isLocalPosReadOnlyMode } from '../utils/localPosTestMode';
+import { canChangeMainCategory, confirmedCategoryImpact, confirmedMasterStatus, mainCategoryMatches, masterStatusField, selectedMasterStatusRows } from '../utils/masterStatus';
 
 const parseLinkedProductIds = (value) => {
   if (Array.isArray(value)) return value.map(String).filter(Boolean);
@@ -51,6 +55,7 @@ const SOFT_DELETE_TABLES = new Set([
 ]);
 
 const deleteMasterRecord = async (table, id) => {
+  if (table === DB_SCHEMA.CATEGORIES.table) return {success:false,error:'Use Deactivate for main categories.'};
   const isSoftDelete = SOFT_DELETE_TABLES.has(table);
   const isAdminUser = table === DB_SCHEMA.ADMIN_USERS.table;
   const result = await handleERPAction(
@@ -87,6 +92,16 @@ export default function MasterListView({ title, table, bucket, fields, data, upl
   const [showInactiveAdminUsers, setShowInactiveAdminUsers] = useState(false);
   const [inactiveAdminUsers, setInactiveAdminUsers] = useState([]);
 
+  const [categoryFilter,setCategoryFilter] = useState('active');
+  const [inactiveCategories,setInactiveCategories] = useState([]);
+  const [categoryListState,setCategoryListState] = useState('');
+  const [categoryReview,setCategoryReview] = useState(null);
+  const [categoryReviewError,setCategoryReviewError] = useState('');
+  const [categoryBusy,setCategoryBusy] = useState(false);
+  const categoryAction = useRef(false);
+  const [categoryRevision,setCategoryRevision] = useState(0);
+  const isMainCategory = table === DB_SCHEMA.CATEGORIES.table;
+  const canChangeCategory = !isLocalPosReadOnlyMode && canChangeMainCategory(relatedData.currentUser);
   const isDepartmentMaster = table === DB_SCHEMA.DEPARTMENTS.table;
   const isAccountMaster = table === DB_SCHEMA.ACCOUNTS.table;
   const isAdminUserMaster = table === DB_SCHEMA.ADMIN_USERS.table;
@@ -207,6 +222,56 @@ export default function MasterListView({ title, table, bucket, fields, data, upl
     };
   }, [data, isAdminUserMaster, showInactiveAdminUsers, table]);
 
+  useEffect(() => {
+    if (!isMainCategory || categoryFilter==='active') return undefined;
+    let cancelled=false;
+    setCategoryListState('loading');setInactiveCategories([]);
+    dbSync.fetch(DB_SCHEMA.CATEGORIES.table,{
+      rawTable:true,includeDeleted:true,throwOnError:true,eq:{column:'is_active',value:false}
+    }).then(rows=>{
+      if (!cancelled){setInactiveCategories(rows);setCategoryListState('');}
+    }).catch(()=>{
+      if (!cancelled)setCategoryListState('error');
+    });
+    return ()=>{cancelled=true;};
+  },[isMainCategory,categoryFilter,categoryRevision,data]);
+
+  const reviewCategory = async (row) => {
+    if (!isMainCategory || !canChangeCategory || categoryAction.current) return;
+    categoryAction.current=true;setCategoryBusy(true);
+    setCategoryReview({id:row.id,name:row.name});setCategoryReviewError('');
+    try {
+      const {data:impact,error}=await supabase.rpc('admin_main_category_status',{p_category_id:String(row.id)});
+      if (error || !confirmedCategoryImpact(impact,row.id)) throw new Error('Could not load the linked items. Nothing has changed.');
+      setCategoryReview(impact);
+    } catch(error){setCategoryReviewError(error.message);}
+    finally{categoryAction.current=false;setCategoryBusy(false);}
+  };
+
+  const confirmCategory = async () => {
+    if (!canChangeCategory || !confirmedCategoryImpact(categoryReview,categoryReview?.id) || categoryAction.current) return;
+    categoryAction.current=true;setCategoryBusy(true);setCategoryReviewError('');
+    const active=!categoryReview.active;
+    try {
+      const {data:updated,error}=await supabase.rpc('admin_main_category_status',{
+        p_category_id:categoryReview.id,p_target_active:active,p_expected:categoryReview
+      });
+      if (error?.code==='MC001') {
+        setCategoryReview({id:categoryReview.id,name:categoryReview.name});
+        throw new Error('Category or linked items changed. Reload the preview before confirming.');
+      }
+      if (error || !confirmedCategoryImpact(updated,categoryReview.id,active)) {
+        setCategoryReview({id:categoryReview.id,name:categoryReview.name});
+        throw new Error('Status was not confirmed. Reload the preview to see the current state.');
+      }
+      smartSync.invalidateResource(DB_SCHEMA.CATEGORIES.table);
+      setCategoryReview(null);setCategoryRevision(v=>v+1);
+      toast.success(active?'Main category activated':'Main category deactivated. Linked items were kept.');
+      try {await fetchInitialData(true,true);} catch {toast.error('Status saved, but the list did not refresh. Reload the page.');}
+    } catch(error){setCategoryReviewError(error.message);}
+    finally{categoryAction.current=false;setCategoryBusy(false);}
+  };
+
   const canDeactivateAdminUsers = (ids) => {
     if (!isAdminUserMaster) return true;
     const selectedUsers = (data || []).filter((user) => ids.some((id) => String(id) === String(user.id)));
@@ -250,31 +315,36 @@ export default function MasterListView({ title, table, bucket, fields, data, upl
     );
   };
 
+  const updateMasterStatus = async (item, status) => {
+    const field=masterStatusField(item);
+    if (!field || isMainCategory) return false;
+    const result=await handleERPAction(table,ACTION_TYPES.UPDATE,{
+      id:item.id,[field]:status,
+      ...((isDepartmentMaster || isAccountMaster) && status ? {is_deleted:false} : {}),
+      ...(isAdminUserMaster ? { status: status ? 'active' : 'disabled' } : {})
+    },{silentSuccess:true});
+    return confirmedMasterStatus(result,item.id,field,status);
+  };
+
   const handleBulkStatus = async (status) => {
-    if (!status && !canDeactivateAdminUsers(selectedIds)) return;
-    if (!window.confirm(`Change status for ${selectedIds.length} items to ${status ? 'Active' : 'Inactive'}?`)) return;
+    if (isMainCategory || isSubmitting) return;
+    const rows=selectedMasterStatusRows(recordsForDisplay,selectedIds).filter(row=>row[masterStatusField(row)]!==status);
+    if (!rows.length) return;
+    if (!status && !canDeactivateAdminUsers(rows.map(row=>row.id))) return;
+    if (!window.confirm(`Change status for ${rows.length} selected record(s)?`)) return;
     setIsSubmitting(true);
+    const failed=[];
     try {
-      const updates = selectedIds.map(id => ({
-        id,
-        is_active: status,
-        ...((isDepartmentMaster || isAccountMaster) && status ? { is_deleted: false } : {}),
-        ...(isAdminUserMaster ? { status: status ? 'active' : 'disabled' } : {})
-      }));
-      const res = await handleERPAction(table, ACTION_TYPES.BULK_UPSERT, updates);
-      if (res.success) {
-        toast.success(`Successfully updated ${selectedIds.length} items`);
-        setSelectedIds([]);
-        fetchInitialData();
-      } else throw new Error(res.error);
-    } catch (e) {
-      toast.error(e.message);
-    } finally {
-      setIsSubmitting(false);
-    }
+      for (const row of rows) if (!await updateMasterStatus(row,status)) failed.push(row.id);
+      if (failed.length) toast.error(`${failed.length} of ${rows.length} status changes were not confirmed.`);
+      else toast.success(`Updated ${rows.length} record(s)`);
+      setSelectedIds(failed);
+      if (rows.length>failed.length) await fetchInitialData(true,true);
+    } finally {setIsSubmitting(false);}
   };
 
   const handleBulkDelete = async () => {
+    if (isMainCategory) return;
     if (isAdminUserMaster && !canDeactivateAdminUsers(selectedIds)) return;
     const confirmMessage = SOFT_DELETE_TABLES.has(table)
       ? `Hide ${selectedIds.length} selected items?`
@@ -431,7 +501,9 @@ export default function MasterListView({ title, table, bucket, fields, data, upl
     input.click();
   };
 
-  const recordsIncludingInactive = isDepartmentMaster && showInactiveDepartments
+  const recordsIncludingInactive = isMainCategory && categoryFilter!=='active'
+    ? [...(data || []), ...inactiveCategories]
+    : isDepartmentMaster && showInactiveDepartments
     ? [...(data || []), ...inactiveDepartments]
     : isAccountMaster && showInactiveAccounts
       ? [...(data || []), ...inactiveAccounts]
@@ -440,17 +512,19 @@ export default function MasterListView({ title, table, bucket, fields, data, upl
         : isAdminUserMaster
           ? (data || []).filter((user) => user.is_active !== false && user.status !== 'disabled')
           : data || [];
-  const recordsForDisplay = (isDepartmentMaster && showInactiveDepartments) || (isAccountMaster && showInactiveAccounts) || (isAdminUserMaster && showInactiveAdminUsers)
+  const recordsForDisplay = isMainCategory || (isDepartmentMaster && showInactiveDepartments) || (isAccountMaster && showInactiveAccounts) || (isAdminUserMaster && showInactiveAdminUsers)
     ? Array.from(new Map(recordsIncludingInactive.map((item) => [String(item.id), item])).values())
     : recordsIncludingInactive;
+  const canBulkChange = !isMainCategory && selectedMasterStatusRows(recordsForDisplay,selectedIds).length>0;
   const filteredData = recordsForDisplay.filter(item =>
+    (!isMainCategory || mainCategoryMatches(item,categoryFilter)) &&
     (!filterField || !masterFilter || String(item?.[filterField] || '') === masterFilter) &&
     Object.values(item).some(val => String(val).toLowerCase().includes(searchTerm.toLowerCase()))
   );
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm]);
+  }, [searchTerm,categoryFilter]);
 
   const totalPages = Math.ceil(filteredData.length / rowsPerPage);
   const paginatedData = filteredData.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
@@ -843,6 +917,7 @@ if (requiredField) {
         if (finalData.title) finalData.title = String(finalData.title).trim();
       }
 
+      if (isMainCategory && editingItem) delete finalData.is_active;
       let res;
       if (editingItem) {
         res = await handleERPAction(table, ACTION_TYPES.UPDATE, { id: editingItem.id, ...finalData });
@@ -1028,6 +1103,11 @@ if (requiredField) {
               {filterOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           )}
+          {isMainCategory && <label className="text-xs font-bold">Status
+            <select value={categoryFilter} onChange={e=>{setCategoryFilter(e.target.value);setSelectedIds([]);}} className="ml-2 rounded border p-2">
+              <option value="active">Active</option><option value="inactive">Inactive</option><option value="all">All</option>
+            </select>
+          </label>}
           {isDepartmentMaster && (
             <button
               type="button"
@@ -1057,9 +1137,9 @@ if (requiredField) {
           )}
           
           <div className="flex items-center gap-2 w-full md:w-auto">
-            <button 
+            {!isMainCategory && <button
               onClick={async () => {
-                if (isAdminUserMaster && !canDeactivateAdminUsers((data || []).map((item) => item.id))) return;
+                if (isMainCategory || (isAdminUserMaster && !canDeactivateAdminUsers((data || []).map((item) => item.id)))) return;
                 console.log('[MasterListView Delete All] Button clicked! table:', table, 'data:', data);
                 let confirmMessage = `क्या आप वाकई सभी ${title} को PERMANENTLY DELETE करना चाहते हैं? ये वापस नहीं लाया जा सकता!`;
                 if (SOFT_DELETE_TABLES.has(table)) {
@@ -1109,7 +1189,7 @@ if (requiredField) {
               className="flex-1 md:flex-none bg-red-600 text-white px-4 py-2 rounded-lg font-black uppercase tracking-widest text-[9px] flex items-center justify-center gap-2 hover:bg-red-700 transition-all border border-red-600 shadow-sm"
             >
               <Trash2 size={14} /> Delete All
-            </button>
+            </button>}
             <button 
               onClick={handleImportCSV}
               className="flex-1 md:flex-none bg-white text-primary-600 px-4 py-2 rounded-lg font-black uppercase tracking-widest text-[9px] flex items-center justify-center gap-2 hover:bg-primary-50 transition-all border border-primary-600 shadow-sm"
@@ -1144,10 +1224,36 @@ if (requiredField) {
         </div>
       </div>
 
+      {isMainCategory && categoryFilter!=='active' && categoryListState==='error' && <p role="alert" className="rounded bg-red-50 p-2 text-red-800">Could not load inactive categories. <button type="button" onClick={()=>setCategoryRevision(v=>v+1)} className="underline">Retry</button></p>}
+      {isMainCategory && categoryFilter!=='active' && categoryListState==='loading' && <p role="status">Loading inactive categories…</p>}
+      {isMainCategory && categoryReview && <dialog ref={node=>{if(node && !node.open)node.showModal();}}
+        aria-labelledby="main-category-review-title" onCancel={event=>{event.preventDefault();if(!categoryAction.current)setCategoryReview(null);}}
+        className="m-auto max-h-[90dvh] w-[94vw] max-w-xl overflow-auto rounded-xl bg-white p-0 shadow-xl backdrop:bg-slate-900/60">
+        <section className="space-y-3 p-4">
+          <h3 id="main-category-review-title" className="text-lg font-bold">Review category · {categoryReview.name}</h3>
+          {categoryBusy&&<p role="status">Checking category…</p>}
+          {categoryReviewError&&<p role="alert" className="text-red-800">{categoryReviewError}</p>}
+          {confirmedCategoryImpact(categoryReview,categoryReview.id)&&<>
+            <p>Changing the category status can affect storefront visibility. It does not delete or unlink any items.</p>
+            <div className="grid grid-cols-2 gap-3">
+              {[['Products',categoryReview.products],['Subcategories',categoryReview.subcategories]].map(([label,group])=>
+                <div key={label} className="rounded border p-2"><h4 className="font-bold">{label} linked: {group.count}</h4>
+                  <ul className="max-h-40 overflow-auto text-sm">{group.names.map((name,i)=><li key={i}>{name || 'Unnamed record'}</li>)}</ul>
+                  {group.count>group.names.length&&<p className="text-xs">And {group.count-group.names.length} more</p>}
+                </div>)}
+            </div>
+            <button type="button" disabled={categoryBusy} onClick={()=>void confirmCategory()} className="mr-2 rounded bg-blue-800 px-4 py-2 font-bold text-white disabled:opacity-50">
+              {categoryReview.active?'Deactivate category':'Activate category'}
+            </button>
+          </>}
+          {categoryReviewError&&<button type="button" disabled={categoryBusy} onClick={()=>void reviewCategory(categoryReview)} className="mr-2 rounded border px-3 py-2">Reload preview</button>}
+          <button type="button" autoFocus disabled={categoryBusy} onClick={()=>setCategoryReview(null)} className="rounded border px-3 py-2">Cancel</button>
+        </section>
+      </dialog>}
       <div className="flex-1 bg-white rounded-xl border border-neutral-200 overflow-hidden shadow-enterprise flex flex-col relative">
         {/* Bulk Action Bar */}
         <AnimatePresence>
-          {selectedIds.length > 0 && (
+          {!isMainCategory && selectedIds.length > 0 && (
             <motion.div
               initial={{ y: -50, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
@@ -1159,13 +1265,14 @@ if (requiredField) {
                 <button onClick={() => setSelectedIds([])} className="text-[10px] font-bold text-slate-400 hover:text-white uppercase tracking-widest">Clear Selection</button>
               </div>
               <div className="flex items-center gap-3">
-                <button onClick={() => handleBulkStatus(true)} className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all">
+                {canBulkChange && <><button disabled={isSubmitting} onClick={() => handleBulkStatus(true)} className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all">
                   <RefreshCw size={14} /> Activate
                 </button>
-                <button onClick={() => handleBulkStatus(false)} className="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all">
+                <button disabled={isSubmitting} onClick={() => handleBulkStatus(false)} className="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all">
                   <X size={14} /> Inactivate
                 </button>
-                <button onClick={handleBulkDelete} className="flex items-center gap-2 bg-red-600 hover:bg-red-700 px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all">
+                </>}
+                <button disabled={isSubmitting} onClick={handleBulkDelete} className="flex items-center gap-2 bg-red-600 hover:bg-red-700 px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all">
                   <Trash2 size={14} /> Bulk Delete
                 </button>
               </div>
@@ -1178,12 +1285,12 @@ if (requiredField) {
             <thead className="sticky top-0 z-10 bg-white">
               <tr className="bg-neutral-50 border-b border-neutral-200">
                 <th className="px-4 py-4 w-12 text-center">
-                  <input
+                  {!isMainCategory&&<input
                     type="checkbox"
                     checked={selectedIds.length === paginatedData.length && paginatedData.length > 0}
                     onChange={toggleSelectAll}
                     className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
+                  />}
                 </th>
                 <th className="px-4 py-4 text-[9px] font-black text-neutral-500 uppercase tracking-widest w-16">SNo.</th>
                 {tableFields.map((f, i) => (
@@ -1223,12 +1330,12 @@ if (requiredField) {
                   )}
                 >
                   <td className="px-4 py-3 text-center">
-                    <input
+                    {!isMainCategory&&<input
                       type="checkbox"
                       checked={selectedIds.includes(item.id)}
                       onChange={() => toggleSelect(item.id)}
                       className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                    />
+                    />}
                   </td>
                   <td className="px-4 py-3 text-[10px] font-black text-neutral-400">
                     {(currentPage - 1) * rowsPerPage + index + 1}
@@ -1263,9 +1370,9 @@ if (requiredField) {
                       ) : f.type === 'boolean' ? (
                         <span className={cn(
                           "text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full",
-                          item[f.name] ? "bg-success-50 text-success-700 border border-success-100" : "bg-error-50 text-error-700 border border-error-100"
+                          (isMainCategory && f.name==='is_active' ? item[f.name]!==false : item[f.name]) ? "bg-success-50 text-success-700 border border-success-100" : "bg-error-50 text-error-700 border border-error-100"
                         )}>
-                          {item[f.name] ? 'Active' : 'Inactive'}
+                          {(isMainCategory && f.name==='is_active' ? item[f.name]!==false : item[f.name]) ? 'Active' : 'Inactive'}
                         </span>
                       ) : isBannerMaster && f.name === 'link_id' && item.link_type === 'brand' ? (
                         <span className="text-[10px] font-bold text-neutral-700">
@@ -1323,35 +1430,32 @@ if (requiredField) {
                       >
                         <Edit2 size={14} />
                       </button>
-                      <button 
-                        onClick={async () => {
-                          const field = 'is_active' in item ? 'is_active' : ('is_allowed' in item ? 'is_allowed' : null);
-                          if (field) {
-                            const activating = !item[field];
-                            if (!activating && !canDeactivateAdminUsers([item.id])) return;
-                            await handleERPAction(table, ACTION_TYPES.UPDATE, {
-                              id: item.id,
-                              [field]: activating,
-                              ...((isDepartmentMaster || isAccountMaster) && activating ? { is_deleted: false } : {}),
-                              ...(isAdminUserMaster ? { status: activating ? 'active' : 'disabled' } : {})
-                            });
-                            fetchInitialData();
-                          }
+                      {isMainCategory ? (canChangeCategory && <button type="button" disabled={categoryBusy} onClick={()=>void reviewCategory(item)}
+                        className="rounded border px-2 py-1 text-xs font-bold text-blue-800 disabled:opacity-50">
+                        {item.is_active===false?'Activate':'Deactivate'}
+                      </button>) : (masterStatusField(item) && <button type="button" disabled={isSubmitting}
+                        onClick={async()=>{
+                          const activating=!item[masterStatusField(item)];
+                          if(!activating&&!canDeactivateAdminUsers([item.id]))return;
+                          setIsSubmitting(true);
+                          try {
+                            if(!await updateMasterStatus(item,activating)) {
+                              toast.error('Status change was not confirmed.');return;
+                            }
+                            toast.success(activating?'Record activated':'Record deactivated');
+                            await fetchInitialData(true,true);
+                          }finally{setIsSubmitting(false);}
                         }}
-                        className="p-2 text-warning-600 hover:bg-warning-50 rounded-lg transition-all border border-transparent hover:border-warning-100 shadow-sm hover:shadow-md"
-                        title="Toggle"
-                      >
-                        <Eye size={14} />
-                      </button>
-                      <button 
+                        className="rounded border px-2 py-1 text-xs font-bold text-amber-800 disabled:opacity-50"
+                        title={item[masterStatusField(item)]?'Deactivate':'Activate'}
+                      >{item[masterStatusField(item)]?'Deactivate':'Activate'}</button>)}
+                      {!isMainCategory && <button
                         onClick={async () => {
                           console.log('[MasterListView Delete] Button clicked! item:', item, 'table:', table);
                           // Confirmation for all master tables
                           let confirmMessage = "क्या आप वाकई इस entry को DELETE करना चाहते हैं?";
                           if (table === DB_SCHEMA.PRODUCTS.table) {
                             confirmMessage = "क्या आप वाकई SURE हैं? ये इस Item Master entry को DELETE कर देगा!";
-                          } else if (table === DB_SCHEMA.CATEGORIES.table) {
-                            confirmMessage = "क्या आप इस Category को database से permanently delete करना चाहते हैं? अगर इससे जुड़े records हैं, तो database deletion रोक सकता है।";
                           } else if (SOFT_DELETE_TABLES.has(table)) {
                             confirmMessage = `क्या आप वाकई SURE हैं? ये इस ${title} को hide कर देगा!`;
                           }
@@ -1362,9 +1466,7 @@ if (requiredField) {
                           const res = await deleteMasterRecord(table, item.id);
 
                           if (res.success) {
-                            const deletedLabel = table === DB_SCHEMA.CATEGORIES.table
-                              ? 'Category'
-                              : table === DB_SCHEMA.DEPARTMENTS.table
+                            const deletedLabel = table === DB_SCHEMA.DEPARTMENTS.table
                                 ? 'Department'
                                 : table === DB_SCHEMA.ACCOUNTS.table
                                   ? 'Account'
@@ -1385,7 +1487,7 @@ if (requiredField) {
                         title="Delete"
                       >
                         <Trash2 size={14} />
-                      </button>
+                      </button>}
                     </div>
                   </td>
                 </tr>
@@ -1459,7 +1561,7 @@ if (requiredField) {
 
               <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 max-h-[calc(90vh-120px)] overflow-y-auto">
                 <div className="grid grid-cols-1 gap-4 sm:gap-5">
-                  {fields.filter(f => !f.condition || f.condition(formData)).map(f => (
+                  {fields.filter(f => (!f.condition || f.condition(formData)) && !(isMainCategory && editingItem && f.name==='is_active')).map(f => (
                     <div key={`${f.name}-${f.type}`} className="space-y-1.5">
                       <div className="flex items-center justify-between px-1">
                         <label className="text-[9px] font-black text-neutral-500 uppercase tracking-widest">{f.label}</label>

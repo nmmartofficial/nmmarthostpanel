@@ -694,18 +694,15 @@ test('product unit selector uses active Unit Master entries and preserves inacti
   assert.match(productsView, /<select required value=\{String\(formData\.unit/);
 });
 
-test('main category delete is permanent and restricted to the owning active super admin', () => {
+test('main category uses reviewed deactivation instead of permanent deletion', () => {
   const master = read('src/components/MasterListView.jsx');
-  const deletePolicy = read('supabase/legacy-sql/20261003__secure_category_master_delete_rls.sql');
-  const softDeleteTables = master.match(/const SOFT_DELETE_TABLES = new Set\(\[([\s\S]*?)\]\);/)?.[1] || '';
-
-  assert.doesNotMatch(softDeleteTables, /DB_SCHEMA\.CATEGORIES\.table/);
-  assert.match(master, /table === DB_SCHEMA\.CATEGORIES\.table[\s\S]*permanently delete/);
-  assert.match(deletePolicy, /ON public\.categories\s+FOR DELETE\s+TO authenticated/);
-  assert.match(deletePolicy, /admin_user\.status = 'active'/);
-  assert.match(deletePolicy, /admin_user\.role = 'super_admin'/);
-  assert.match(deletePolicy, /admin_user\.tenant_id = categories\.tenant_id/);
-  assert.match(deletePolicy, /admin_user\.company_code = categories\.company_code/);
+  const migration = read('qa/master-category-safety/master-category-safety.sql');
+  assert.match(master,/Use Deactivate for main categories/);
+  assert.match(master,/admin_main_category_status/);
+  assert.match(master,/p_expected:categoryReview/);
+  assert.match(master,/does not delete or unlink any items/);
+  assert.match(migration,/before delete or update of is_deleted on public.categories/i);
+  assert.match(migration,/a.tenant_id=c.tenant_id and a.company_code=c.company_code/);
 });
 
 test('Department Master exposes schema fields, filters inactive rows, and supports reversible soft delete', () => {
