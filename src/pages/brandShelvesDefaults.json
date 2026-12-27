@@ -1,0 +1,15 @@
+{
+  "featuredEnabled": true,
+  "discoverEnabled": false,
+  "featuredTitle": "Featured Brands",
+  "discoverTitle": "Discover Brands",
+  "allTitle": "All Brands",
+  "featuredColor": "#E5F6E8",
+  "discoverColor": "#FCE8F0",
+  "allColor": "#F0EAFA",
+  "featuredImage": "",
+  "discoverImage": "",
+  "allImage": "",
+  "featuredIds": [],
+  "discoverIds": []
+}

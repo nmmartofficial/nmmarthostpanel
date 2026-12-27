@@ -1,14 +1,17 @@
 import React,{useEffect,useState} from 'react';
 import {Home,Grid,Heart,ShoppingBag,Star,ShoppingCart,User,Tag,ArrowUp,ArrowDown} from 'lucide-react';
 import defaults from './studioDesign.json';
+import BrandShelvesManager from './BrandShelvesManager';
+import brandShelvesDefaults from './brandShelvesDefaults.json';
 import WebsiteCardDesign from './WebsiteCardDesign';
 
-export const designSections=['Festival theme','Bottom navigation','Splash screen','Banner manager','Advanced images'];
+export const designSections=['Festival theme','Bottom navigation','Splash screen','Banner manager','Advanced images','Brands Page'];
 const icons={Home,Grid,Heart,Bag:ShoppingBag,Star,Cart:ShoppingCart,User,Tag};
 const palettes={Diwali:['#842146','#FFD36E'],Holi:['#6825A3','#80F5CF'],'Independence Day':['#126644','#FFB35C']};
 const imageOK=url=>!url||/^https:\/\/[a-zA-Z0-9.-]+(\/\S*)?$/.test(url);
 const input='block w-full min-w-0 mt-1 border rounded-lg p-2 text-sm bg-white';
 export function designProblem(d){
+  if(d.brandShelves && ['featured','discover','all'].some(k=>!d.brandShelves[k+'Title']?.trim() || !imageOK(d.brandShelves[k+'Image'])))return 'Brands Page · Check section titles and HTTPS images';
   for(const [prefix,name] of [['fest','Festival'],['banner','Banner']]){
     const start=d[prefix+'Start'],end=d[prefix+'End'];
     if((start||end)&&(!start||!end||end<=start))return name+' · Choose an end time after the start';
@@ -47,7 +50,7 @@ function Media({value,onChange,uploadImage,label}){
     <small role="status">{message}</small>
   </div>;
 }
-export function DesignControls({section,d,edit,uploadImage}){
+export function DesignControls({section,d,edit,uploadImage,tenant,company}){
   const patch=change=>edit({design:{...d,...change}});
   const toggle=(key,label)=><label className="flex items-center gap-2"><input type="checkbox" checked={d[key]} onChange={e=>patch({[key]:e.target.checked})}/>{label}</label>;
   const select=(key,label,choices)=><label className="block text-xs">{label}<select value={d[key]} className={input}
@@ -99,6 +102,8 @@ export function DesignControls({section,d,edit,uploadImage}){
       {d.slides.length<5&&<button type="button" className="underline" onClick={()=>patch({slides:[...d.slides,{...defaults.slides[0],title:'New offer'}]})}>Add slide</button>}
       {schedule('banner')}
     </>}
+    {section==='Brands Page'&&<BrandShelvesManager tenant={tenant} company={company} value={d.brandShelves}
+      edit={change=>patch({brandShelves:{...brandShelvesDefaults,...d.brandShelves,...change}})} Media={Media} uploadImage={uploadImage}/>}
     {section===designSections[4]&&<>
       {select('size','Maximum image size · px',[36,48,60,72])}{select('columns','Items per row',[2,3,4,5,6])}
       {select('gap','Spacing · px',[0,4,8,12])}{select('border','Border · px',[0,1,2,3])}{color('outline','Border color')}{toggle('shadow','Image shadow')}

@@ -364,7 +364,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         }
         {section===hoursSection&&<StudioStoreHours value={v.store_hours} onChange={store_hours=>edit({store_hours})}/>}
         {shoppingSections.includes(section)&&<ShoppingControls section={section} v={v} edit={edit}/>}
-        {designSections.includes(section)&&<DesignControls key={section} section={section} d={v.design} edit={edit} uploadImage={uploadImage && (async (...args)=>{setBusy(true);try{return await uploadImage(...args);}finally{setBusy(false);}})}/>}
+        {designSections.includes(section)&&<DesignControls key={section} section={section} d={v.design} edit={edit} tenant={tenant} company={company} uploadImage={uploadImage && (async (...args)=>{setBusy(true);try{return await uploadImage(...args);}finally{setBusy(false);}})}/>}
         {engagementSections.includes(section)&&<EngagementControls key={section} section={section} e={v.engagement} edit={edit} tenant={tenant} company={company}/>}
         <HomeControls v={v} edit={edit} section={section}/>
         {groups[section] && <Options section={section} t={v.tools} edit={edit}/>}
@@ -380,7 +380,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
           <p>{v.tools.maintenance?'Maintenance':'Open'} · {v.tools.checkout?'Orders enabled':'Orders paused'} · Minimum ₹{v.tools.minimum} · Delivery ₹{v.tools.fee}</p>
         </div>}
       </fieldset>
-      {section===hoursSection?<StoreHoursPreview value={v.store_hours}/>:engagementSections.includes(section)?<EngagementPreview section={section} e={v.engagement}/>:<Preview key={section+String(v.home.popup)} value={v} section={section}/>}
+      {section===hoursSection?<StoreHoursPreview value={v.store_hours}/>:engagementSections.includes(section)?<EngagementPreview section={section} e={v.engagement}/>:section==='Brands Page'?null:<Preview key={section+String(v.home.popup)} value={v} section={section}/>}
     </div>}
     {active && v && <div className="flex items-center flex-wrap gap-3">
       <button type="button" className="rounded-lg px-4 py-2 border disabled:opacity-50" disabled={busy||!dirty||!!invalid} onClick={()=>save('draft')}>Save draft</button>
