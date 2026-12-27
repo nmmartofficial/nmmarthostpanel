@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {Home,Grid,Heart,ShoppingBag,Star,ShoppingCart,User,Tag,ArrowUp,ArrowDown} from 'lucide-react';
 import defaults from './studioDesign.json';
+import WebsiteCardDesign from './WebsiteCardDesign';
 
 export const designSections=['Festival theme','Bottom navigation','Splash screen','Banner manager','Advanced images'];
 const icons={Home,Grid,Heart,Bag:ShoppingBag,Star,Cart:ShoppingCart,User,Tag};
@@ -101,6 +102,7 @@ export function DesignControls({section,d,edit,uploadImage}){
     {section===designSections[4]&&<>
       {select('size','Maximum image size · px',[36,48,60,72])}{select('columns','Items per row',[2,3,4,5,6])}
       {select('gap','Spacing · px',[0,4,8,12])}{select('border','Border · px',[0,1,2,3])}{color('outline','Border color')}{toggle('shadow','Image shadow')}
+      <WebsiteCardDesign d={d} patch={patch}/>
     </>}
   </div>;
 }
