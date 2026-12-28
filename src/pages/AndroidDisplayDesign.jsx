@@ -78,6 +78,8 @@ export function AndroidDisplayDesign({value,patch,Media,uploadImage}){
       <Choice label="Card photo shape" value={c.shape} pick={v=>card('shape',v)} items={shapes}/>
       <Choice label="Photo size" value={c.size} pick={v=>card('size',v)} items={cardSizes}/>
       <Color label="Card color" value={c.color} onChange={v=>card('color',v)}/>
+      <Media key={kind+'-default'} label={cardLabels[kind]+' card default image'} value={c.image||''} uploadImage={uploadImage} onChange={v=>card('image',v)}/>
+      <p className="text-xs text-slate-600">This image applies to every card of this type. Select a catalog card below to give it a different image.</p>
       <ShowLabel label="Show name under the card" value={c.showLabel} onChange={v=>card('showLabel',v)}/>
       <p className="text-xs text-slate-600">Individual photos still come from the existing Brand, Category, Subcategory and Product picture tools.</p>
     </>}
