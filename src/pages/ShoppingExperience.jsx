@@ -46,7 +46,7 @@ export function ShoppingControls({section,v,edit}){
       <label className="block text-xs">Header placeholder<input className={input} maxLength={50} value={v.home.placeholder} onChange={e=>header({placeholder:e.target.value})}/></label>
       {toggle('trending','Trending searches')}{text('terms','Trending terms · comma separated',250)}
       {toggle('autocomplete','Search suggestions')}{toggle('history','Recent searches')}
-      <p className="text-xs text-slate-500">Preview uses sample searches. Studio does not store customer queries.</p>
+      <p className="text-xs text-slate-500">Recent searches stay on the customer’s device when enabled.</p>
     </>}
     {section===shoppingSections[3]&&<>
       {toggle('badges','Show badges')}{select('style','Badge style',['Pill','Rectangle','Outline'])}
@@ -60,7 +60,7 @@ export function ShoppingControls({section,v,edit}){
       {select('position','Unavailable product placement',['Keep','Last','Hide'])}
       {toggle('grey','Grey out image')}{text('unavailable','Out of stock label')}
       {toggle('notify','Show Notify Me')}{text('notifyLabel','Notify Me label')}
-      <p className="text-xs text-slate-500">Hidden items have no button. Restock subscriptions require customer app integration.</p>
+      <p className="text-xs text-slate-500">Hidden items have no button. Restock alerts require the updated Android app, sign-in and notification permission.</p>
     </>}
   </div>;
 }
