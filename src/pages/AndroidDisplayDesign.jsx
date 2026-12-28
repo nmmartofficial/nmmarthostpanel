@@ -16,6 +16,8 @@ const colorOK = v => typeof v==='string' && (v==='' || /^#[0-9a-f]{6}$/i.test(v)
 const imageOK = v => typeof v==='string' && v.length<=1024 && (v==='' || /^https:\/\/[a-zA-Z0-9.-]+(\/[^\s\\]*)?$/.test(v));
 const countOK=max=>v=>Number.isInteger(v)&&v>=0&&v<=max;
 const flag=v=>typeof v==='boolean';
+const routes=['Home','Categories','Wishlist','Cart','Offers','Orders','Account'];
+const navImagesOK=v=>object(v)&&Object.entries(v).every(([key,url])=>routes.includes(key)&&imageOK(url));
 const check=(v,rules)=>object(v)&&Object.entries(v).every(([k,x])=>Object.hasOwn(rules,k)&&rules[k](x));
 const sectionRules={limit:countOK(50),columns:countOK(5),background:imageOK,color:colorOK};
 const cardRules={shape:v=>v===''||shapes.includes(v),size:v=>v===''||cardSizes.includes(v),color:colorOK,showLabel:flag};
