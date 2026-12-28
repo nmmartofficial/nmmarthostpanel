@@ -116,7 +116,7 @@ export function DesignControls({section,d,edit,uploadImage:canUpload,tenant,comp
       {d.slides.length<5&&<button type="button" className="underline" onClick={()=>patch({slides:[...d.slides,{...defaults.slides[0],title:'New offer'}]})}>Add slide</button>}
       {schedule('banner')}
     </>}
-    {section==='Android display'&&<AndroidDisplayDesign value={d.androidDisplay} patch={androidDisplay=>patch({androidDisplay})} Media={Media} uploadImage={uploadImage}/>}
+    {section==='Android display'&&<AndroidDisplayDesign tenant={tenant} company={company} value={d.androidDisplay} patch={androidDisplay=>patch({androidDisplay})} Media={Media} uploadImage={uploadImage}/>}
     {section==='Brands Page'&&<BrandShelvesManager tenant={tenant} company={company} value={d.brandShelves}
       edit={change=>patch({brandShelves:{...brandShelvesDefaults,...d.brandShelves,...change}})} Media={Media} uploadImage={uploadImage}/>}
     {section===designSections[4]&&<>
