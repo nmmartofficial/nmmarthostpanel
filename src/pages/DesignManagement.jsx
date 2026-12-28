@@ -99,7 +99,8 @@ export function DesignControls({section,d,edit,uploadImage:canUpload,tenant,comp
     </div>)}
     {section===designSections[2]&&<>
       {toggle('splash','Enable splash screen')}
-      <Media value={d.logo} label="Logo URL" onPreview={onLogoPreview} uploadImage={uploadImage} onChange={logo=>patch({logo})}/>
+      <Media value={d.logo} label="Splash image URL" onPreview={onLogoPreview} uploadImage={uploadImage} onChange={logo=>patch({logo})}/>
+      <p className="text-xs text-slate-500">The image fills the app screen. Use a portrait image for the best fit.</p>
       {color('background','Background')}{select('animation','Animation',['Fade','Zoom','None'])}{select('duration','Seconds',[1,2,3,4])}
     </>}
     {section===designSections[3]&&<>
@@ -155,11 +156,14 @@ export function BannerPreview({d,accent}){
 }
 export function SplashPreview({d,title,ink,previewLogo}){
   const [run,replay]=useState(0);
-  return <div className="grid place-items-center text-center py-12 px-4" style={{minHeight:350,background:d.background,color:ink(d.background)}}>
-    <div key={run+d.animation+d.duration} style={{animation:!window.matchMedia('(prefers-reduced-motion: reduce)').matches&&d.animation!=='None'?'studio'+d.animation+' '+d.duration+'s ease-out':'none'}}>
-      {(previewLogo||(d.logo&&imageOK(d.logo)?d.logo:""))?<img referrerPolicy="no-referrer" className="mx-auto w-24 h-24 object-contain" src={previewLogo||d.logo} alt="Logo"/>:<ShoppingBag size={50} className="mx-auto"/>}
-      <strong className="block mt-3">{title}</strong>
+  const image=previewLogo||(d.logo&&imageOK(d.logo)?d.logo:'');
+  return <div className="text-center">
+    <div className="relative overflow-hidden grid place-items-center" style={{height:350,background:d.background,color:ink(d.background)}}>
+      <div key={run+d.animation+d.duration} className="absolute inset-0 grid place-items-center"
+        style={{animation:!window.matchMedia('(prefers-reduced-motion: reduce)').matches&&d.animation!=='None'?'studio'+d.animation+' '+d.duration+'s ease-out':'none'}}>
+        {image?<img referrerPolicy="no-referrer" className="w-full h-full object-cover" src={image} alt="Full-screen splash preview"/>:<strong>{title}</strong>}
+      </div>
     </div>
-    <button type="button" onClick={()=>replay(run+1)} className="underline text-xs">Replay · {d.duration}s</button>
+    <button type="button" onClick={()=>replay(run+1)} className="underline text-xs mt-3">Replay · {d.duration}s</button>
   </div>;
 }
