@@ -159,7 +159,7 @@ function problem(v) {
   if((t.maintenance&&!t.message.trim())||(t.update&&(!t.build||!t.updateText.trim())))return 'Maintenance · Check messages and minimum build';
   return designProblem(v.design)||shoppingProblem(v.shopping)||engagementProblem(v.engagement)||storeHoursProblem(v.store_hours);
 }
-function Preview({value:v,section}) {
+function Preview({value:v,section,previewLogo}) {
   const h=v.home;
   const [dismissed,setDismissed]=useState(false);
   const compact=h.spacing==='Compact';
@@ -184,7 +184,7 @@ function Preview({value:v,section}) {
     {section===designSections[2]&&!d.splash&&<p className="text-xs text-center mb-2">Disabled · Preview only</p>}
     <div className="relative mx-auto max-w-[268px] rounded-[28px] border-[6px] border-slate-900 shadow-xl overflow-hidden"
       style={{fontFamily:fonts[v.font],fontSize:14*v.scale/100,background:dark?'#121b2a':'white',color:dark?'white':'#172034',overflowWrap:'anywhere'}}>
-      {section===designSections[2]?<SplashPreview d={d} ink={ink} title={h.title}/>:<>
+      {section===designSections[2]?<SplashPreview d={d} ink={ink} title={h.title} previewLogo={previewLogo}/>:<>
       {h.position==='Above' && <Announcement v={v} accent={accent}/>}
       <div className="p-4" style={brand}>
         <div className="flex justify-between font-bold items-center">{h.title} {h.cart && <ShoppingBag size={18}/>}</div>
@@ -248,6 +248,8 @@ function validate({data,error}) {
 export default function StudioSettings({tenant,company,children,uploadImage}) {
   const [section,select]=useState(sections[0]);
   const [space,setSpace]=useState(null);
+  const [previewLogo,setPreviewLogo]=useState("");
+  useEffect(()=>{setPreviewLogo("");},[section]);
   const [saved,setSaved]=useState(null);
   const [v,setValue]=useState(null);
   const [reload,setReload]=useState(0);
@@ -366,7 +368,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         }
         {section===hoursSection&&<StudioStoreHours value={v.store_hours} onChange={store_hours=>edit({store_hours})}/>}
         {shoppingSections.includes(section)&&<ShoppingControls section={section} v={v} edit={edit}/>}
-        {designSections.includes(section)&&<DesignControls key={section} section={section} d={v.design} edit={edit} tenant={tenant} company={company} uploadImage={uploadImage && (async (...args)=>{setBusy(true);try{return await uploadImage(...args);}finally{setBusy(false);}})}/>}
+        {designSections.includes(section)&&<DesignControls key={section} onLogoPreview={setPreviewLogo} section={section} d={v.design} edit={edit} tenant={tenant} company={company} uploadImage={uploadImage && (async (...args)=>{setBusy(true);try{return await uploadImage(...args);}finally{setBusy(false);}})}/>}
         {engagementSections.includes(section)&&<EngagementControls key={section} section={section} e={v.engagement} edit={edit} tenant={tenant} company={company}/>}
         <HomeControls v={v} edit={edit} section={section}/>
         {groups[section] && <Options section={section} t={v.tools} edit={edit}/>}
@@ -382,7 +384,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
           <p>{v.tools.maintenance?'Maintenance':'Open'} · {v.tools.checkout?'Orders enabled':'Orders paused'} · Minimum ₹{v.tools.minimum} · Delivery ₹{v.tools.fee}</p>
         </div>}
       </fieldset>
-      {section===hoursSection?<StoreHoursPreview value={v.store_hours}/>:engagementSections.includes(section)?<EngagementPreview section={section} e={v.engagement}/>:section==='Brands Page'?null:<Preview key={section+String(v.home.popup)} value={v} section={section}/>}
+      {section===hoursSection?<StoreHoursPreview value={v.store_hours}/>:engagementSections.includes(section)?<EngagementPreview section={section} e={v.engagement}/>:section==='Brands Page'?null:<Preview key={section+String(v.home.popup)} value={v} section={section} previewLogo={section===designSections[2]?previewLogo:""}/>}
     </div>}
     {active && v && <div className="flex items-center flex-wrap gap-3">
       <button type="button" className="rounded-lg px-4 py-2 border disabled:opacity-50" disabled={busy||!dirty||!!invalid} onClick={()=>save('draft')}>Save draft</button>
