@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { supabase } from '../supabase';
 
 export const androidSections = {
   categories:'Shop by Category', brands:'Shop by Brand', deals:'Top Deals', bestsellers:'Best Sellers / Store Picks',
@@ -24,7 +25,7 @@ export function androidDisplayProblem(d){
     sections:v=>object(v)&&Object.entries(v).every(([k,s])=>Object.hasOwn(androidSections,k)&&check(s,sectionRules)),
     cards:v=>object(v)&&Object.entries(v).every(([k,c])=>Object.hasOwn(cardLabels,k)&&check(c,cardRules)),
     header:v=>check(v,{color:colorOK,background:imageOK,logo:imageOK,showLabel:flag}),
-    navigation:v=>check(v,{color:colorOK,background:imageOK,ink:colorOK,showLabel:flag}),
+    navigation:v=>check(v,{images:navImagesOK,color:colorOK,background:imageOK,ink:colorOK,showLabel:flag}),
   })||d.version!==1)return 'Android display · Check color, HTTPS image, count (1–50) and columns (1–5).';
   return '';
 }
@@ -44,9 +45,30 @@ function ShowLabel({label,value,onChange}){
   return <label className="flex gap-2 text-xs"><input type="checkbox" checked={value!==false} onChange={e=>onChange(e.target.checked)}/>{label}</label>;
 }
 
-export function AndroidDisplayDesign({value,patch,Media,uploadImage}){
+function FindCard({kind,tenant,company,onSelect}){
+  const [query,setQuery]=useState(''),[results,setResults]=useState([]),[status,setStatus]=useState('');
+  useEffect(()=>{
+    let active=true;
+    const term=query.trim().replace(/[^\p{L}\p{N} -]/gu,'').slice(0,60);
+    if(term.length<2||!tenant||!company)return;
+    const timer=setTimeout(async()=>{
+      try{
+        const table={brand:'brands',category:'categories',subcategory:'subcategories',product:'products'}[kind];
+        const {data,error}=await supabase.from(table).select('id,name').eq('tenant_id',tenant).eq('company_code',company).ilike('name','%'+term+'%').limit(12);
+        if(active){setResults(error?[]:data||[]);setStatus(error?'Search unavailable. Enter the ID below.':data?.length?'':'No matching cards.');}
+      }catch{if(active)setStatus('Search unavailable. Enter the ID below.');}
+    },300);
+    return()=>{active=false;clearTimeout(timer);};
+  },[query,kind,tenant,company]);
+  return <div><label className="block text-xs">Find a card by name<input className={box} value={query} onChange={e=>{setQuery(e.target.value);setResults([]);setStatus('');}}/></label>
+    {status&&<p role="status" className="text-xs">{status}</p>}
+    {results.map(r=><button type="button" key={r.id} className="block w-full rounded border p-2 text-left text-xs" onClick={()=>{onSelect(String(r.id));setQuery('');setResults([]);}}>{r.name} · {r.id}</button>)}
+  </div>;
+}
+
+export function AndroidDisplayDesign({value,patch,Media,uploadImage,tenant,company}){
   const [section,setSection]=useState('categories'),[kind,setKind]=useState('category');
-  const [tab,setTab]=useState('sections');
+  const [tab,setTab]=useState('sections'),[id,setId]=useState(''),[entry,setEntry]=useState('');
   const d=value||{version:1};
   const s=d.sections?.[section]||{}, c=d.cards?.[kind]||{}, h=d.header||{}, n=d.navigation||{};
   const write=(key,v)=>patch({...d,version:1,[key]:v});
@@ -73,7 +95,7 @@ export function AndroidDisplayDesign({value,patch,Media,uploadImage}){
       <button type="button" className="text-xs underline" onClick={()=>{const next={...d.sections};delete next[section];write('sections',next);}}>Reset this section</button>
     </>}
     {tab==='cards'&&<>
-      <label className="block text-xs">Card type<select className={box} value={kind} onChange={e=>setKind(e.target.value)}>
+      <label className="block text-xs">Card type<select className={box} value={kind} onChange={e=>{setKind(e.target.value);setId('');setEntry('');}}>
         {Object.entries(cardLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
       <Choice label="Card photo shape" value={c.shape} pick={v=>card('shape',v)} items={shapes}/>
       <Choice label="Photo size" value={c.size} pick={v=>card('size',v)} items={cardSizes}/>
@@ -81,7 +103,19 @@ export function AndroidDisplayDesign({value,patch,Media,uploadImage}){
       <Media key={kind+'-default'} label={cardLabels[kind]+' card default image'} value={c.image||''} uploadImage={uploadImage} onChange={v=>card('image',v)}/>
       <p className="text-xs text-slate-600">This image applies to every card of this type. Select a catalog card below to give it a different image.</p>
       <ShowLabel label="Show name under the card" value={c.showLabel} onChange={v=>card('showLabel',v)}/>
-      <p className="text-xs text-slate-600">Individual photos still come from the existing Brand, Category, Subcategory and Product picture tools.</p>
+      <div className="space-y-2">
+        <FindCard kind={kind} tenant={tenant} company={company} onSelect={v=>{setId(v);setEntry(v);}}/>
+        <label className="block text-xs">Card ID<input className={box} value={entry} maxLength={80} onChange={e=>setEntry(e.target.value)}/></label>
+        <button type="button" className="rounded border px-3 py-2 text-xs" disabled={!/^[a-zA-Z0-9_-]{1,80}$/.test(entry)} onClick={()=>setId(entry)}>Select card</button>
+        {Object.keys(c.items||{}).map(k=><button type="button" key={k} className="m-1 underline text-xs" onClick={()=>{setId(k);setEntry(k);}}>{k}</button>)}
+        {id&&<><p className="text-xs">Editing card {id}</p>
+          <Media key={kind+id} label="Individual card photo" value={c.items?.[id]?.image||''} uploadImage={uploadImage}
+            onChange={image=>card('items',{...c.items,[id]:{...c.items?.[id],image}})}/>
+          <ShowLabel label="Show this card name" value={c.items?.[id]?.showLabel??c.showLabel}
+            onChange={showLabel=>card('items',{...c.items,[id]:{...c.items?.[id],showLabel}})}/>
+          <button type="button" className="underline text-xs" onClick={()=>{const next={...c.items};delete next[id];card('items',next);setId('');}}>Reset card</button>
+        </>}
+      </div>
     </>}
     {tab==='header'&&<>
       <Media value={h.background||''} label="Header background image" onChange={background=>write('header',{...h,background})} uploadImage={uploadImage}/>
@@ -90,6 +124,8 @@ export function AndroidDisplayDesign({value,patch,Media,uploadImage}){
       <ShowLabel label="Show store name" value={h.showLabel} onChange={showLabel=>write('header',{...h,showLabel})}/>
     </>}
     {tab==='navigation'&&<>
+      <Media value={n.background||''} label="Navigation background image" onChange={background=>write('navigation',{...n,background})} uploadImage={uploadImage}/>
+      {routes.map(route=><Media key={route} label={route+' navigation photo'} value={n.images?.[route]||''} uploadImage={uploadImage} onChange={url=>write('navigation',{...n,images:{...n.images,[route]:url}})}/>)}
       <Color label="Navigation background color" value={n.color} onChange={color=>write('navigation',{...n,color})}/>
       <Color label="Navigation icon and text color" value={n.ink} onChange={ink=>write('navigation',{...n,ink})}/>
       <ShowLabel label="Show navigation labels" value={n.showLabel} onChange={showLabel=>write('navigation',{...n,showLabel})}/>
@@ -101,7 +137,7 @@ export function AndroidDisplayDesign({value,patch,Media,uploadImage}){
       <div className="grid gap-1.5" style={{gridTemplateColumns:`repeat(${previewColumns}, minmax(0,1fr))`}}>
         {Array.from({length:previewCount},(_,i)=><div key={i} className="min-w-0 rounded-lg p-1 text-center text-xs" style={{background:previewCard.color||'#fff'}}>
           <div className="mx-auto grid max-w-full place-items-center bg-slate-100 text-slate-600"
-            style={{width:({Small:30,Medium:42,Large:54})[previewCard.size]||40,aspectRatio:1,borderRadius:({Square:0,Rounded:8,Soft:14,Circle:'50%'})[previewCard.shape]??9}}>{i+1}</div>
+            style={{width:({Small:30,Medium:42,Large:54})[previewCard.size]||40,aspectRatio:1,borderRadius:({Square:0,Rounded:8,Soft:14,Circle:'50%'})[previewCard.shape]??9}}>{tab==='cards'&&((i===0&&c.items?.[id]?.image)||c.image)&&imageOK((i===0&&c.items?.[id]?.image)||c.image)?<img src={(i===0&&c.items?.[id]?.image)||c.image} alt="Card preview" className="h-full w-full object-contain"/>:i+1}</div>
           {previewCard.showLabel!==false&&<span>{cardLabels[previewKind]} {i+1}</span>}
         </div>)}
       </div>
@@ -111,7 +147,7 @@ export function AndroidDisplayDesign({value,patch,Media,uploadImage}){
       {h.showLabel!==false&&<strong>NM Mart</strong>}
     </div>}
     {tab==='navigation'&&<div aria-label="Android navigation preview" className="grid grid-cols-4 rounded-xl border p-2 text-center" style={{backgroundColor:n.color,color:n.ink,backgroundImage:n.background&&imageOK(n.background)?'url('+JSON.stringify(n.background)+')':undefined,backgroundSize:'cover',backgroundPosition:'center'}}>
-      {['Home','Categories','Orders','Account'].map((label,i)=><div key={label}><div aria-hidden="true">{['⌂','▦','▣','○'][i]}</div>{n.showLabel!==false&&<small>{label}</small>}</div>)}
+      {['Home','Categories','Orders','Account'].map((label,i)=><div key={label}><div aria-hidden="true">{imageOK(n.images?.[label])&&n.images?.[label]?<img src={n.images[label]} alt="" className="mx-auto h-6 w-6 object-contain"/>:['⌂','▦','▣','○'][i]}</div>{n.showLabel!==false&&<small>{label}</small>}</div>)}
     </div>}
   </div>;
 }
