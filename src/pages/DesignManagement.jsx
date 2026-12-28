@@ -34,7 +34,7 @@ function move(list,i,delta){
   copy.splice(i+delta,0,...copy.splice(i,1));
   return copy;
 }
-function Media({value,onChange,uploadImage,label}){
+function Media({value,onChange,uploadImage,label,onPreview}){
   const [message,set]=useState(''),[preview,setPreview]=useState('');
   useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview);},[preview]);
   async function upload(e){
@@ -44,24 +44,25 @@ function Media({value,onChange,uploadImage,label}){
     if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5*1024*1024){
       set('Choose a PNG, JPEG or WebP up to 5 MB.');return;
     }
-    setPreview(URL.createObjectURL(file));
+    const local=URL.createObjectURL(file);
+    setPreview(local);onPreview?.(local);
     set('Uploading…');
     try{
       const {url,error}=await uploadImage(file,'images',false);
       if(error||!url||!imageOK(url))throw Error();
-      onChange(url);set('Uploaded. Save draft or publish to keep this image.');
+      onChange(url);onPreview?.('');set('Uploaded. Save draft or publish to keep this image.');
     }catch{set('Upload failed. Preview is local only. Retry or paste an HTTPS URL.');}
   }
   const image=preview||((value&&imageOK(value))?value:'');
   return <div className="space-y-2">
     <label className="block text-xs">{label}<input className={input} type="text" placeholder="https://…" value={value} maxLength={1024}
-      onChange={e=>{setPreview('');set('');onChange(e.target.value);}}/></label>
+      onChange={e=>{setPreview('');onPreview?.('');set('');onChange(e.target.value);}}/></label>
     {uploadImage&&<input className="w-full text-xs" type="file" aria-label={'Upload '+label} accept="image/png,image/jpeg,image/webp" onChange={upload}/>}
     {image&&<img src={image} alt={label+' preview'} className="h-24 w-24 object-contain rounded-lg border bg-white"/>}
     <small role="status">{message}</small>
   </div>;
 }
-export function DesignControls({section,d,edit,uploadImage:canUpload,tenant,company}){
+export function DesignControls({section,d,edit,uploadImage:canUpload,tenant,company,onLogoPreview}){
   const uploadImage=canUpload && tenant && company ? file=>canUpload(file,'images',false,`studio/${tenant}/${company}`) : undefined;
   const patch=change=>edit({design:{...d,...change}});
   const toggle=(key,label)=><label className="flex items-center gap-2"><input type="checkbox" checked={d[key]} onChange={e=>patch({[key]:e.target.checked})}/>{label}</label>;
@@ -98,7 +99,7 @@ export function DesignControls({section,d,edit,uploadImage:canUpload,tenant,comp
     </div>)}
     {section===designSections[2]&&<>
       {toggle('splash','Enable splash screen')}
-      <Media value={d.logo} label="Logo URL" uploadImage={uploadImage} onChange={logo=>patch({logo})}/>
+      <Media value={d.logo} label="Logo URL" onPreview={onLogoPreview} uploadImage={uploadImage} onChange={logo=>patch({logo})}/>
       {color('background','Background')}{select('animation','Animation',['Fade','Zoom','None'])}{select('duration','Seconds',[1,2,3,4])}
     </>}
     {section===designSections[3]&&<>
@@ -152,11 +153,11 @@ export function BannerPreview({d,accent}){
       <button type="button" onClick={()=>stop(!pause)}>{pause?'Play':'Pause'}</button></div>}
   </>;
 }
-export function SplashPreview({d,title,ink}){
+export function SplashPreview({d,title,ink,previewLogo}){
   const [run,replay]=useState(0);
   return <div className="grid place-items-center text-center py-12 px-4" style={{minHeight:350,background:d.background,color:ink(d.background)}}>
     <div key={run+d.animation+d.duration} style={{animation:!window.matchMedia('(prefers-reduced-motion: reduce)').matches&&d.animation!=='None'?'studio'+d.animation+' '+d.duration+'s ease-out':'none'}}>
-      {d.logo&&imageOK(d.logo)?<img referrerPolicy="no-referrer" className="mx-auto w-24 h-24 object-contain" src={d.logo} alt="Logo"/>:<ShoppingBag size={50} className="mx-auto"/>}
+      {(previewLogo||(d.logo&&imageOK(d.logo)?d.logo:""))?<img referrerPolicy="no-referrer" className="mx-auto w-24 h-24 object-contain" src={previewLogo||d.logo} alt="Logo"/>:<ShoppingBag size={50} className="mx-auto"/>}
       <strong className="block mt-3">{title}</strong>
     </div>
     <button type="button" onClick={()=>replay(run+1)} className="underline text-xs">Replay · {d.duration}s</button>
