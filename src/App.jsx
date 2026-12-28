@@ -1642,7 +1642,7 @@ export default function App({ company, isTenantMode, companySlug }) {
   };
 
   // --- Storage Helper ---
-  const uploadImage = async (file, bucket, processAsSquare = true) => {
+  const uploadImage = async (file, bucket, processAsSquare = true, folder = "") => {
     try {
       if (!file) throw new Error("No file selected");
 
@@ -1679,13 +1679,15 @@ export default function App({ company, isTenantMode, companySlug }) {
       const originalExtension = fileToUpload.name.includes('.')
         ? fileToUpload.name.slice(fileToUpload.name.lastIndexOf('.')).toLowerCase()
         : '';
-      const filePath = `${Date.now()}-${Math.random().toString(36).slice(2, 12)}${originalExtension}`;
+      const extension = folder ? ({ "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp" }[fileToUpload.type]) : originalExtension;
+      if (folder && !extension) return { url: null, error: new Error("Unsupported image type") };
+      const filePath = `${folder ? folder + "/" : ""}${Date.now()}-${Math.random().toString(36).slice(2, 12)}${extension}`;
 
       const { error: uploadError } = await supabase.storage
         .from(bucket)
         .upload(filePath, fileToUpload, {
           cacheControl: '3600',
-          upsert: true
+          upsert: !folder
         });
 
       if (uploadError) {
