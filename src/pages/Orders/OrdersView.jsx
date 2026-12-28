@@ -8,6 +8,7 @@ import { counterReturnAvailability } from './orderCounterReturn.js';
 import { canArchive, statusOptions, isOnline } from './orderProtection.js';
 import { findCounterOrderHandoff, readCounterOrderPointer } from '../../features/pos/onlineOrderQueue.js';
 import { useLocation } from 'react-router-dom';
+import { formatOrderPlacedTime } from './orderPlacedTime.js';
 import { paymentRows } from './paymentRows.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -31,6 +32,17 @@ import { canCorrectOrderContact, getOrderContact, mergeConfirmedContact, orderCo
 import { dbSync } from '../../dbSync';
 import { DB_SCHEMA } from '../../dbSchema';
 import { supabase } from '../../supabase';
+
+function OrderPlacedTime({ createdAt }) {
+  const placed = formatOrderPlacedTime(createdAt);
+  const className = "mt-1 block text-[10px] font-semibold normal-case tracking-normal text-slate-600";
+  return placed ? (
+    <time className={className} dateTime={placed.iso} title={`Order placed on ${placed.date} at ${placed.time}`}>
+      <span className="whitespace-nowrap">{placed.time}</span>
+      <span className="block text-[9px]">{placed.date}</span>
+    </time>
+  ) : <span className={className}>Time unavailable</span>;
+}
 
 const parseStoredOrderItems = (items) => {
   if (Array.isArray(items)) {
@@ -1618,7 +1630,7 @@ return {
               <tr className="border-b border-slate-200">
 
                 <th className="w-[11%] px-3 py-2.5 text-[9px] font-black text-slate-800 uppercase tracking-widest">
-                  Bill #
+                  Bill # / Placed
                 </th>
 
                 <th className="w-[22%] px-3 py-2.5 text-[9px] font-black text-slate-800 uppercase tracking-widest">
@@ -1661,6 +1673,7 @@ return {
                           order.order_no ||
                           order.id ||
                           index + 1} {isOnline(order) && '· Online'}
+                        <OrderPlacedTime createdAt={order.created_at} />
                       </td>
 
                       <td className="px-3 py-2">
@@ -1800,6 +1813,7 @@ return {
                   <p className="text-[10px] font-black uppercase tracking-widest text-blue-600">
                     #{orderNumber} {isOnline(order) && '· Online'}
                   </p>
+                  <OrderPlacedTime createdAt={order.created_at} />
                   <h3 className="mt-1 text-base font-black text-slate-900 truncate">
                     {mobile}
                   </h3>
@@ -1887,13 +1901,7 @@ return {
                       selectedOrder.id}
                   </h3>
 
-                  <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
-                    {selectedOrder.created_at
-                      ? new Date(
-                          selectedOrder.created_at
-                        ).toLocaleString()
-                      : ''}
-                  </p>
+                  <OrderPlacedTime createdAt={selectedOrder.created_at} />
 
                 </div>
 
