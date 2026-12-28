@@ -1,4 +1,5 @@
 import AdminBell from './pages/AdminBell';
+import ComboOffersManager from './pages/ComboOffersManager';
 import React, { useState, useEffect, useMemo, useRef, useCallback, memo, lazy, Suspense } from 'react';
 import { 
   Package, Layers, Grid, List, Tag, Building2, 
@@ -6614,6 +6615,8 @@ const CouponsView = (props) => (
 );
 
 const OffersView = (props) => (
+  <>
+  <ComboOffersManager currentUser={props.currentUser} uploadImage={props.uploadImage} />
   <MasterListView
     {...props}
     bucket="images"
@@ -6633,6 +6636,7 @@ const OffersView = (props) => (
       { name: 'is_active', label: 'Active', type: 'boolean' }
     ]}
   />
+  </>
 );
 
 const PincodesView = (props) => (
