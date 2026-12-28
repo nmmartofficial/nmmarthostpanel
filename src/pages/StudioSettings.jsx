@@ -248,6 +248,7 @@ function validate({data,error}) {
 
 export default function StudioSettings({tenant,company,children,uploadImage}) {
   const [section,select]=useState(sections[0]);
+  const [layoutPreview,setLayoutPreview]=useState(null);
   const [space,setSpace]=useState(null);
   const [previewLogo,setPreviewLogo]=useState("");
   useEffect(()=>{setPreviewLogo("");},[section]);
@@ -324,7 +325,8 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
       <optgroup label="Store operations & publishing">{[hoursSection,publishSection].map(name=><option key={name}>{name}</option>)}</optgroup>
       <optgroup label="App Studio">{sections.slice(1).map(name=><option key={name}>{name}</option>)}</optgroup>
     </select>
-    <div hidden={section!=='Home layout'}>{children}</div>
+    <div hidden={section!=='Home layout'}>{React.isValidElement(children)?React.cloneElement(children,{onPreviewLayout:setLayoutPreview}):children}</div>
+    {section==='Home layout'&&v&&<RealAppPreview config={v} section={section} layout={layoutPreview}/> }
     {needsEngagement&&!engagementReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Not connected yet. This tool needs an AppHost database update before it can save or send anything.</p>}
     {notificationCenter&&engagementReady&&<CustomerNotificationCenter key={tenant+':'+company} tenant={tenant} company={company}/>}
     {section===hoursSection&&!hoursReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Store hours are not connected to this backend yet.</p>}

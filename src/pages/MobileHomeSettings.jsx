@@ -13,9 +13,10 @@ export default function MobileHomeSettings({ user, uploadImage }) {
   return <React.Fragment key={tenant+":"+company}><StudioSettings uploadImage={uploadImage} tenant={tenant} company={company}><Editor tenant={tenant} company={company} /></StudioSettings></React.Fragment>;
 }
 
-function Editor({tenant,company}) {
+function Editor({tenant,company,onPreviewLayout}) {
   const [layout,setLayout]=useState(null);
   const [saved,setSaved]=useState(null);
+  useEffect(()=>{onPreviewLayout?.(layout);},[layout,onPreviewLayout]);
   const [reload,setReload]=useState(0);
   const [busy,setBusy]=useState(true);
   const [message,setMessage]=useState('');
@@ -99,10 +100,8 @@ function Editor({tenant,company}) {
               </button>)}
             </div>)}
           </div>
-          <aside className="rounded-2xl bg-slate-100 p-3">
-            <h4 className="flex items-center gap-2 rounded-xl bg-blue-700 p-3 text-sm font-bold text-white"><Smartphone size={18}/>Section preview</h4>
-            <ol>{visible.map(id=><li key={id} className="mt-2 rounded-lg bg-white p-2 text-xs font-semibold text-slate-700 shadow-sm">{labels[id]}</li>)}</ol>
-          </aside>
+          <p className="text-sm text-slate-600">The real app preview below follows this section order and visibility.</p>
+
         </div>
         <div className="mt-4 flex flex-wrap gap-3 text-sm font-semibold">
           <button type="button" disabled={!canSave} onClick={save} className="rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-50">Save mobile layout</button>
