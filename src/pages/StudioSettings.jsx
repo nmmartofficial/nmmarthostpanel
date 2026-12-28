@@ -116,6 +116,7 @@ function Options({section,t,edit}) {
     <h4 className="font-bold">{section}</h4>
     {Object.entries(groups[section]).map(([key,label])=>{
       const value=t[key];
+      if(key==='pickup')return <label key={key} className="flex items-center gap-2"><input type="checkbox" checked={false} disabled/>Store pickup · unavailable</label>;
       const set=x=>edit({tools:{...t,[key]:x}});
       return typeof value==='boolean'?
         <label key={key} className="flex items-center gap-2"><input type="checkbox" checked={value} onChange={e=>set(e.target.checked)}/>{label}</label>:
@@ -125,7 +126,7 @@ function Options({section,t,edit}) {
             onChange={e=>{const x=e.target.value;if(typeof value!=='number')set(x);else if(/^\d*$/.test(x))set(Number(x));}}/>
         </label>;
     })}
-    <p className="text-xs text-slate-500">Preview uses sample data. Customer app sync and checkout enforcement are pending. Coupon codes are display text only.</p>
+    <p className="text-xs text-slate-500">Published settings apply in the updated customer app and checkout. Coupon codes are display text only. Delivery fee applies below ₹499. Store pickup is unavailable.</p>
   </div>;
 }
 
@@ -137,7 +138,7 @@ function Summary({t,section,brand}) {
   </div>;
   if(section==='Checkout') return <div className="p-4 space-y-3">
     <strong>Checkout</strong>
-    <p>{[t.delivery&&'Delivery',t.pickup&&'Pickup'].filter(Boolean).join(' / ')||'No fulfilment option'}</p>
+    <p>{[t.delivery&&'Delivery'].filter(Boolean).join(' / ')||'No fulfilment option'}</p>
     <p>Minimum ₹{t.minimum}</p>{t.delivery && <p>Delivery fee ₹{t.fee}</p>}
     <p>{[t.cod&&'Cash on delivery',t.online&&'Online'].filter(Boolean).join(' / ')||'No payment method'}</p>
     <div style={brand} className="rounded-lg text-center py-2">{t.checkout?'Place order':'Orders paused'}</div>
@@ -152,7 +153,8 @@ function problem(v) {
   if(!v.home.button.trim())return 'Product cards · Enter a button label';
   if(v.enabled&&!v.notice.trim())return 'Announcement · Enter a notice';
   if(v.home.popup&&(!v.home.headline.trim()||!v.home.message.trim()))return 'Popup · Enter title and message';
-  if(t.checkout&&(!(t.delivery||t.pickup)||!(t.cod||t.online)))return 'Checkout · Choose fulfilment and payment methods';
+  if(!Number.isSafeInteger(t.minimum)||!Number.isSafeInteger(t.fee)||t.minimum<0||t.fee<0||t.minimum>100000||t.fee>100000)return 'Checkout · Enter valid amounts from 0 to 100000';
+  if(t.checkout&&(!t.delivery||!(t.cod||t.online)))return 'Checkout · Choose fulfilment and payment methods';
   if(t.campaign&&(!t.banner.trim()||!t.cta.trim()))return 'Marketing · Enter headline and action';
   if((t.maintenance&&!t.message.trim())||(t.update&&(!t.build||!t.updateText.trim())))return 'Maintenance · Check messages and minimum build';
   return designProblem(v.design)||shoppingProblem(v.shopping)||engagementProblem(v.engagement)||storeHoursProblem(v.store_hours);
