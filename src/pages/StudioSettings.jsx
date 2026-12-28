@@ -1,3 +1,4 @@
+import RealAppPreview from './RealAppPreview';
 import StudioCustomerSync from './StudioCustomerSync';
 import CustomerNotificationCenter from './CustomerNotificationCenter';
 import StudioStoreHours, {StoreHoursPreview} from './StudioStoreHours';
@@ -384,7 +385,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
           <p>{v.tools.maintenance?'Maintenance':'Open'} · {v.tools.checkout?'Orders enabled':'Orders paused'} · Minimum ₹{v.tools.minimum} · Delivery ₹{v.tools.fee}</p>
         </div>}
       </fieldset>
-      {section===hoursSection?<StoreHoursPreview value={v.store_hours}/>:engagementSections.includes(section)?<EngagementPreview section={section} e={v.engagement}/>:section==='Brands Page'?null:<Preview key={section+String(v.home.popup)} value={v} section={section} previewLogo={section===designSections[2]?previewLogo:""}/>}
+      <RealAppPreview config={v} section={section}/>
     </div>}
     {active && v && <div className="flex items-center flex-wrap gap-3">
       <button type="button" className="rounded-lg px-4 py-2 border disabled:opacity-50" disabled={busy||!dirty||!!invalid} onClick={()=>save('draft')}>Save draft</button>
