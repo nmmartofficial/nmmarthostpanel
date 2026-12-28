@@ -5,12 +5,12 @@ export const androidSections = {
   categories:'Shop by Category', brands:'Shop by Brand', deals:'Top Deals', bestsellers:'Best Sellers / Store Picks',
   new:'New Arrivals', budget:'Budget Store', recommended:'Recommended', recent:'Recently Viewed',
   all:'All Products', subcategories:'Subcategory sidebar',
+  home:'Entire Home background',hero:'Home hero banner',promo:'Home offer banner',combo:'Combo Offers',footer:'Home footer',announcement:'Home announcement',
 };
-const kinds = { categories:'category', brands:'brand', subcategories:'subcategory' };
 const cardLabels = {product:'Product',brand:'Brand',category:'Category',subcategory:'Subcategory'};
 const cardSizes=['Small','Medium','Large'], shapes=['Square','Rounded','Soft','Circle'];
 const box='mt-1 block w-full min-w-0 rounded-lg border bg-white p-2';
-const noLimit = ['budget','subcategories'];
+const noLimit = ['budget','subcategories','home','hero','promo','combo','footer','announcement'];
 const object = value => value !== null && typeof value==='object' && !Array.isArray(value);
 const colorOK = v => typeof v==='string' && (v==='' || /^#[0-9a-f]{6}$/i.test(v));
 const imageOK = v => typeof v==='string' && v.length<=1024 && (v==='' || /^https:\/\/[a-zA-Z0-9.-]+(\/[^\s\\]*)?$/.test(v));
@@ -32,7 +32,6 @@ export function androidDisplayProblem(d){
   return '';
 }
 
-const initialCounts={categories:4,brands:12,deals:2,bestsellers:9,new:9,budget:4,recommended:9,recent:9,all:2,subcategories:4};
 function Color({label,value,onChange}){
   return <label className="flex items-center gap-2 text-xs">
     <input type="color" value={value||'#ffffff'} onChange={e=>onChange(e.target.value)}/>{label}
@@ -68,19 +67,14 @@ function FindCard({kind,tenant,company,onSelect}){
   </div>;
 }
 
-export function AndroidDisplayDesign({value,patch,Media,uploadImage,tenant,company}){
-  const [section,setSection]=useState('categories'),[kind,setKind]=useState('category');
+export function AndroidDisplayDesign({value,patch,Media,uploadImage,tenant,company,homeOnly=false}){
+  const [section,setSection]=useState(homeOnly?'home':'categories'),[kind,setKind]=useState('category');
   const [tab,setTab]=useState('sections'),[id,setId]=useState(''),[entry,setEntry]=useState('');
   const d=value||{version:1};
   const s=d.sections?.[section]||{}, c=d.cards?.[kind]||{}, h=d.header||{}, n=d.navigation||{};
   const write=(key,v)=>patch({...d,version:1,[key]:v});
   const shelf=(key,v)=>write('sections',{...d.sections,[section]:{...s,[key]:v}});
   const card=(key,v)=>write('cards',{...d.cards,[kind]:{...c,[key]:v}});
-  const previewKind=tab==='cards'?kind:kinds[section]||'product', previewCard=d.cards?.[previewKind]||{};
-  const previewCount=tab==='cards'?4:s.limit||initialCounts[section];
-  const previewColumns=tab==='cards'?4:s.columns||4;
-  const picture=imageOK(s.background)&&s.background;
-  const propLabel=tab==='sections'?androidSections[section]:cardLabels[kind]+' cards';
   return <div className="space-y-4">
     <p className="text-xs text-slate-600">Android only. Save Draft to keep changes; Publish to send them to an app version that supports Android Display.</p>
     <div className="flex flex-wrap gap-2" aria-label="Android display areas">
@@ -89,10 +83,11 @@ export function AndroidDisplayDesign({value,patch,Media,uploadImage,tenant,compa
     </div>
     {tab==='sections'&&<>
       <label className="block text-xs">App section<select className={box} value={section} onChange={e=>setSection(e.target.value)}>
-        {Object.entries(androidSections).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+        {Object.entries(androidSections).filter(([key])=>!homeOnly||key!=='subcategories').map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
       {!noLimit.includes(section)&&<Choice label="Total cards to show" value={s.limit||''} pick={v=>shelf('limit',Number(v))} items={Array.from({length:50},(_,i)=>i+1)}/>}
-      {section!=='subcategories'&&<Choice label="Cards per row" value={s.columns||''} pick={v=>shelf('columns',Number(v))} items={[1,2,3,4,5]}/>}
-      <Media key={section} value={s.background||''} label="Full-section background photo" onChange={v=>shelf('background',v)} uploadImage={uploadImage}/>
+      {!['subcategories','home','hero','promo','combo','footer','announcement'].includes(section)&&<Choice label="Cards per row" value={s.columns||''} pick={v=>shelf('columns',Number(v))} items={[1,2,3,4,5]}/>}
+      <Media key={section} value={s.background||''} label={["hero","promo"].includes(section)?"Banner image override":"Full-section background photo"} onChange={v=>shelf('background',v)} uploadImage={uploadImage}/>
+      {["hero","promo"].includes(section)&&<p className="text-xs text-slate-600">Overrides the banner image for this section. Clear to use the original slides.</p>}
       <Color label="Section background color" value={s.color} onChange={v=>shelf('color',v)}/>
       <button type="button" className="text-xs underline" onClick={()=>{const next={...d.sections};delete next[section];write('sections',next);}}>Reset this section</button>
     </>}
@@ -133,23 +128,5 @@ export function AndroidDisplayDesign({value,patch,Media,uploadImage,tenant,compa
       <ShowLabel label="Show navigation labels" value={n.showLabel} onChange={showLabel=>write('navigation',{...n,showLabel})}/>
       <p className="text-xs text-slate-600">Use the existing Bottom navigation tool for individual icons, labels, order and visibility.</p>
     </>}
-    {(tab==='sections'||tab==='cards')&&<div aria-label="Android section preview" className="space-y-2 rounded-xl border p-3"
-      style={{backgroundColor:s.color||'#f3f6fa',backgroundImage:picture?`url(${JSON.stringify(picture)})`:undefined,backgroundSize:'cover',backgroundPosition:'center'}}>
-      <strong className="inline-block rounded bg-white px-2 py-1 text-xs">{propLabel} · {previewCount} cards · sample</strong>
-      <div className="grid gap-1.5" style={{gridTemplateColumns:`repeat(${previewColumns}, minmax(0,1fr))`}}>
-        {Array.from({length:previewCount},(_,i)=><div key={i} className="min-w-0 rounded-lg p-1 text-center text-xs" style={{background:previewCard.color||'#fff'}}>
-          <div className="mx-auto grid max-w-full place-items-center bg-slate-100 text-slate-600"
-            style={{width:({Small:30,Medium:42,Large:54})[previewCard.size]||40,aspectRatio:1,borderRadius:({Square:0,Rounded:8,Soft:14,Circle:'50%'})[previewCard.shape]??9}}>{tab==='cards'&&((i===0&&c.items?.[id]?.image)||c.image)&&imageOK((i===0&&c.items?.[id]?.image)||c.image)?<img src={(i===0&&c.items?.[id]?.image)||c.image} alt="Card preview" className="h-full w-full object-contain"/>:i+1}</div>
-          {previewCard.showLabel!==false&&<span>{cardLabels[previewKind]} {i+1}</span>}
-        </div>)}
-      </div>
-    </div>}
-    {tab==='header'&&<div aria-label="Android header preview" className="flex items-center gap-2 rounded-xl border p-3" style={{backgroundColor:h.color,backgroundImage:h.background&&imageOK(h.background)?'url('+JSON.stringify(h.background)+')':undefined,backgroundSize:'cover',backgroundPosition:'center'}}>
-      {imageOK(h.logo)&&h.logo?<img className="h-9 max-w-24 object-contain" alt="Store logo" src={h.logo}/>:<span aria-hidden="true">▣</span>}
-      {h.showLabel!==false&&<strong>NM Mart</strong>}
-    </div>}
-    {tab==='navigation'&&<div aria-label="Android navigation preview" className="grid grid-cols-4 rounded-xl border p-2 text-center" style={{backgroundColor:n.color,color:n.ink,backgroundImage:n.background&&imageOK(n.background)?'url('+JSON.stringify(n.background)+')':undefined,backgroundSize:'cover',backgroundPosition:'center'}}>
-      {['Home','Categories','Orders','Account'].map((label,i)=><div key={label}><div aria-hidden="true">{imageOK(n.images?.[label])&&n.images?.[label]?<img src={n.images[label]} alt="" className="mx-auto h-6 w-6 object-contain"/>:['⌂','▦','▣','○'][i]}</div>{n.showLabel!==false&&<small>{label}</small>}</div>)}
-    </div>}
   </div>;
 }

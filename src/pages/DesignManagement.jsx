@@ -6,7 +6,7 @@ import brandShelvesDefaults from './brandShelvesDefaults.json';
 import WebsiteCardDesign from './WebsiteCardDesign';
 import {AndroidDisplayDesign,androidDisplayProblem} from './AndroidDisplayDesign';
 
-export const designSections=['Festival theme','Bottom navigation','Splash screen','Banner manager','Advanced images','Brands Page','Android display'];
+export const designSections=['Festival theme','Bottom navigation','Splash screen','Banner manager','Advanced images','Brands Page','Android display','Home artwork'];
 const icons={Home,Grid,Heart,Bag:ShoppingBag,Star,Cart:ShoppingCart,User,Tag};
 const palettes={Diwali:['#842146','#FFD36E'],Holi:['#6825A3','#80F5CF'],'Independence Day':['#126644','#FFB35C']};
 const imageOK=url=>!url||/^https:\/\/[a-zA-Z0-9.-]+(\/\S*)?$/.test(url);
@@ -105,7 +105,7 @@ export function DesignControls({section,d,edit,uploadImage:canUpload,tenant,comp
     </>}
     {section===designSections[3]&&<>
       {toggle('bannerOn','Enable Studio slider')}
-      {select('ratio','Banner ratio',['3:1','2:1','16:9'])}{select('speed','Seconds per slide',[3,5,8,10])}
+      <p className="text-xs text-slate-600">Banner cards follow each image’s original proportions automatically.</p>{select('speed','Seconds per slide',[3,5,8,10])}
       {d.slides.map((s,i)=><div className="border rounded-xl p-3 space-y-2" key={i}>
         <div className="flex flex-wrap gap-2 justify-between items-center">Slide {i+1}{arrows('slides',i,'Slide '+(i+1))}</div>
         <input className={input} aria-label={'Slide title '+(i+1)} maxLength={60} value={s.title} onChange={e=>row('slides',i,{title:e.target.value})}/>
@@ -116,6 +116,7 @@ export function DesignControls({section,d,edit,uploadImage:canUpload,tenant,comp
       {d.slides.length<5&&<button type="button" className="underline" onClick={()=>patch({slides:[...d.slides,{...defaults.slides[0],title:'New offer'}]})}>Add slide</button>}
       {schedule('banner')}
     </>}
+    {section==='Home artwork'&&<AndroidDisplayDesign homeOnly tenant={tenant} company={company} value={d.androidDisplay} patch={androidDisplay=>patch({androidDisplay})} Media={Media} uploadImage={uploadImage}/>}
     {section==='Android display'&&<AndroidDisplayDesign tenant={tenant} company={company} value={d.androidDisplay} patch={androidDisplay=>patch({androidDisplay})} Media={Media} uploadImage={uploadImage}/>}
     {section==='Brands Page'&&<BrandShelvesManager tenant={tenant} company={company} value={d.brandShelves}
       edit={change=>patch({brandShelves:{...brandShelvesDefaults,...d.brandShelves,...change}})} Media={Media} uploadImage={uploadImage}/>}
