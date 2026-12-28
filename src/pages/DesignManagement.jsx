@@ -35,25 +35,34 @@ function move(list,i,delta){
   return copy;
 }
 function Media({value,onChange,uploadImage,label}){
-  const [message,set]=useState('');
+  const [message,set]=useState(''),[preview,setPreview]=useState('');
+  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview);},[preview]);
   async function upload(e){
-    const file=e.target.files[0];
+    const file=e.target.files?.[0];
+    e.target.value='';
     if(!file)return;
-    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5*1024*1024)return set('Choose a PNG, JPEG or WebP under 5 MB.');
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5*1024*1024){
+      set('Choose a PNG, JPEG or WebP up to 5 MB.');return;
+    }
+    setPreview(URL.createObjectURL(file));
     set('Uploading…');
     try{
       const {url,error}=await uploadImage(file,'images',false);
       if(error||!url||!imageOK(url))throw Error();
-      onChange(url);set('Uploaded. Save your draft to keep the URL.');
-    }catch{set('Upload failed. Retry or paste an HTTPS URL.');}
+      onChange(url);set('Uploaded. Save draft or publish to keep this image.');
+    }catch{set('Upload failed. Preview is local only. Retry or paste an HTTPS URL.');}
   }
+  const image=preview||((value&&imageOK(value))?value:'');
   return <div className="space-y-2">
-    <label className="block text-xs">{label}<input className={input} type="text" placeholder="https://…" value={value} maxLength={1024} onChange={e=>onChange(e.target.value)}/></label>
+    <label className="block text-xs">{label}<input className={input} type="text" placeholder="https://…" value={value} maxLength={1024}
+      onChange={e=>{setPreview('');set('');onChange(e.target.value);}}/></label>
     {uploadImage&&<input className="w-full text-xs" type="file" aria-label={'Upload '+label} accept="image/png,image/jpeg,image/webp" onChange={upload}/>}
+    {image&&<img src={image} alt={label+' preview'} className="h-24 w-24 object-contain rounded-lg border bg-white"/>}
     <small role="status">{message}</small>
   </div>;
 }
-export function DesignControls({section,d,edit,uploadImage,tenant,company}){
+export function DesignControls({section,d,edit,uploadImage:canUpload,tenant,company}){
+  const uploadImage=canUpload && tenant && company ? file=>canUpload(file,'images',false,`studio/${tenant}/${company}`) : undefined;
   const patch=change=>edit({design:{...d,...change}});
   const toggle=(key,label)=><label className="flex items-center gap-2"><input type="checkbox" checked={d[key]} onChange={e=>patch({[key]:e.target.checked})}/>{label}</label>;
   const select=(key,label,choices)=><label className="block text-xs">{label}<select value={d[key]} className={input}
