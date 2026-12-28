@@ -56,7 +56,18 @@ export default function ComboOffersManager({currentUser,uploadImage}){
     setDetails(Object.fromEntries((data||[]).map(p=>[p.id,p])));
   };
   const reset=()=>{setEditing(null);setForm(blank());setDetails({});setQuery('');setFound([]);setMessage('');};
-  const total=form.items.reduce((s,x)=>s+price(details[x.product_id]||{})*Number(x.quantity||0),0);
+  const totals=form.items.reduce((sum,x)=>{
+    const p=details[x.product_id],qty=Number(x.quantity||0);
+    if(!p||!Number.isFinite(qty)||qty<1)return sum;
+    return {mrp:sum.mrp+Math.round(Number(p.mrp||0)*100)*qty,
+      sale:sum.sale+Math.round(price(p)*100)*qty};
+  },{mrp:0,sale:0});
+  const total=totals.sale/100;
+  const comboCents=form.combo_price!==''&&Number.isFinite(Number(form.combo_price))
+    ? Math.round(Number(form.combo_price)*100):null;
+  const discountCents=comboCents===null?Math.max(0,totals.mrp-totals.sale):Math.max(0,totals.mrp-comboCents);
+  const discountPercent=totals.mrp>0?100*discountCents/totals.mrp:0;
+  const money=cents=>'₹'+(cents/100).toFixed(2);
   const save=async e=>{
     e.preventDefault();
     if(!tenant||!company||!form.title.trim()||form.items.length<2||!Number.isFinite(Number(form.combo_price))||Number(form.combo_price)<=0||
@@ -109,9 +120,13 @@ export default function ComboOffersManager({currentUser,uploadImage}){
           <input aria-label="Product quantity" type="number" min="1" max="999" className="w-20 rounded border p-1" value={x.quantity} onChange={e=>change('items',form.items.map((v,j)=>i===j?{...v,quantity:e.target.value}:v))}/>
           <button type="button" className={button} onClick={()=>change('items',form.items.filter((_,j)=>i!==j))}>Remove</button>
         </div>)}
-        <p className="text-sm">Product total ₹{total.toFixed(2)}</p>
-        <label className="block text-xs">Combo price<input type="number" min="0.01" step="0.01" required className={field} value={form.combo_price} onChange={e=>change('combo_price',e.target.value)}/></label>
-        {Number(form.combo_price)>0&&<p className="text-sm">Estimated savings ₹{Math.max(0,total-Number(form.combo_price)).toFixed(2)}</p>}
+        <div className="space-y-1 rounded-lg border bg-slate-50 p-3 text-sm" aria-live="polite">
+          <p>Total MRP · {money(totals.mrp)}</p>
+          <p>Current sale rate total · {money(totals.sale)}</p>
+          <p className="font-bold">Discount from MRP · {money(discountCents)} ({discountPercent.toFixed(2)}%)</p>
+          {comboCents!==null&&<p>Extra saving on sale rate · {money(Math.max(0,totals.sale-comboCents))}</p>}
+        </div>
+        <label className="block text-xs">Combo sale rate<input type="number" min="0.01" step="0.01" required className={field} value={form.combo_price} onChange={e=>change('combo_price',e.target.value)}/></label>
         {['starts_at','ends_at'].map(k=><label key={k} className="block text-xs">{k==='starts_at'?'Starts at':'Ends at'}<input type="datetime-local" className={field} value={form[k]} onChange={e=>change(k,e.target.value)}/></label>)}
         <label className="flex gap-2 text-sm"><input type="checkbox" checked={form.is_active} onChange={e=>change('is_active',e.target.checked)}/>Active</label>
         <button type="submit" className={button} disabled={busy}>Save combo</button> <button type="button" className={button} onClick={reset}>New / reset</button>
