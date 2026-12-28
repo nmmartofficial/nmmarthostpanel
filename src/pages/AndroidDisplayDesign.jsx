@@ -23,8 +23,8 @@ export function androidDisplayProblem(d){
   if(!check(d,{version:v=>v===1,
     sections:v=>object(v)&&Object.entries(v).every(([k,s])=>Object.hasOwn(androidSections,k)&&check(s,sectionRules)),
     cards:v=>object(v)&&Object.entries(v).every(([k,c])=>Object.hasOwn(cardLabels,k)&&check(c,cardRules)),
-    header:v=>check(v,{color:colorOK,logo:imageOK,showLabel:flag}),
-    navigation:v=>check(v,{color:colorOK,ink:colorOK,showLabel:flag}),
+    header:v=>check(v,{color:colorOK,background:imageOK,logo:imageOK,showLabel:flag}),
+    navigation:v=>check(v,{color:colorOK,background:imageOK,ink:colorOK,showLabel:flag}),
   })||d.version!==1)return 'Android display · Check color, HTTPS image, count (1–50) and columns (1–5).';
   return '';
 }
@@ -84,6 +84,7 @@ export function AndroidDisplayDesign({value,patch,Media,uploadImage}){
       <p className="text-xs text-slate-600">Individual photos still come from the existing Brand, Category, Subcategory and Product picture tools.</p>
     </>}
     {tab==='header'&&<>
+      <Media value={h.background||''} label="Header background image" onChange={background=>write('header',{...h,background})} uploadImage={uploadImage}/>
       <Media value={h.logo||''} label="App header logo" onChange={logo=>write('header',{...h,logo})} uploadImage={uploadImage}/>
       <Color label="Header background color" value={h.color} onChange={color=>write('header',{...h,color})}/>
       <ShowLabel label="Show store name" value={h.showLabel} onChange={showLabel=>write('header',{...h,showLabel})}/>
@@ -105,11 +106,11 @@ export function AndroidDisplayDesign({value,patch,Media,uploadImage}){
         </div>)}
       </div>
     </div>}
-    {tab==='header'&&<div aria-label="Android header preview" className="flex items-center gap-2 rounded-xl border p-3" style={{background:h.color}}>
+    {tab==='header'&&<div aria-label="Android header preview" className="flex items-center gap-2 rounded-xl border p-3" style={{backgroundColor:h.color,backgroundImage:h.background&&imageOK(h.background)?'url('+JSON.stringify(h.background)+')':undefined,backgroundSize:'cover',backgroundPosition:'center'}}>
       {imageOK(h.logo)&&h.logo?<img className="h-9 max-w-24 object-contain" alt="Store logo" src={h.logo}/>:<span aria-hidden="true">▣</span>}
       {h.showLabel!==false&&<strong>NM Mart</strong>}
     </div>}
-    {tab==='navigation'&&<div aria-label="Android navigation preview" className="grid grid-cols-4 rounded-xl border p-2 text-center" style={{background:n.color,color:n.ink}}>
+    {tab==='navigation'&&<div aria-label="Android navigation preview" className="grid grid-cols-4 rounded-xl border p-2 text-center" style={{backgroundColor:n.color,color:n.ink,backgroundImage:n.background&&imageOK(n.background)?'url('+JSON.stringify(n.background)+')':undefined,backgroundSize:'cover',backgroundPosition:'center'}}>
       {['Home','Categories','Orders','Account'].map((label,i)=><div key={label}><div aria-hidden="true">{['⌂','▦','▣','○'][i]}</div>{n.showLabel!==false&&<small>{label}</small>}</div>)}
     </div>}
   </div>;
