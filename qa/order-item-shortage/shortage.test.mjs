@@ -18,9 +18,9 @@ test('server: isolated preview, partial/full line, no restock, authorization, st
   await db.exec("create table public.companies(id bigint,company_code text,is_active boolean,status text); create table public.admin_users(auth_user_id uuid,tenant_id bigint,company_code text,is_active boolean,status text,role text); create table public.order_items(order_id bigint); create table public.products(id bigint,stock numeric); insert into public.products values(2,0),(3,5)");
   const nums=['wallet_applied','offer_discount','coupon_discount','points_discount','manual_discount_value','packaging_charge','round_off','igst_amount','subtotal','discount','cgst_amount','sgst_amount','cess_amount','total_gst','total','total_amount','amount_due','delivery_charge'];
   await db.exec("create table public.orders(id bigint primary key,tenant_id bigint,company_code text,customer_id uuid,idempotency_payload_hash text,cashier_shift_id bigint,admin_archived_at timestamptz,is_deleted boolean,invoice_generated boolean,invoice_printed_at timestamptz,order_status varchar,status text,payment_method varchar,payment_mode text,payment_status varchar,razorpay_order_id text,razorpay_payment_id text,items jsonb,updated_at timestamptz,"+nums.map(n=>n+" numeric").join(",")+")");
-  await db.exec("insert into public.companies values(1,'TEST',true,'active'),(2,'OTHER',true,'active')");
-  await db.query("insert into public.admin_users values($1,1,'TEST',true,'active','admin'),($2,2,'OTHER',true,'active','admin')",[uid,other]);
-  await db.query("insert into public.orders(id,tenant_id,company_code,customer_id,idempotency_payload_hash,items,updated_at,order_status,status,payment_method,payment_mode,payment_status,subtotal,discount,cgst_amount,sgst_amount,total_gst,total,total_amount,amount_due,delivery_charge) values(1,1,'TEST',$1,'snapshot',$2,$3,'pending','pending','cod','cod','pending',140,4,.95,.95,1.90,160,160,160,20)",[other,JSON.stringify(fixture),revision]);
+  await db.exec("insert into public.companies values(1,'NMM001',true,'active'),(2,'OTHER',true,'active')");
+  await db.query("insert into public.admin_users values($1,1,'NMM001',true,'active','admin'),($2,2,'OTHER',true,'active','admin')",[uid,other]);
+  await db.query("insert into public.orders(id,tenant_id,company_code,customer_id,idempotency_payload_hash,items,updated_at,order_status,status,payment_method,payment_mode,payment_status,subtotal,discount,cgst_amount,sgst_amount,total_gst,total,total_amount,amount_due,delivery_charge) values(1,1,'NMM001',$1,'snapshot',$2,$3,'pending','pending','cod','cod','pending',140,4,.95,.95,1.90,160,160,160,20)",[other,JSON.stringify(fixture),revision]);
   await db.exec(readFileSync(new URL('./install.sql',import.meta.url),'utf8'));
   const user=async id=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);await db.exec('set role authenticated');};
   const call=async (prod,q,at,apply)=>(await db.query('select public.admin_cancel_order_item(1,$1,$2,$3,$4) as r',[prod,q,at,apply])).rows[0].r;
@@ -49,8 +49,8 @@ test('server: isolated preview, partial/full line, no restock, authorization, st
  }finally{await db.close();}
 });
 test('panel limits eligible online COD and sends only IDs, quantity and revision',()=>{
- const user={role:'admin',tenant_id:1,company_code:'TEST'};
- const order={id:1,tenant_id:1,company_code:'TEST',customer_id:'customer',idempotency_payload_hash:'hash',updated_at:revision,items:fixture,
+ const user={role:'admin',tenant_id:1,company_code:'NMM001'};
+ const order={id:1,tenant_id:1,company_code:'NMM001',customer_id:'customer',idempotency_payload_hash:'hash',updated_at:revision,items:fixture,
   payment_method:'COD',payment_status:'pending',order_status:'pending',status:'pending'};
  assert.equal(canCancelShortage(order,user),true);
  for(const patch of [{payment_status:'paid'},{wallet_applied:1},{order_status:'out_for_delivery'},{invoice_generated:true},{items:[fixture[1]]}])

@@ -1,4 +1,4 @@
--- Review and test in isolation before any production rollout. No existing rows are changed by installation.
+-- NM Mart pilot only; record as a tracked migration. No existing rows are changed by installation.
 begin;
 create schema nm_shortage;
 revoke all on schema nm_shortage from public;
@@ -36,6 +36,9 @@ begin
  if not found then raise exception 'Order is not in your active admin store' using errcode='42501'; end if;
  if p_expected_updated_at is null or o.updated_at is distinct from p_expected_updated_at then
   raise exception 'Order changed. Reopen it before confirming.' using errcode='NS001';
+ end if;
+ if o.tenant_id<>1 or o.company_code<>'NMM001' then
+  raise exception 'Item cancellation is not enabled for this store' using errcode='NS002';
  end if;
  if o.customer_id is null or nullif(btrim(o.idempotency_payload_hash),'') is null or o.cashier_shift_id is not null
  or o.admin_archived_at is not null or coalesce(o.is_deleted,false) or o.invoice_generated is true or o.invoice_printed_at is not null

@@ -2208,7 +2208,7 @@ return {
                                             ID:{' '}
                                             {item.product_id}
                                           </span>
-                                          {import.meta.env.VITE_ENABLE_ORDER_ITEM_SHORTAGE === 'true' &&
+                                          {import.meta.env.VITE_ENABLE_ORDER_ITEM_SHORTAGE !== 'false' &&
                                             !isEditing && !selectedCounter && canCancelShortage(selectedOrder,currentUser) &&
                                             <OrderItemShortage key={selectedOrder.updated_at+'-'+item.product_id}
                                               order={selectedOrder} item={item} supabase={supabase}

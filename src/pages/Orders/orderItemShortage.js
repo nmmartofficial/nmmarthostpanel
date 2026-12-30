@@ -3,7 +3,7 @@ const stages=new Set(['pending','confirmed','packed']);
 const numericId=x=>/^[1-9]\d{0,18}$/.test(String(x??''))&&(typeof x!=='number'||Number.isSafeInteger(x));
 export function canCancelShortage(order,user){
  return Boolean(order?.customer_id&&order.idempotency_payload_hash&&order.updated_at&&
-  numericId(order.id)&&order.tenant_id!=null&&order.company_code&&
+  numericId(order.id)&&String(order.tenant_id)==='1'&&order.company_code==='NMM001'&&
   String(order.tenant_id)===String(user?.tenant_id)&&order.company_code===user?.company_code&&
   roles.has(user?.role)&&stages.has(order.order_status)&&order.order_status===order.status&&
   !order.is_deleted&&!order.admin_archived_at&&!order.cashier_shift_id&&!order.invoice_generated&&!order.invoice_printed_at&&
