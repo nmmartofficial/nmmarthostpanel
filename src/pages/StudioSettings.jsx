@@ -6,6 +6,7 @@ import StudioPublishCheck from './StudioPublishCheck';
 import {storeHoursDefaults,storeHoursProblem} from '../utils/studioStoreHours';
 import {getStudioPublishIssues} from '../utils/studioPublishCheck';
 import engagementDefaults from './studioEngagement.json';
+import { useSearchParams } from 'react-router-dom';
 import {EngagementControls,EngagementPreview,engagementSections} from './StudioEngagement';
 import {engagementProblem} from '../utils/studioEngagement';
 import shoppingDefaults from './studioShopping.json';
@@ -247,7 +248,8 @@ function validate({data,error}) {
 }
 
 export default function StudioSettings({tenant,company,children,uploadImage}) {
-  const [section,select]=useState(sections[0]);
+  const [searchParams] = useSearchParams();
+  const [section,select]=useState(() => searchParams.get('studio') === 'flash-sale' ? 'Flash Sale' : sections[0]);
   const [layoutPreview,setLayoutPreview]=useState(null);
   const [space,setSpace]=useState(null);
   const [previewLogo,setPreviewLogo]=useState("");

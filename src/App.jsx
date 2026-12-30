@@ -226,6 +226,7 @@ const DigitalBillsView = lazy(() => import('./pages/DigitalBillsConnected'));
 const TransactionView = lazy(() => import('./pages/TransactionView'));
 const NotificationsView = lazy(() => import('./features/admin/NotificationsView'));
 const SupportTicketsView = lazy(() => import('./features/admin/SupportTicketsView'));
+const LazyOfferCenter = lazy(() => import('./pages/OfferCenter'));
 const AppConfigView = lazy(() => import('./features/admin/AppConfigView'));
 const TouchSaleReports = lazy(() => import('./pages/TouchSaleReports'));
 const AnalyticsView = lazy(() => import('./features/analytics/AnalyticsView'));
@@ -410,11 +411,12 @@ export default function App({ company, isTenantMode, companySlug }) {
     playedOrderIds: new Set()
   });
 
-  const setActiveTab = useCallback((nextTab) => {
+  const setActiveTab = useCallback((nextTab, entry) => {
     const tabId = typeof nextTab === 'function' ? nextTab(activeTab) : nextTab;
     if (!isAllowed(tabId)) return;
     const basePath = isTenantMode && companySlug ? `/${companySlug}` : '';
-    navigate(`${basePath}/${getTabRouteSegment(tabId)}`);
+    const query = tabId === 'AppConfig' && entry === 'flash-sale' ? '?studio=flash-sale' : '';
+    navigate(`${basePath}/${getTabRouteSegment(tabId)}${query}`);
   }, [activeTab, companySlug, isTenantMode, navigate, isAllowed]);
 
   useEffect(() => {
@@ -1765,7 +1767,7 @@ export default function App({ company, isTenantMode, companySlug }) {
     { id: 'DeliveryBoys', label: 'Delivery Boy Master', icon: <Truck size={14} /> },
     { id: 'DeliveryCustomers', label: 'Delivery Customer Master', icon: <Users size={14} /> },
     { id: 'Coupons', label: 'Coupon Master', icon: <Tag size={14} /> },
-    { id: 'Offers', label: 'Offers Master', icon: <Zap size={14} /> },
+    { id: 'Offers', label: 'Offer Center', icon: <Zap size={14} /> },
     { id: 'Pincodes', label: 'Pincode Master', icon: <MapPin size={14} /> },
     { id: 'Addresses', label: 'Address Master', icon: <MapPin size={14} /> },
     { id: 'WalletMaster', label: 'Wallet Master', icon: <Wallet size={14} /> },
@@ -6625,7 +6627,13 @@ const CouponsView = (props) => (
 
 const OffersView = (props) => (
   <>
-  <ComboOffersManager currentUser={props.currentUser} uploadImage={props.uploadImage} />
+  <LazyOfferCenter tenant={props.currentUser?.tenant_id} company={props.currentUser?.company_code}
+    openCoupons={props.isAllowed?.('Coupons') ? () => props.setActiveTab('Coupons') : undefined}
+    openFlash={props.isAllowed?.('AppConfig') ? () => props.setActiveTab('AppConfig', 'flash-sale') : undefined} />
+  <div id="offer-center-combos" className="mb-4 scroll-mt-4">
+    <ComboOffersManager currentUser={props.currentUser} uploadImage={props.uploadImage} />
+  </div>
+  <div id="offer-center-rules" />
   <MasterListView
     {...props}
     bucket="images"
