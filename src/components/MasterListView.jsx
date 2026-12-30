@@ -872,7 +872,7 @@ if (requiredField) {
       }
 
       for (const key of Object.keys(finalData)) {
-        if (!allowedKeys.has(key) && !key.endsWith('_file')) {
+        if (!allowedKeys.has(key)) {
           delete finalData[key];
         }
       }
