@@ -17,6 +17,7 @@ import PhysicalCountDialog from '../../components/PhysicalCountDialog';
 import BulkProductEntry from './BulkProductEntry';
 import CounterDialog from '../../features/pos/components/CounterDialog';
 import {canReadProductCosts} from '../../utils/productCostPrivacy';
+import { ProductPicture, ProductPhotoPreview } from './ProductPhotoPreview.jsx';
 
 // --- Validation Helpers
 const validatePercent = (value) => {
@@ -68,24 +69,6 @@ const resolveProductImageUrl = (rawValue) => {
   const baseUrl = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
   const encodedPath = imageName.split('/').map((part) => encodeURIComponent(part)).join('/');
   return baseUrl ? `${baseUrl}/storage/v1/object/public/products/${encodedPath}` : imageName;
-};
-
-const ProductPicture = ({ source, alt }) => {
-  const [failed, setFailed] = useState(false);
-  const imageUrl = resolveProductImageUrl(source);
-
-  return (
-    <div className="w-8 h-8 mx-auto bg-slate-50 rounded-md border border-slate-200 overflow-hidden p-0.5">
-      {imageUrl && !failed ? (
-        <img
-          src={imageUrl}
-          alt={alt}
-          className="w-full h-full object-contain"
-          onError={() => setFailed(true)}
-        />
-      ) : null}
-    </div>
-  );
 };
 
 // --- Product Import Processing ---
@@ -258,6 +241,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
     else setShowForm(false);
   };
   const [searchTerm, setSearchTerm] = useState('');
+  const [photoPreview, setPhotoPreview] = useState(null);
   const [showTrash, setShowTrash] = useState(false);
   const [gstError, setGstError] = useState('');
   const [cessError, setCessError] = useState('');
@@ -1317,8 +1301,8 @@ export default function ProductsView({ products = [], categories = [], brands = 
             </thead>
             <tbody className="divide-y divide-slate-100">
               {paginatedProducts.map((product, idx) => {
-                // Helper function to get value from either new or old column
-                const getVal = (newField, oldField) => product[newField] ?? product[oldField];
+                const imageUrl = [product.picture, product.image_url, product.imagename]
+                  .map(resolveProductImageUrl).find(Boolean);
                 const { name: productName, hsn, gst, discount, stock, purchaseRate } = itemMasterStoredValues(product,showCosts);
                 const subcategoryLabel=resolveSubcategoryName(product);
                 
@@ -1371,8 +1355,10 @@ export default function ProductsView({ products = [], categories = [], brands = 
                   </td>
                   <td className="px-4 py-3 text-center">
                     <ProductPicture
-                      source={getVal('picture', 'image_url') || product.imagename}
-                      alt={productName}
+                      key={imageUrl}
+                      imageUrl={imageUrl}
+                      name={productName}
+                      onPreview={() => setPhotoPreview({ imageUrl, name: productName, barcode: product.barcode })}
                     />
                   </td>
                   <td className="px-4 py-3 text-right">
@@ -1666,6 +1652,10 @@ export default function ProductsView({ products = [], categories = [], brands = 
         )}
       </AnimatePresence>
 
+      {photoPreview && <ProductPhotoPreview
+        photo={photoPreview}
+        onClose={() => setPhotoPreview(null)}
+      />}
       <StockAdjustmentDialog
         isOpen={showAdjustDialog}
         onClose={() => {
