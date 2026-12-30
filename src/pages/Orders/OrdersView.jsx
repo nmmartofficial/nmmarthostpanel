@@ -5,7 +5,8 @@ import ReceiptPrintActions from '../../components/ReceiptPrintActions';
 import { printMeasuredThermalPage } from '../../utils/pos/thermalPrintPage';
 import CounterReturn from '../../features/pos/components/CounterReturn';
 import { counterReturnAvailability } from './orderCounterReturn.js';
-import { canArchive, statusOptions, isOnline } from './orderProtection.js';
+import { canArchive, isOnline } from './orderProtection.js';
+import OrderStatusConfirmation from './OrderStatusConfirmation.jsx';
 import { findCounterOrderHandoff, readCounterOrderPointer } from '../../features/pos/onlineOrderQueue.js';
 import { useLocation } from 'react-router-dom';
 import { formatOrderPlacedTime } from './orderPlacedTime.js';
@@ -1366,51 +1367,22 @@ return {
    * STATUS
    * ============================================================
    */
-  const updateStatus = async (
-    id,
-    status
-  ) => {
-    if (['cancelled','delivered'].includes(status) && !window.confirm('Confirm final status: ' + status + '?')) return;
-    try {
-      const { data: updatedOrder, error } = await supabase.rpc(
-        'admin_update_order_status',
-        {
-          p_order_id: id,
-          p_order_status: status
-        }
-      );
-      if (error) throw error;
-      if (
-        !updatedOrder ||
-        String(updatedOrder.id) !== String(id) ||
-        updatedOrder.order_status !== status
-      ) {
-        throw new Error(
-          'Supabase did not confirm the order status update'
-        );
-      }
-
-      await fetchInitialData?.();
-
-      if (String(selectedOrder?.id) === String(id)) {
-        setSelectedOrder({
-          ...selectedOrder,
-          ...updatedOrder
-        });
-      }
-
-      alert('Status Updated');
-    } catch (error) {
-      console.error(
-        'Status update error:',
-        error
-      );
-
-      alert(
-        'Update Error: ' +
-          (error?.message || '')
-      );
-    }
+  const updateStatus = async (id,status) => {
+    const {data: updatedOrder,error}=await supabase.rpc('admin_update_order_status',{
+      p_order_id:id,p_order_status:status
+    });
+    if(error)throw error;
+    if(!updatedOrder||String(updatedOrder.id)!==String(id)||updatedOrder.order_status!==status)
+      throw new Error('The server did not confirm the status update. Reopen the order before retrying.');
+    setSelectedOrder(active=>String(active?.id)===String(id)?{
+      ...active,
+      order_status:updatedOrder.order_status,
+      status:updatedOrder.status,
+      updated_at:updatedOrder.updated_at??active.updated_at,
+      delivered_at:updatedOrder.delivered_at??active.delivered_at,
+      cancelled_at:updatedOrder.cancelled_at??active.cancelled_at
+    }:active);
+    void Promise.resolve().then(()=>fetchInitialData?.()).catch(()=>{});
   };
 
   /*
@@ -2080,24 +2052,7 @@ return {
                             Logistics Status
                           </h4>
 
-                          <select
-                            value={
-                              selectedOrder.order_status ??
-                              selectedOrder.status ??
-                              'pending'
-                            }
-                            onChange={(e) =>
-                              updateStatus(
-                                selectedOrder.id,
-                                e.target.value
-                              )
-                            }
-                            className="w-full bg-white border border-blue-200 rounded-lg px-3 py-2 text-[10px] font-black uppercase tracking-widest text-blue-700"
-                          >
-                            {statusOptions(selectedOrder).map(value => (
-                              <option key={value} value={value}>{value.replaceAll('_',' ')}</option>
-                            ))}
-                          </select>
+                          <OrderStatusConfirmation key={selectedOrder.id} order={selectedOrder} onSave={updateStatus} />
 
                         </div>
 
