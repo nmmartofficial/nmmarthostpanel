@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../supabase';
+import OfferCartPreview from './OfferCartPreview';
 
 const states = [
   ['in_window', 'In date window'], ['scheduled', 'Scheduled'], ['inactive', 'Inactive'],
@@ -44,7 +45,8 @@ export default function OfferCenter({ tenant, company, openCoupons, openFlash })
       openFlash, 'Open Flash Sale'],
   ];
 
-  return <section aria-labelledby="offer-center-heading" className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
+  return <>
+  <section aria-labelledby="offer-center-heading" className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 id="offer-center-heading" className="text-xl font-bold text-slate-950">Offer Center</h1>
@@ -71,5 +73,7 @@ export default function OfferCenter({ tenant, company, openCoupons, openFlash })
       </article>)}
     </div>
     <p className="mt-3 text-xs text-slate-600">Counts show saved rules and schedules, not checkout eligibility. Existing app, website and POS rules are unchanged.</p>
-  </section>;
+  </section>
+  <OfferCartPreview tenant={tenant} company={company} />
+  </>;
 }
