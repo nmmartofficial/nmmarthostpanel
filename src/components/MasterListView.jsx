@@ -12,6 +12,7 @@ import { dbSync } from '../dbSync';
 import { toast } from 'sonner';
 import PaginationFooter from './PaginationFooter';
 import { buildBannerActionFields } from '../utils/bannerActions';
+import { parseBannerDiscount, decodeBannerDiscount, countBannerDiscountMatches } from '../utils/bannerDiscount.js';
 import { supabase } from '../supabase';
 import { smartSync } from '../utils/smartSync';
 import { isLocalPosReadOnlyMode } from '../utils/localPosTestMode';
@@ -107,7 +108,7 @@ export default function MasterListView({ title, table, bucket, fields, data, upl
   const isAdminUserMaster = table === DB_SCHEMA.ADMIN_USERS.table;
   const isBannerMaster = table === DB_SCHEMA.BANNERS.table;
   const tableFields = isBannerMaster
-    ? fields.filter(field => field.name !== 'link_id' || field.type === 'product-multi-search')
+    ? fields.filter(field => !field.editorOnly && (field.name !== 'link_id' || field.type === 'product-multi-search'))
       .map(field => field.name === 'link_id' ? { ...field, label: 'Linked Item' } : field)
     : fields;
   const hasMultiProductField = fields.some((field) => field.type === 'product-multi-search');
@@ -776,11 +777,20 @@ if (requiredField) {
         toast.error('Choose a banner placement');
         return;
       }
-      if (!['none', 'product', 'category', 'brand', 'url'].includes(linkType)) {
+      if (!['none', 'product', 'category', 'brand', 'url', 'discount'].includes(linkType)) {
         toast.error('Choose a valid banner click action');
         return;
       }
-      if (linkType === 'product') {
+      if (linkType === 'discount') {
+        if (formData.banner_type !== 'app' || (editingItem && editingItem.banner_type !== 'app')) {
+          toast.error('Use a separate App Banner for this discount, so shared banners stay unchanged.');
+          return;
+        }
+        if (!parseBannerDiscount(formData.discount_mode || 'minimum', formData.discount_percent_input)) {
+          toast.error('Enter a discount above 0% and up to 100%, with up to two decimal places.');
+          return;
+        }
+      } else if (linkType === 'product') {
         const linkedProductIds = selectedProductIds.length > 0
           ? selectedProductIds
           : parseLinkedProductIds(formData.link_id || formData.linked_product_id);
@@ -836,7 +846,7 @@ if (requiredField) {
         if (hasMultiProductField && (!isBannerMaster || finalData.link_type === 'product')) {
           finalData.link_id = JSON.stringify(selectedProductIds);
         }
-      const allowedKeys = new Set(fields.map(f => f.name));
+      const allowedKeys = new Set(fields.filter(f => !f.editorOnly).map(f => f.name));
 
       for (const field of fields) {
         if (field.type === 'image') {
@@ -899,7 +909,10 @@ if (requiredField) {
       if (isBannerMaster) {
         const linkType = String(finalData.link_type || 'none');
         let bannerActionFields;
-        if (linkType === 'product') {
+        if (linkType === 'discount') {
+          bannerActionFields = buildBannerActionFields({ linkType, discountMode: formData.discount_mode || 'minimum',
+            discountPercent: formData.discount_percent_input });
+        } else if (linkType === 'product') {
           const productIds = selectedProductIds.length > 0
             ? selectedProductIds
             : parseLinkedProductIds(finalData.link_id || finalData.linked_product_id);
@@ -1374,6 +1387,13 @@ if (requiredField) {
                         )}>
                           {(isMainCategory && f.name==='is_active' ? item[f.name]!==false : item[f.name]) ? 'Active' : 'Inactive'}
                         </span>
+                      ) : isBannerMaster && f.name === 'link_id' && item.link_type === 'discount' ? (
+                        <span className="text-[10px] font-bold text-neutral-700">
+                          {(() => {
+                            const rule = decodeBannerDiscount(item.action_value || item.link_id);
+                            return rule ? `${rule.percent}%${rule.mode === 'minimum' ? '+' : ''} off` : 'Invalid discount';
+                          })()}
+                        </span>
                       ) : isBannerMaster && f.name === 'link_id' && item.link_type === 'brand' ? (
                         <span className="text-[10px] font-bold text-neutral-700">
                           {relatedData.brands?.find(brand => String(brand.id) === String(item.link_id))?.name || item.link_id}
@@ -1410,8 +1430,11 @@ if (requiredField) {
                           const normalizedLinkId = linkType === 'product'
                             ? JSON.stringify(productIds)
                             : String(productIds[0] || '');
+                          const discountRule = linkType === 'discount' ? decodeBannerDiscount(item.action_value || item.link_id) : null;
                           const editedFormData = {
                             ...item,
+                            discount_mode: discountRule?.mode || 'minimum',
+                            discount_percent_input: discountRule ? String(discountRule.percent) : '',
                             link_type: linkType,
                             link_id: normalizedLinkId,
                             link_url: item.link_url || (linkType === 'url' ? item.action_value : '')
@@ -1568,7 +1591,31 @@ if (requiredField) {
                         {f.required && <span className="text-[8px] font-black text-error-500 uppercase tracking-widest">Required</span>}
                       </div>
                       
-                      {f.type === 'image' ? (
+                      {f.type === 'banner-discount' ? (
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap gap-2">
+                            <input aria-label="Discount %" type="text" inputMode="decimal" autoComplete="off"
+                              className="min-w-24 flex-1 rounded-xl border p-2 text-xs"
+                              placeholder="e.g. 33 or 47.5" value={formData.discount_percent_input || ''}
+                              onChange={e => setFormData({ ...formData, discount_percent_input: e.target.value })} required />
+                            <select aria-label="Discount match" className="rounded-xl border p-2 text-xs"
+                              value={formData.discount_mode || 'minimum'}
+                              onChange={e => setFormData({ ...formData, discount_mode: e.target.value })}>
+                              <option value="minimum">At least this %</option>
+                              <option value="exact">Exact %</option>
+                            </select>
+                          </div>
+                          <p className="text-xs text-slate-600">Choose App Banner as placement. Use a separate banner so website links stay unchanged. Requires an updated Android app.</p>
+                          {(() => {
+                            const rule = parseBannerDiscount(formData.discount_mode || 'minimum', formData.discount_percent_input);
+                            return rule && !loading && Array.isArray(relatedData.products)
+                              ? <p role="status" className="text-xs font-semibold text-blue-800">
+                                  {countBannerDiscountMatches(relatedData.products, rule)} matching in-stock products in the loaded catalog
+                                </p>
+                              : null;
+                          })()}
+                        </div>
+                      ) : f.type === 'image' ? (
                         <div className="flex items-center gap-4 bg-neutral-50 p-3 rounded-xl border-2 border-dashed border-neutral-200 hover:border-primary-400 transition-colors group relative overflow-hidden">
                           <input 
                             type="file" 
@@ -1727,7 +1774,9 @@ if (requiredField) {
                                 link_id: '',
                                 link_url: '',
                                 linked_product_id: null,
-                                action_value: null
+                                action_value: null,
+                                discount_mode: 'minimum',
+                                discount_percent_input: ''
                               });
                               setSelectedProductIds([]);
                               setMultiProductSearchTerm('');

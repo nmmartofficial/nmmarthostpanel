@@ -1,4 +1,14 @@
-export const buildBannerActionFields = ({ linkType, productIds = [], categoryId, brandId, targetUrl }) => {
+import { parseBannerDiscount } from './bannerDiscount.js';
+
+export const buildBannerActionFields = ({ linkType, productIds = [], categoryId, brandId, targetUrl, discountMode, discountPercent }) => {
+  if (linkType === 'discount') {
+    const rule = parseBannerDiscount(discountMode, discountPercent);
+    if (!rule) throw new Error('Enter a valid discount above 0% and up to 100%.');
+    const value = `${rule.mode}:${rule.percent}`;
+    return { link_type: 'discount', link_id: value, linked_product_id: null,
+      action_type: 'discount', action_value: value, link_url: null };
+  }
+
   if (linkType === 'product') {
     const uniqueProductIds = [...new Set(productIds.map((id) => String(id).trim()).filter(Boolean))];
     return {

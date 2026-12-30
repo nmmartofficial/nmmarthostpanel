@@ -6555,6 +6555,7 @@ const BannersView = (props) => (
         { value: 'product', label: 'Link to Product' },
         { value: 'category', label: 'Link to Category' },
         { value: 'brand', label: 'Link to Brand' },
+        { value: 'discount', label: 'Link to Discount (Android)' },
         { value: 'url', label: 'Open URL' }
       ]},
       {
@@ -6579,6 +6580,14 @@ const BannersView = (props) => (
           .map(brand => ({ value: String(brand.id), label: brand.name.trim() }))
           .sort((a, b) => a.label.localeCompare(b.label)),
         condition: (formData) => formData.link_type === 'brand'
+      },
+      {
+        name: 'discount_percent_input',
+        label: 'Discount %',
+        type: 'banner-discount',
+        required: true,
+        editorOnly: true,
+        condition: (formData) => formData.link_type === 'discount'
       },
       {
         name: 'link_url',
