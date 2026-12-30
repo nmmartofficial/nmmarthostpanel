@@ -9,6 +9,8 @@ import { canArchive, statusOptions, isOnline } from './orderProtection.js';
 import { findCounterOrderHandoff, readCounterOrderPointer } from '../../features/pos/onlineOrderQueue.js';
 import { useLocation } from 'react-router-dom';
 import { formatOrderPlacedTime } from './orderPlacedTime.js';
+import OrderItemShortage from './OrderItemShortage.jsx';
+import { canCancelShortage } from './orderItemShortage.js';
 import { paymentRows } from './paymentRows.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -142,6 +144,7 @@ export default function OrdersView({
   }, [counterOrderPointer, handedOffOrder]);
   const [orderItems, setOrderItems] = useState([]);
   const [counterInvoice, setCounterInvoice] = useState(null);
+  const [shortageNotice, setShortageNotice] = useState(null);
   const browserPrintLock = useRef(false);
   const [browserPrintBusy, setBrowserPrintBusy] = useState(false);
   const [orderItemSummaries, setOrderItemSummaries] = useState({});
@@ -2095,6 +2098,8 @@ return {
                     </div>
 
                     {/* ITEMS */}
+                    {shortageNotice && String(shortageNotice.id)===String(selectedOrder.id) &&
+                      <p role="status" className="mb-2 text-xs font-semibold text-green-800">Item quantity cancelled. Check the updated COD total below.</p>}
                     <div className="border border-slate-100 rounded-xl overflow-hidden">
 
                       <table className="w-full text-left">
@@ -2201,10 +2206,18 @@ return {
 
                                           <span className="block text-[8px] font-bold text-slate-400 mt-1">
                                             ID:{' '}
-                                            {
-                                              item.product_id
-                                            }
+                                            {item.product_id}
                                           </span>
+                                          {import.meta.env.VITE_ENABLE_ORDER_ITEM_SHORTAGE === 'true' &&
+                                            !isEditing && !selectedCounter && canCancelShortage(selectedOrder,currentUser) &&
+                                            <OrderItemShortage key={selectedOrder.updated_at+'-'+item.product_id}
+                                              order={selectedOrder} item={item} supabase={supabase}
+                                              onApplied={next=>{
+                                                setSelectedOrder(active=>String(active?.id)===String(next.id)?next:active);
+                                                setShortageNotice({id:next.id});
+                                                Promise.resolve(fetchInitialData?.()).catch(()=>{});
+                                              }}/>}
+
 
                                         </div>
 
