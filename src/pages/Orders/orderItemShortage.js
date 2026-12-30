@@ -1,11 +1,15 @@
 const roles=new Set(['super_admin','admin','sales_manager']);
 const stages=new Set(['pending','confirmed','packed']);
 const numericId=x=>/^[1-9]\d{0,18}$/.test(String(x??''))&&(typeof x!=='number'||Number.isSafeInteger(x));
+// The readable_orders view intentionally omits the private checkout hash and customer ID.
+// This is a visibility hint. The read-only server quote checks the raw order and authorization before confirmation.
 export function canCancelShortage(order,user){
- return Boolean(order?.customer_id&&order.idempotency_payload_hash&&order.updated_at&&
+ return Boolean(order?.updated_at&&
+  (!Object.hasOwn(order,'customer_id')||order.customer_id)&&
+  (!Object.hasOwn(order,'idempotency_payload_hash')||order.idempotency_payload_hash)&&
   numericId(order.id)&&String(order.tenant_id)==='1'&&order.company_code==='NMM001'&&
   String(order.tenant_id)===String(user?.tenant_id)&&order.company_code===user?.company_code&&
-  roles.has(user?.role)&&stages.has(order.order_status)&&order.order_status===order.status&&
+  roles.has(user?.role)&&stages.has(order.order_status)&&(order.status==null||order.order_status===order.status)&&
   !order.is_deleted&&!order.admin_archived_at&&!order.cashier_shift_id&&!order.invoice_generated&&!order.invoice_printed_at&&
   !order.razorpay_payment_id&&!order.razorpay_order_id&&
   String(order.payment_method).toLowerCase()==='cod'&&['pending','unpaid'].includes(String(order.payment_status).toLowerCase())&&

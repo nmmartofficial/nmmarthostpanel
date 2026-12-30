@@ -23,7 +23,7 @@ export default function OrderItemShortage({order,item,supabase,onApplied}) {
   }finally{lock.current=false;setBusy(false);}
  };
  if(!open)return <button type="button" className="mt-1 text-xs font-semibold text-red-700 underline" onClick={()=>setOpen(true)}
- aria-label={'Cancel out-of-stock quantity for '+item.product_name}>Cancel out-of-stock qty</button>;
+ aria-label={'Cancel item: '+item.product_name}>Cancel Item</button>;
  return <div className="mt-2 space-y-2 rounded-lg border border-red-200 bg-red-50 p-2 text-xs">
  <p>Out of stock. Missing units won’t be added back to stock.</p>
  <label className="flex flex-wrap items-center gap-2">Quantity to cancel

@@ -61,3 +61,15 @@ test('panel limits eligible online COD and sends only IDs, quantity and revision
  assert.throws(()=>itemShortageArgs(order,fixture[0],'3'),/whole quantity/);
  assert.throws(()=>mergeShortageResult(order,{applied:false},args),/not verified/);
 });
+
+test('the actual Orders list projection can offer the server quote without private fields',()=>{
+ const view={id:1,tenant_id:1,company_code:'NMM001',updated_at:revision,items:fixture,
+   payment_method:'COD',payment_status:'pending',order_status:'pending'};
+ const admin={role:'admin',tenant_id:1,company_code:'NMM001'};
+ assert.equal(canCancelShortage(view,admin),true);
+ assert.equal(canCancelShortage({...view,invoice_generated:true},admin),false);
+ assert.equal(canCancelShortage({...view,payment_status:'paid'},admin),false);
+ assert.equal(canCancelShortage({...view,order_status:'out_for_delivery'},admin),false);
+ assert.equal(canCancelShortage(view,{...admin,role:'cashier'}),false);
+ assert.equal(itemShortageArgs(view,fixture[0],'1').p_apply,false);
+});

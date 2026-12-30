@@ -12,3 +12,5 @@ This folder contains the reviewed SQL for the tracked NM Mart migration, not an 
 
 ## NMM001 rollout checks
 The live registration was verified without cancelling an order: authenticated execution only, anonymous execution denied, private audit table inaccessible from client roles and initially empty. Its RLS intentionally has no client policies. Isolated PostgreSQL and the offline browser interaction were checked against the selected-item flow before enabling the panel action.
+
+The Orders list uses the restricted readable_orders view. The button must not depend on private checkout fields absent from that view. Preview validates the actual order on the server before confirmation, and confirmation checks the saved revision again.

@@ -143,6 +143,10 @@ export default function OrdersView({
     setSelectedOrder(previous => previous ?? handedOffOrder);
   }, [counterOrderPointer, handedOffOrder]);
   const [orderItems, setOrderItems] = useState([]);
+  const [loadedShortageKey,setLoadedShortageKey] = useState(null);
+  const shortageKey = selectedOrder ? String(selectedOrder.id) + ':' + selectedOrder.updated_at : null;
+  const shortageOrder = shortageKey && loadedShortageKey===shortageKey
+    ? {...selectedOrder, items:orderItems} : null;
   const [counterInvoice, setCounterInvoice] = useState(null);
   const [shortageNotice, setShortageNotice] = useState(null);
   const browserPrintLock = useRef(false);
@@ -388,6 +392,7 @@ export default function OrdersView({
    */
   useEffect(() => {
     setCounterInvoice(null);
+    setLoadedShortageKey(null);
     if (!selectedOrder) {
       setOrderItems([]);
       return;
@@ -611,7 +616,10 @@ return {
           }
         );
 
-      if (!isCancelled()) setOrderItems(normalizedItems);
+      if (!isCancelled()) {
+        setOrderItems(normalizedItems);
+        setLoadedShortageKey(String(orderId) + ':' + order?.updated_at);
+      }
     } catch (error) {
       console.error(
         'Error fetching order items:',
@@ -2209,9 +2217,9 @@ return {
                                             {item.product_id}
                                           </span>
                                           {import.meta.env.VITE_ENABLE_ORDER_ITEM_SHORTAGE !== 'false' &&
-                                            !isEditing && !selectedCounter && canCancelShortage(selectedOrder,currentUser) &&
+                                            !isEditing && !selectedCounter && canCancelShortage(shortageOrder,currentUser) &&
                                             <OrderItemShortage key={selectedOrder.updated_at+'-'+item.product_id}
-                                              order={selectedOrder} item={item} supabase={supabase}
+                                              order={shortageOrder} item={item} supabase={supabase}
                                               onApplied={next=>{
                                                 setSelectedOrder(active=>String(active?.id)===String(next.id)?next:active);
                                                 setShortageNotice({id:next.id});
