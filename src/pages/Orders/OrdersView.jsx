@@ -1854,6 +1854,8 @@ return {
 
           <div className="fixed inset-0 z-[400] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
 
+            <OrderStatusConfirmation key={selectedOrder.id} order={selectedOrder} onSave={updateStatus}>
+              {({statusField,statusOk,statusFeedback}) => (
             <motion.div
               initial={{
                 scale: 0.95,
@@ -2052,7 +2054,7 @@ return {
                             Logistics Status
                           </h4>
 
-                          <OrderStatusConfirmation key={selectedOrder.id} order={selectedOrder} onSave={updateStatus} />
+                          {statusField}
 
                         </div>
 
@@ -2329,6 +2331,7 @@ return {
                 ) : (
 
                   <>
+                    {statusFeedback}
                     <button
                       onClick={() =>
                         setSelectedOrder(
@@ -2339,6 +2342,8 @@ return {
                     >
                       Close
                     </button>
+
+                    {statusOk}
 
                     <ReceiptPrintActions key={selectedOrder.id}
                       currentUser={currentUser} counter={selectedCounter} invoice={scopedCounterReceipt}
@@ -2353,6 +2358,8 @@ return {
               </div>
 
             </motion.div>
+              )}
+            </OrderStatusConfirmation>
 
           </div>
 
