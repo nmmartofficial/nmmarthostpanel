@@ -6,7 +6,7 @@ import brandShelvesDefaults from './brandShelvesDefaults.json';
 import WebsiteCardDesign from './WebsiteCardDesign';
 import {AndroidDisplayDesign,androidDisplayProblem} from './AndroidDisplayDesign';
 
-export const designSections=['Festival theme','Bottom navigation','Splash screen','Banner manager','Advanced images','Brands Page','Android display','Home artwork'];
+export const designSections=['Festival theme','Bottom navigation','Splash screen','Banner manager','Advanced images','Brands Page','Android display','Home artwork','App Logo & Branding'];
 const icons={Home,Grid,Heart,Bag:ShoppingBag,Star,Cart:ShoppingCart,User,Tag};
 const palettes={Diwali:['#842146','#FFD36E'],Holi:['#6825A3','#80F5CF'],'Independence Day':['#126644','#FFB35C']};
 const imageOK=url=>!url||/^https:\/\/[a-zA-Z0-9.-]+(\/\S*)?$/.test(url);
@@ -81,8 +81,40 @@ export function DesignControls({section,d,edit,uploadImage:canUpload,tenant,comp
     className="p-2 rounded-lg bg-slate-100 disabled:opacity-30" aria-label={name+(n<0?' up':' down')}
     disabled={!d[key][i+n]} onClick={()=>patch({[key]:move(d[key],i,n)})}>{n<0?<ArrowUp size={16}/>:<ArrowDown size={16}/>}</button>)}</div>;
   const row=(key,i,change)=>patch({[key]:d[key].map((x,j)=>i===j?{...x,...change}:x)});
+  const display=d.androidDisplay||{version:1}, header=display.header||{};
+  const headerPatch=change=>patch({androidDisplay:{...display,version:1,header:{...header,...change}}});
   return <div className="space-y-4" onKeyDown={e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT')e.preventDefault();}}>
     <h4 className="font-bold">{section}</h4>
+    {section==='App Logo & Branding'&&<div className="space-y-4">
+      <section className="space-y-2 rounded-xl border p-3">
+        <h5 className="font-semibold">1. Installed app icon</h5>
+        <label className="block text-xs">Android icon preset<select className={input} value={d.launcherIcon||'Default'}
+          onChange={e=>patch({launcherIcon:e.target.value})}><option>Default</option><option>Cart</option></select></label>
+        <div className="flex gap-3">
+          <button type="button" className="rounded-2xl border p-2" onClick={()=>patch({launcherIcon:'Default'})}>
+            <img src="/nm-192.png" alt="Default icon" className="h-12 w-12 object-contain"/>Default</button>
+          <button type="button" className="rounded-2xl border p-2" onClick={()=>patch({launcherIcon:'Cart'})}>
+            <svg viewBox="0 0 108 108" className="h-12 w-12 rounded-xl bg-white" aria-label="Cart icon"><path fill="#0753BA" d="M29 34H38L43 42H79L73 63H43L36 40H29Z M44 70a5 5 0 1 0 10 0a5 5 0 1 0 -10 0 M64 70a5 5 0 1 0 10 0a5 5 0 1 0 -10 0"/><path fill="#FFAA19" d="M45 47H72L70 53H47Z M48 57H68L67 60H49Z"/></svg>Cart</button>
+        </div>
+        <p className="text-xs text-slate-600">Available on updated Android builds. New icon designs require an app update. The launcher may take a moment to refresh.</p>
+      </section>
+      <section className="space-y-2 rounded-xl border p-3">
+        <h5 className="font-semibold">2. Opening splash</h5>
+        {toggle('splash','Enable welcome splash')}
+        <Media value={d.logo||''} label="Splash logo or full-screen artwork" onPreview={onLogoPreview} uploadImage={uploadImage} onChange={logo=>patch({logo})}/>
+        {color('background','Splash background')}{select('animation','Animation',['Fade','Zoom','None'])}{select('duration','Seconds',[1,2,3,4])}
+      </section>
+      <section className="space-y-2 rounded-xl border p-3">
+        <h5 className="font-semibold">3. App header logo</h5>
+        <Media value={header.logo||''} label="Header logo" uploadImage={uploadImage} onChange={logo=>headerPatch({logo})}/>
+        {[['logoSize','Logo size',24,96,48],['offsetX','Horizontal position',-24,24,0],['offsetY','Vertical position',-24,24,0]].map(([key,label,min,max,fallback])=>
+          <label key={key} className="block text-xs">{label} · {header[key]??fallback}px
+            <input className="w-full" type="range" min={min} max={max} value={header[key]??fallback} onChange={e=>headerPatch({[key]:Number(e.target.value)})}/></label>)}
+      </section>
+      <button type="button" className="rounded-lg border px-3 py-2" onClick={()=>patch({launcherIcon:'Default',splash:false,logo:'',background:'#076B58',animation:'Fade',duration:2,
+        androidDisplay:{...display,version:1,header:{...header,logo:'',logoSize:48,offsetX:0,offsetY:0}}})}>Reset branding to default</button>
+      <p className="text-xs text-slate-600">Save draft and publish to apply. The first Android system splash is bundled with the app.</p>
+    </div>}
     {section===designSections[0]&&<>
       {toggle('festOn','Enable festival theme')}
       <div className="flex flex-wrap gap-2">{[...Object.keys(palettes),'Custom'].map(name=>
