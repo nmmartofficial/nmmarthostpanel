@@ -164,6 +164,7 @@ function problem(v) {
 function Preview({value:v,section,previewLogo}) {
   const h=v.home;
   const [dismissed,setDismissed]=useState(false);
+  const [brandingView,setBrandingView]=useState('Icon');
   const compact=h.spacing==='Compact';
   const [now,tick]=useState(Date.now);
   useEffect(()=>{
@@ -178,6 +179,24 @@ function Preview({value:v,section,previewLogo}) {
   const dark=v.mode==='Dark';
   const brand={background:color,color:ink(color)};
   const accent={background:highlight,color:ink(highlight)};
+  if(section==='App Logo & Branding')return <div className="rounded-2xl bg-slate-100 p-4 lg:sticky lg:top-2">
+    <p className="mb-3 text-center text-xs font-bold">Branding preview</p>
+    <div className="mb-3 flex justify-center gap-2">{['Icon','Splash','Header'].map(view=>
+      <button type="button" key={view} className={'rounded-lg border px-3 py-1 '+(brandingView===view?'bg-slate-800 text-white':'bg-white')}
+        onClick={()=>setBrandingView(view)}>{view}</button>)}</div>
+    <div className="mx-auto grid min-h-[250px] max-w-[250px] place-items-center overflow-hidden rounded-[24px] border-4 border-slate-800"
+      style={{background:brandingView==='Splash'?d.background:color}}>
+      {brandingView==='Icon'?(d.launcherIcon==='Cart'?
+        <svg viewBox="0 0 108 108" className="h-20 w-20 rounded-2xl bg-white" aria-label="Cart icon"><path fill="#0753BA" d="M29 34H38L43 42H79L73 63H43L36 40H29Z M44 70a5 5 0 1 0 10 0a5 5 0 1 0 -10 0 M64 70a5 5 0 1 0 10 0a5 5 0 1 0 -10 0"/><path fill="#FFAA19" d="M45 47H72L70 53H47Z M48 57H68L67 60H49Z"/></svg>:
+        <img src="/nm-192.png" alt="Default app icon" className="h-20 w-20 rounded-2xl object-contain"/>):
+        brandingView==='Splash'?(previewLogo||d.logo?<img src={previewLogo||d.logo} alt="Splash preview" className="h-48 w-full object-contain"/>:<strong>{h.title}</strong>):
+        <div className="flex w-full items-center gap-2 self-start p-3" style={brand}>
+          {d.androidDisplay?.header?.logo?<img src={d.androidDisplay.header.logo} alt="Header logo" className="object-contain"
+            style={{width:d.androidDisplay.header.logoSize||48,height:d.androidDisplay.header.logoSize||48,transform:'translate('+(d.androidDisplay.header.offsetX||0)+'px,'+(d.androidDisplay.header.offsetY||0)+'px)'}}/>:<strong>{h.title}</strong>}
+        </div>}
+    </div>
+    <p className="mt-2 text-center text-xs text-slate-600">Android may crop the icon to the launcher’s shape.</p>
+  </div>;
   return <div className="bg-slate-100 rounded-2xl p-4 min-w-0 lg:sticky lg:top-2 self-start w-full">
     <div className="flex justify-center gap-2 items-center text-xs font-bold mb-3"><Smartphone size={16}/>Live preview · Sample store</div>
     {[0,3].map(i=>section===designSections[i]&&<p key={i} className="text-center mb-2 text-xs">
