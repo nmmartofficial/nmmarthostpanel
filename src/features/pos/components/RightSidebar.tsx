@@ -137,10 +137,10 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
 
   return (
     <aside className={cn(
-      'flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden border-l border-slate-200 bg-white shadow-sm',
+      'touch-sale-products flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden border-l border-slate-200 bg-white shadow-sm',
       className
     )}>
-      <div className="shrink-0 space-y-2 border-b border-slate-200 bg-slate-50 p-3">
+      <div className="touch-sale-categories shrink-0 space-y-2 border-b border-slate-200 bg-slate-50 p-3">
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           <button
             type="button"
@@ -229,7 +229,7 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
         </div>
       )}
 
-      <section className="shrink-0 relative z-10 border-t-2 border-blue-100 bg-white p-3">
+      <section className="touch-sale-payment shrink-0 relative z-10 border-t-2 border-blue-100 bg-white p-3">
         {posLayoutSettings?.paymentPlacement === 'on-demand' ? (
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">

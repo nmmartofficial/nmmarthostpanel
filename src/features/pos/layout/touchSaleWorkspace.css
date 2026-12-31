@@ -1,0 +1,98 @@
+/* Touch Sale only. No styles or settings shared with the storefront. */
+.touch-sale {
+  --counter-line: #d9e3ef;
+  --counter-surface: #f3f7fc;
+  --counter-ink: #173456;
+  background: #edf2f8;
+}
+.touch-sale .touch-sale-header {
+  background-image: linear-gradient(115deg, transparent, rgb(4 24 51 / .37));
+}
+.touch-sale-brand-icon {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: .55rem;
+  background: rgb(255 255 255 / .13);
+}
+.touch-sale .touch-sale-current {
+  padding: .23rem .45rem;
+  border: 1px solid rgb(255 255 255 / .20);
+  border-radius: .45rem;
+  background: rgb(0 0 0 / .13);
+  font-variant-numeric: tabular-nums;
+}
+.touch-sale .touch-sale-lookup {
+  background: white;
+  border-color: var(--counter-line);
+}
+.touch-sale-field-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .375rem;
+  margin-bottom: .25rem;
+  color: var(--counter-ink);
+  font-size: .75rem;
+  font-weight: 750;
+}
+.touch-sale .touch-sale-lookup input { border-radius: .55rem; border-color: #c5d5e8; }
+.touch-sale .touch-sale-lookup input:focus { border-color: #376cca; box-shadow: 0 0 0 2px #376cca30; }
+.touch-sale-field-label kbd {
+  border: 1px solid #cadaed;
+  border-radius: .3rem;
+  padding: 0 .3rem;
+  background: #f3f7ff;
+  font: inherit;
+  font-size: .625rem;
+}
+.touch-sale .touch-sale-payable {
+  color: var(--counter-ink);
+  background: #edf4ff;
+  border: 1px solid #d4e3fb;
+  border-radius: .6rem;
+  padding: .25rem .75rem;
+}
+.touch-sale .touch-sale-tools {
+  background: #f8fafd;
+  border-color: var(--counter-line);
+}
+.touch-sale-tools > button:not(:disabled):hover { box-shadow: inset 0 0 0 1px currentColor; }
+.touch-sale .touch-sale-main { gap: .5rem; padding: .5rem; overflow: hidden; }
+.touch-sale .touch-sale-billing, .touch-sale .touch-sale-products {
+  border: 1px solid var(--counter-line);
+  border-radius: .75rem;
+  background: white;
+  box-shadow: 0 1px 3px #1c446713;
+}
+.touch-sale .touch-sale-cart-heading,
+.touch-sale .touch-sale-categories,
+.touch-sale .touch-sale-cart-controls,
+.touch-sale .touch-sale-payment {
+  background: var(--counter-surface);
+  border-color: var(--counter-line);
+}
+.touch-sale .touch-sale-cart-heading [class*="tracking-wide"] { color: var(--counter-ink); }
+.touch-sale .touch-sale-cart-lines { min-height: 0; }
+.touch-sale .touch-sale-cart-lines:not(:has(table)) { flex: 1 1 auto; }
+.touch-sale .touch-sale-cart-lines:not(:has(table)) > div { height: 100%; min-height: 3.25rem; }
+.touch-sale .touch-sale-cart-lines thead { background: #234a79; }
+.touch-sale .touch-sale-cart-total {
+  background: #eaf2ff;
+  border-color: #d2e0f4;
+}
+.touch-sale-cart-total > div { font-variant-numeric: tabular-nums; }
+.touch-sale .touch-sale-cart-actions > :is(button,a) { text-wrap: balance; }
+.touch-sale .touch-sale-cart-actions > :is(button,a) svg { flex-shrink: 0; }
+.touch-sale .touch-sale-footer { font-variant-numeric: tabular-nums; }
+@media (min-width: 1180px) {
+  .touch-sale .touch-sale-cart-actions { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .touch-sale .touch-sale-cart-actions > .touch-sale-clear { grid-column: auto; }
+}
+@media (max-width: 1023px), (max-height: 700px) {
+  .touch-sale .touch-sale-cart { overflow-y: auto; overscroll-behavior: contain; }
+  .touch-sale .touch-sale-cart-lines:has(table) { min-height: 6.5rem; }
+  .touch-sale .touch-sale-products { overflow-y: auto; overscroll-behavior: contain; }
+  .touch-sale .touch-sale-products > [class*="flex-1"] { min-height: 7rem; }
+}

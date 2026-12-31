@@ -280,8 +280,8 @@ const CartPanel = memo(() => {
   const ordersHref = window.location.pathname.replace(/[^/]+\/?$/, 'orders');
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2">
+    <div className="touch-sale-cart flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="touch-sale-cart-heading flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2">
         <div className="flex items-center gap-3 text-[11px] font-bold text-slate-600">
           <span className="uppercase tracking-wide">Bill items</span>
           <span>{cart.length} lines</span>
@@ -297,7 +297,7 @@ const CartPanel = memo(() => {
       <div
         ref={cartContainerRef}
         className={cn(
-          'overflow-auto bg-white custom-scrollbar',
+          'touch-sale-cart-lines overflow-auto bg-white custom-scrollbar',
           cart.length > 0 ? 'min-h-[120px] flex-1' : 'shrink-0'
         )}
       >
@@ -354,7 +354,7 @@ const CartPanel = memo(() => {
         )}
       </div>
 
-      <div className="shrink-0 border-t border-slate-200 bg-slate-50">
+      <div className="touch-sale-cart-controls shrink-0 border-t border-slate-200 bg-slate-50">
         {holdSuccessMsg && (
           <p role="status" className="bg-emerald-600 px-3 py-1.5 text-center text-[10px] font-bold text-white">
             Bill held successfully
@@ -402,7 +402,7 @@ const CartPanel = memo(() => {
           </p>
         )}
 
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-3 py-2">
+        <div className="touch-sale-cart-total mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-3 py-2">
           <div className="flex items-baseline gap-2">
             <span className="text-xs font-black uppercase tracking-wide text-slate-600">Net payable</span>
             <span className="text-2xl font-black leading-none text-blue-900">₹{formatAmount(finalTotal)}</span>
@@ -420,7 +420,7 @@ const CartPanel = memo(() => {
           </button>}
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 border-t border-slate-200 p-2 sm:grid-cols-3 xl:grid-cols-5">
+        <div className="touch-sale-cart-actions grid grid-cols-2 gap-1.5 border-t border-slate-200 p-2 sm:grid-cols-3 xl:grid-cols-5">
           {billingButtons.deleteSelected !== false && <button
             type="button"
             disabled={!selectedCartId}
@@ -498,7 +498,7 @@ const CartPanel = memo(() => {
             type="button"
             disabled={cart.length === 0}
             onClick={handleClearCartAttempt}
-            className="inline-flex min-h-9 items-center justify-center gap-1 rounded-md border border-slate-300 bg-slate-100 px-2 text-[10px] font-bold uppercase text-slate-700 disabled:opacity-40 sm:col-span-3 xl:col-span-5"
+            className="touch-sale-clear inline-flex min-h-9 items-center justify-center gap-1 rounded-md border border-slate-300 bg-slate-100 px-2 text-[10px] font-bold uppercase text-slate-700 disabled:opacity-40 sm:col-span-3 xl:col-span-5"
           >
             <RefreshCw size={13} /> Clear bill · confirmation required
           </button>}

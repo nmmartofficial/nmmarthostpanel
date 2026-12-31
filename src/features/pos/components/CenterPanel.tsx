@@ -12,7 +12,7 @@ const CenterPanel: React.FC<CenterPanelProps> = ({ className }) => {
   const { posLayoutSettings } = usePOS();
   return (
     <section className={cn(
-      'flex flex-1 flex-col min-w-0 overflow-hidden border-r border-slate-200 bg-slate-50',
+      'touch-sale-billing flex flex-1 flex-col min-w-0 overflow-hidden border-r border-slate-200 bg-slate-50',
       className
     )}>
       {posLayoutSettings?.showCustomerSection && (

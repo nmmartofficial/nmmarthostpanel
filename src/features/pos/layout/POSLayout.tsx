@@ -1,5 +1,6 @@
+import './touchSaleWorkspace.css';
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ClipboardList, PackageSearch, Settings2, ShoppingCart } from 'lucide-react';
+import { ArrowLeft, Barcode, ClipboardList, PackageSearch, Search, Settings2, ShoppingCart } from 'lucide-react';
 import { cn } from '../../../utils/helpers';
 import { usePOS } from '../../../context';
 import { useLastCounterBill } from '../hooks/useLastCounterBill';
@@ -140,7 +141,7 @@ const POSLayout: React.FC = () => {
 
   return (
     <div
-      className={`fixed inset-0 z-[110] flex min-h-0 flex-col overflow-hidden bg-slate-100 text-slate-800 ${settings.density === 'compact' ? 'pos-density-compact' : settings.density === 'comfortable' ? 'pos-density-comfortable' : 'pos-density-standard'}`}
+      className={`touch-sale fixed inset-0 z-[110] flex min-h-0 flex-col overflow-hidden bg-slate-100 text-slate-800 ${settings.density === 'compact' ? 'pos-density-compact' : settings.density === 'comfortable' ? 'pos-density-comfortable' : 'pos-density-standard'}`}
       style={{
         '--pos-billing-ratio': `${layout.billingRatio}fr`,
         '--pos-font-scale': String(settings.fontScale),
@@ -154,10 +155,10 @@ const POSLayout: React.FC = () => {
         '--pos-footer-bg': settings.theme === 'blue' ? '#0d3f82' : '#062f64'
       } as React.CSSProperties}
     >
-      <header className={`grid shrink-0 grid-cols-1 gap-2 border-b border-blue-950 px-3 text-white shadow-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-4 ${settings.compactHeader ? 'py-1' : 'py-2'}`} style={{ backgroundColor: 'var(--pos-header-bg)' }}>
+      <header className={`touch-sale-header grid shrink-0 grid-cols-1 gap-2 border-b border-blue-950 px-3 text-white shadow-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-4 ${settings.compactHeader ? 'py-1' : 'py-2'}`} style={{ backgroundColor: 'var(--pos-header-bg)' }}>
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-semibold">
-          <span className="inline-flex items-center gap-2 border-r border-white/20 pr-4">
-            <ShoppingCart size={23} />
+          <span className="touch-sale-brand inline-flex items-center gap-2 border-r border-white/20 pr-4">
+            <span className="touch-sale-brand-icon"><ShoppingCart size={19} aria-hidden="true" /></span>
             <span className="flex flex-col leading-tight">
               <span className="font-black uppercase tracking-wide">NM MART POS</span>
               <span className="text-[10px] text-blue-100">Touch Sale · Counter billing</span>
@@ -168,7 +169,7 @@ const POSLayout: React.FC = () => {
           <span className="whitespace-nowrap text-blue-100">Cash: <strong className="text-white">{formatShort(lastBill?.cash)}</strong></span>
           <span className="whitespace-nowrap text-blue-100">UPI: <strong className="text-white">{formatShort(lastBill?.upi)}</strong></span>
           {lastBillState?.error && <span role="status" className="font-bold text-amber-200">Last bill sync unavailable</span>}
-          <span className="text-blue-100">Current Bill: <strong className="text-amber-300">{formatMoney(finalTotal)}</strong></span>
+          <span className="touch-sale-current text-blue-100">Current Bill: <strong className="text-amber-300">{formatMoney(finalTotal)}</strong></span>
           {paymentSummary.length > 0 && paymentSummary.map(([method, amount]) => (
             <span key={method} className="text-blue-100">{method}: <strong className="text-white">{formatShort(amount)}</strong></span>
           ))}
@@ -212,9 +213,9 @@ const POSLayout: React.FC = () => {
         </div>
       </header>
 
-      <div className="relative z-30 grid shrink-0 grid-cols-[minmax(7rem,0.75fr)_minmax(0,1.25fr)] items-end gap-2 border-b border-blue-100 bg-blue-50 px-3 py-2 sm:gap-4 lg:grid-cols-[minmax(12rem,0.65fr)_minmax(0,1.4fr)_minmax(10rem,auto)]">
+      <div className="touch-sale-lookup relative z-30 grid shrink-0 grid-cols-[minmax(7rem,0.75fr)_minmax(0,1.25fr)] items-end gap-2 border-b border-blue-100 bg-blue-50 px-3 py-2 sm:gap-4 lg:grid-cols-[minmax(12rem,0.65fr)_minmax(0,1.4fr)_minmax(10rem,auto)]">
         <div className="min-w-0">
-          <p className="mb-1 text-[10px] font-black uppercase tracking-wide text-blue-900">Barcode · F3</p>
+          <p className="touch-sale-field-label"><Barcode size={15} aria-hidden="true" /> Barcode <kbd>F3</kbd></p>
           <div className="flex min-w-0 gap-2">
             <BarcodeInput placeholder="Scan barcode" />
             {canCreateItem && <button type="button" disabled={exitLocked || isProcessing}
@@ -224,10 +225,10 @@ const POSLayout: React.FC = () => {
           </div>
         </div>
         <div className="min-w-0">
-          <p className="mb-1 text-[10px] font-black uppercase tracking-wide text-blue-900">Item name / SKU · F1</p>
+          <p className="touch-sale-field-label"><Search size={15} aria-hidden="true" /> Item name / SKU <kbd>F1</kbd></p>
           <ProductSearch />
         </div>
-        <div className="hidden self-center text-right lg:block">
+        <div className="touch-sale-payable hidden self-center text-right lg:block">
           <p className="text-[10px] font-black uppercase tracking-wide text-blue-900">Bill payable</p>
           <p className="text-xl font-black tabular-nums text-blue-950">{formatMoney(finalTotal)}</p>
         </div>
@@ -258,7 +259,7 @@ const POSLayout: React.FC = () => {
         </button>
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5">
+      <div className="touch-sale-tools flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5">
         {String(currentUser?.tenant_id) === '1' && currentUser?.company_code === 'NMM001' && (
           <button type="button" disabled={exitLocked || isProcessing} onClick={() => setOverlay('rewards')}
             className="min-h-10 rounded-md border border-amber-200 bg-amber-50 px-4 text-xs font-black text-amber-950 disabled:opacity-40">
@@ -288,14 +289,14 @@ const POSLayout: React.FC = () => {
         </span>
       </div>
       <main
-        className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,var(--pos-billing-ratio))_minmax(20rem,1fr)]"
+        className="touch-sale-main grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,var(--pos-billing-ratio))_minmax(20rem,1fr)]"
         aria-label="Point of sale"
       >
         <CenterPanel className={cn('min-h-0', mobileItemsVisible ? 'hidden lg:flex' : 'flex')} />
         <RightSidebar className={cn('min-h-0', mobileItemsVisible ? 'flex' : 'hidden lg:flex')} />
       </main>
 
-      {settings.showStatusFooter && <footer className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-blue-950 px-3 py-1.5 text-[10px] font-semibold text-white sm:px-4" style={{ backgroundColor: 'var(--pos-footer-bg)' }}>
+      {settings.showStatusFooter && <footer className="touch-sale-footer flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-blue-950 px-3 py-1.5 text-[10px] font-semibold text-white sm:px-4" style={{ backgroundColor: 'var(--pos-footer-bg)' }}>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="inline-flex items-center gap-1.5">
             <span className={cn('h-2 w-2 rounded-full', scanStatus?.type === 'error' ? 'bg-red-400' : scanStatus?.type === 'success' ? 'bg-emerald-400' : 'bg-slate-300')} />
