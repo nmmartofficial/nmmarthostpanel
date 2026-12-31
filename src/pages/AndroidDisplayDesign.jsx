@@ -26,7 +26,7 @@ export function androidDisplayProblem(d){
   if(!check(d,{version:v=>v===1,
     sections:v=>object(v)&&Object.entries(v).every(([k,s])=>Object.hasOwn(androidSections,k)&&check(s,sectionRules)),
     cards:v=>object(v)&&Object.entries(v).every(([k,c])=>Object.hasOwn(cardLabels,k)&&check(c,cardRules)),
-    header:v=>check(v,{color:colorOK,background:imageOK,logo:imageOK,showLabel:flag,
+    header:v=>check(v,{color:colorOK,background:imageOK,logo:imageOK,showLogo:flag,showLabel:flag,
       logoSize:v=>Number.isInteger(v)&&v>=24&&v<=96,
       offsetX:v=>Number.isInteger(v)&&v>=-24&&v<=24,offsetY:v=>Number.isInteger(v)&&v>=-24&&v<=24}),
     navigation:v=>check(v,{images:navImagesOK,color:colorOK,background:imageOK,ink:colorOK,showLabel:flag}),
@@ -120,6 +120,8 @@ export function AndroidDisplayDesign({value,patch,Media,uploadImage,tenant,compa
       <Media value={h.background||''} label="Header background image" onChange={background=>write('header',{...h,background})} uploadImage={uploadImage}/>
       <Media value={h.logo||''} label="App header logo" onChange={logo=>write('header',{...h,logo})} uploadImage={uploadImage}/>
       <Color label="Header background color" value={h.color} onChange={color=>write('header',{...h,color})}/>
+      <ShowLabel label="Show store logo" value={h.showLogo} onChange={showLogo=>write('header',{...h,showLogo})}/>
+      <p className="text-xs text-slate-600">Turn off to hide the logo while keeping the header background.</p>
       <ShowLabel label="Show store name" value={h.showLabel} onChange={showLabel=>write('header',{...h,showLabel})}/>
     </>}
     {tab==='navigation'&&<>

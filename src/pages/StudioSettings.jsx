@@ -192,7 +192,7 @@ function Preview({value:v,section,previewLogo}) {
         <img src="/nm-192.png" alt="Default app icon" className="h-20 w-20 rounded-2xl object-contain"/>):
         brandingView==='Splash'?(previewLogo||d.logo?<img src={previewLogo||d.logo} alt="Splash preview" className="h-48 w-full object-contain"/>:<strong>{h.title}</strong>):
         <div className="flex w-full items-center gap-2 self-start p-3" style={brand}>
-          {d.androidDisplay?.header?.logo?<img src={d.androidDisplay.header.logo} alt="Header logo" className="object-contain"
+          {d.androidDisplay?.header?.showLogo===false?(d.androidDisplay?.header?.showLabel===true&&<strong>{h.title}</strong>):d.androidDisplay?.header?.logo?<img src={d.androidDisplay.header.logo} alt="Header logo" className="object-contain"
             style={{width:d.androidDisplay.header.logoSize||48,height:d.androidDisplay.header.logoSize||48,transform:'translate('+(d.androidDisplay.header.offsetX||0)+'px,'+(d.androidDisplay.header.offsetY||0)+'px)'}}/>:<strong>{h.title}</strong>}
         </div>}
     </div>
