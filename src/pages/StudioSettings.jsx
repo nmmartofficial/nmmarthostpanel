@@ -106,7 +106,7 @@ function Announcement({v,accent}) {
 
 const groups={
  Marketing:{campaign:'Show campaign',banner:'Offer headline',coupon:'Coupon code',cta:'Action label'},
- Checkout:{checkout:'Accept orders',delivery:'Home delivery',pickup:'Store pickup',minimum:'Minimum order ₹',fee:'Delivery fee ₹',cod:'Cash on delivery',online:'Online payment'},
+ Checkout:{checkout:'Accept orders',delivery:'Home delivery',pickup:'Store pickup',minimum:'Minimum order ₹',freeDeliveryThreshold:'Free delivery from ₹',fee:'Delivery fee below threshold ₹',cod:'Cash on delivery',online:'Online payment'},
  Features:{wishlist:'Wishlist',reviews:'Product reviews'},
  Maintenance:{maintenance:'Maintenance mode',message:'Maintenance message',update:'Require app update',build:'Minimum Android build',updateText:'Update message'}
 };
@@ -114,10 +114,15 @@ const hoursSection='Store Hours & Holiday Manager';
 const publishSection='Preview & Publish Check';
 const sections=['Choose a tool','Theme','Image shapes','Header','Product cards','Home layout','Announcement','Popup',...Object.keys(groups),'Versions'];
 
-function Options({section,t,edit}) {
+function Options({section,t,shopping,edit}) {
   return <div className="space-y-3">
     <h4 className="font-bold">{section}</h4>
     {Object.entries(groups[section]).map(([key,label])=>{
+      if(key==='freeDeliveryThreshold')return <label key={key} className="block text-xs">{label}
+        <input className="w-full p-2 mt-1 border rounded-lg text-sm" type="number" min="1" max="1000000" step="1"
+          value={shopping.threshold||''} onChange={e=>{const x=e.target.value;if(/^\d*$/.test(x))edit({shopping:{...shopping,threshold:Number(x)}});}}/>
+        <span className="text-slate-500">Orders at or above this amount get free delivery.</span>
+      </label>;
       const value=t[key];
       if(key==='pickup')return <label key={key} className="flex items-center gap-2"><input type="checkbox" checked={false} disabled/>Store pickup · unavailable</label>;
       const set=x=>edit({tools:{...t,[key]:x}});
@@ -129,11 +134,11 @@ function Options({section,t,edit}) {
             onChange={e=>{const x=e.target.value;if(typeof value!=='number')set(x);else if(/^\d*$/.test(x))set(Number(x));}}/>
         </label>;
     })}
-    <p className="text-xs text-slate-500">Published settings apply in the updated customer app and checkout. Coupon codes are display text only. Delivery fee applies below ₹499. Store pickup is unavailable.</p>
+    <p className="text-xs text-slate-500">Publish to apply these settings to app checkout. Delivery fee applies below the free-delivery amount. Store pickup is unavailable.</p>
   </div>;
 }
 
-function Summary({t,section,brand}) {
+function Summary({t,section,brand,shopping}) {
   if(section==='Maintenance') return <div className="space-y-3 p-4">
     <strong>{t.maintenance?'Under maintenance':'Store open'}</strong>
     {t.maintenance && <p>{t.message}</p>}
@@ -142,7 +147,7 @@ function Summary({t,section,brand}) {
   if(section==='Checkout') return <div className="p-4 space-y-3">
     <strong>Checkout</strong>
     <p>{[t.delivery&&'Delivery'].filter(Boolean).join(' / ')||'No fulfilment option'}</p>
-    <p>Minimum ₹{t.minimum}</p>{t.delivery && <p>Delivery fee ₹{t.fee}</p>}
+    <p>Minimum ₹{t.minimum}</p>{t.delivery && <><p>Delivery fee ₹{t.fee}</p><p>Free delivery from ₹{shopping.threshold}</p></>}
     <p>{[t.cod&&'Cash on delivery',t.online&&'Online'].filter(Boolean).join(' / ')||'No payment method'}</p>
     <div style={brand} className="rounded-lg text-center py-2">{t.checkout?'Place order':'Orders paused'}</div>
   </div>;
@@ -157,6 +162,7 @@ function problem(v) {
   if(v.enabled&&!v.notice.trim())return 'Announcement · Enter a notice';
   if(v.home.popup&&(!v.home.headline.trim()||!v.home.message.trim()))return 'Popup · Enter title and message';
   if(!Number.isSafeInteger(t.minimum)||!Number.isSafeInteger(t.fee)||t.minimum<0||t.fee<0||t.minimum>100000||t.fee>100000)return 'Checkout · Enter valid amounts from 0 to 100000';
+  if(!Number.isSafeInteger(v.shopping.threshold)||v.shopping.threshold<1||v.shopping.threshold>1000000)return 'Checkout · Enter a free delivery amount from 1 to 1000000';
   if(t.checkout&&(!t.delivery||!(t.cod||t.online)))return 'Checkout · Choose fulfilment and payment methods';
   if(t.campaign&&(!t.banner.trim()||!t.cta.trim()))return 'Marketing · Enter headline and action';
   if((t.maintenance&&!t.message.trim())||(t.update&&(!t.build||!t.updateText.trim())))return 'Maintenance · Check messages and minimum build';
@@ -215,7 +221,7 @@ function Preview({value:v,section,previewLogo}) {
       </div>
       {h.position==='Below' && <Announcement v={v} accent={accent}/>}
       {shoppingSections.includes(section)?<ShoppingPreview section={section} v={v} brand={brand} accent={accent} ink={ink}/>:
-        ['Checkout','Maintenance'].includes(section)?<Summary section={section} t={v.tools} brand={brand}/>:<>
+        ['Checkout','Maintenance'].includes(section)?<Summary section={section} t={v.tools} shopping={v.shopping} brand={brand}/>:<>
       <div className="p-3">
         {festive && <div className="font-bold text-center p-1 mb-2 rounded-lg" style={brand}>{d.festival}</div>}
         {slider && <BannerPreview d={d} accent={accent}/>}
@@ -424,7 +430,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
             {designSections.includes(section)&&<DesignControls key={section} onLogoPreview={setPreviewLogo} section={section} d={v.design} edit={edit} tenant={tenant} company={company} uploadImage={uploadImage && (async (...args)=>{setBusy(true);try{return await uploadImage(...args);}finally{setBusy(false);}})}/>}
             {engagementSections.includes(section)&&<EngagementControls key={section} section={section} e={v.engagement} edit={edit} tenant={tenant} company={company}/>}
             <HomeControls v={v} edit={edit} section={section}/>
-            {groups[section] && <Options section={section} t={v.tools} edit={edit}/>}
+            {groups[section] && <Options section={section} t={v.tools} shopping={v.shopping} edit={edit}/>}
             {section==='Versions' && <div className="space-y-3">
               <h4 className="font-bold">Version history</h4>
               <p>Preview a snapshot, then Publish to restore it as a new revision. Home layout saves separately.</p>

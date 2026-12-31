@@ -37,8 +37,8 @@ export function ShoppingControls({section,v,edit}){
     </>}
     {section===shoppingSections[1]&&<>
       {toggle('savings','Show savings')}{text('savingText','Savings message · use {amount}',90)}
-      {toggle('progress','Free delivery progress')}{number('threshold','Display threshold ₹',7)}
-      <p className="text-xs text-slate-500">Match this to your delivery policy. Charges are managed separately.</p>
+      {toggle('progress','Free delivery progress')}
+      <p className="text-xs text-slate-500">Free delivery from ₹{s.threshold}. Change the amount in Checkout tools.</p>
       {toggle('suggestions','Suggested products')}
     </>}
     {section===shoppingSections[2]&&<>
