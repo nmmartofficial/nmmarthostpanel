@@ -85,6 +85,7 @@
 .touch-sale-cart-total > div { font-variant-numeric: tabular-nums; }
 .touch-sale .touch-sale-cart-actions > :is(button,a) { text-wrap: balance; }
 .touch-sale .touch-sale-cart-actions > :is(button,a) svg { flex-shrink: 0; }
+.touch-sale [aria-label="Touch quantity keypad"] > button:first-child { min-width: 5.5rem; }
 .touch-sale .touch-sale-footer { font-variant-numeric: tabular-nums; }
 @media (min-width: 1180px) {
   .touch-sale .touch-sale-cart-actions { grid-template-columns: repeat(5, minmax(0, 1fr)); }
