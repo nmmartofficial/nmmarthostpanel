@@ -1,3 +1,4 @@
+import './studioWorkspace.css';
 import RealAppPreview from './RealAppPreview';
 import StudioCustomerSync from './StudioCustomerSync';
 import CustomerNotificationCenter from './CustomerNotificationCenter';
@@ -333,42 +334,49 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
       setStatus(error.code==='P0001'?'Changed elsewhere. Reload before saving.':'Save unconfirmed. Reload to verify.');
     }finally{setBusy(false);}
   }
-  return <section className="border rounded-2xl p-4 text-sm text-slate-800 space-y-4 bg-white">
-    <div className="flex flex-wrap justify-between gap-2 items-center">
-      <div><h3 className="font-bold text-xl">App Studio</h3><span className="text-slate-500">{company} · Store settings</span></div>
-      {v && <span className="text-xs rounded-full bg-slate-100 p-2">Live v{space.live.revision}{space.draft?' · Shared draft':''}{dirty?' · Unsaved':''}</span>}
+  return <section className="studio-workspace rounded-xl border bg-white text-sm text-slate-800">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-baseline gap-x-2"><h3 className="text-base font-bold">App Studio</h3><span className="text-xs text-slate-500">{company} · Store settings</span></div>
+      {v && <span className="rounded-full bg-slate-100 px-2 py-1 text-xs">Live v{space.live.revision}{space.draft?' · Shared draft':''}{dirty?' · Unsaved':''}</span>}
     </div>
-    <div className="grid min-w-0 items-start gap-4 md:grid-cols-[14rem_minmax(0,1fr)]">
-      <nav aria-label="Studio tools" className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 md:sticky md:top-0">
-        <h4 className="border-b border-slate-200 px-3 py-2.5 font-bold text-slate-900">Tools</h4>
-        <div className="max-h-60 overflow-y-auto overscroll-contain px-2 pb-2 md:max-h-[min(36rem,65vh)]">
+    <div className="studio-layout">
+      <nav aria-label="Studio tools" className="studio-tools rounded-xl border border-slate-200 bg-slate-50">
+        <h4 className="shrink-0 border-b border-slate-200 px-3 py-1.5 font-bold text-slate-900">Tools</h4>
+        <div className="studio-tool-list">
           {[
-            ['Design management', designSections],
-            ['Shopping experience', shoppingSections],
-            ['Customer experience', [...engagementSections,'Customer Notification Center']],
-            ['Store operations & publishing', [hoursSection,publishSection]],
-            ['App Studio', sections.slice(1)],
-          ].map(([label, tools])=><div key={label} className="pt-2.5">
-            <h5 className="px-2 pb-1 text-xs font-semibold text-slate-500">{label}</h5>
-            <ul className="space-y-0.5">
+            [['Design management', designSections], ['Store operations & publishing',[hoursSection,publishSection]]],
+            [['Shopping experience', shoppingSections], ['Customer experience', [...engagementSections,'Customer Notification Center']]],
+            [['App Studio', sections.slice(1)]],
+          ].map((column,index)=><div key={index} className="studio-tool-column">
+          {column.map(([label, tools])=><div key={label}>
+            <h5 className="studio-tool-group text-xs font-semibold text-slate-500">{label}</h5>
+            <ul>
               {tools.map(name=><li key={name}>
                 <button type="button" disabled={busy} aria-current={section===name?'true':undefined}
-                  onClick={()=>select(name)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left leading-snug focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700 disabled:opacity-60 ${section===name?'bg-blue-700 font-semibold text-white focus-visible:outline-offset-2':'text-slate-800 hover:bg-slate-200'}`}>
-                  <span>{name}</span>{section===name&&<ChevronRight size={15} className="shrink-0" aria-hidden="true"/>}
+                  title={name} onClick={()=>select(name)}
+                  className={`studio-tool-button flex w-full items-center justify-between gap-1 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700 disabled:opacity-60 ${section===name?'bg-blue-700 font-semibold text-white focus-visible:outline-offset-2':'text-slate-800 hover:bg-slate-200'}`}>
+                  <span className="studio-tool-name">{name}</span>{section===name&&<ChevronRight size={15} className="shrink-0" aria-hidden="true"/>}
                 </button>
               </li>)}
             </ul>
           </div>)}
+          </div>)}
         </div>
       </nav>
-      <section aria-label="Selected tool details" className="min-w-0 space-y-4 rounded-xl border border-slate-200 p-3 sm:p-4">
+      <section aria-label="Selected tool details" className="studio-details rounded-xl border border-slate-200">
+        <div className="studio-details-title">
         {section===sections[0] ? <div className="rounded-lg bg-slate-50 p-5">
           <h4 className="text-base font-bold">Choose a tool</h4>
           <p className="mt-1 text-slate-600">Select a tool from the list to open its settings here.</p>
         </div> : <h4 className="border-b border-slate-200 pb-2 text-base font-bold text-slate-900">{section}</h4>}
-        <div hidden={section!=='Home layout'}>{React.isValidElement(children)?React.cloneElement(children,{onPreviewLayout:setLayoutPreview}):children}</div>
-        {section==='Home layout'&&v&&<RealAppPreview config={v} section={section} layout={layoutPreview}/> }
+        </div>
+        <div className="studio-details-body">
+        <div className={section==='Home layout'?'studio-tool-editor':'hidden'}>
+          <div className="studio-tool-fields min-w-0">
+            {React.isValidElement(children)?React.cloneElement(children,{onPreviewLayout:setLayoutPreview}):children}
+          </div>
+          {section==='Home layout'&&v&&<RealAppPreview config={v} section={section} layout={layoutPreview}/>}
+        </div>
         {needsEngagement&&!engagementReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Not connected yet. This tool needs an AppHost database update before it can save or send anything.</p>}
         {notificationCenter&&engagementReady&&<CustomerNotificationCenter key={tenant+':'+company} tenant={tenant} company={company}/>}
         {section===hoursSection&&!hoursReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Store hours are not connected to this backend yet.</p>}
@@ -376,8 +384,8 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
           <StudioPublishCheck config={v} issues={issues} dirty={dirty} revision={space.live.revision} draftExists={Boolean(space.draft)} />
           <StudioCustomerSync key={JSON.stringify([tenant,company,space.live.revision,reload])} tenant={tenant} company={company} published={space.live} />
         </>}
-        {v && active && section!==publishSection && <div className="grid min-w-0 gap-5 xl:grid-cols-2">
-          <fieldset disabled={busy} className="min-w-0 space-y-4">
+        {v && active && section!==publishSection && <div className="studio-tool-editor">
+          <fieldset disabled={busy} data-studio-section={section} className="studio-tool-fields min-w-0 space-y-3">
             {section==='Theme' && <>
             <div className="flex flex-wrap gap-2">{presets.map(([name,brand,accent])=>
               <button type="button" key={name} aria-pressed={brand===v.brand && accent===v.accent}
@@ -431,7 +439,9 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
           </fieldset>
           <RealAppPreview config={v} section={section}/>
         </div>}
-        {active && v && <div className="flex items-center flex-wrap gap-3">
+        </div>
+        <div className="studio-details-footer">
+        {active && v && <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="rounded-lg px-4 py-2 border disabled:opacity-50" disabled={busy||!dirty||!!invalid} onClick={()=>save('draft')}>Save draft</button>
           {section!==publishSection && <button type="button" className="rounded-lg px-4 py-2 border" disabled={busy} onClick={()=>select(publishSection)}>Review publish</button>}
           <button type="button" className="rounded-lg px-4 py-2 bg-slate-900 text-white disabled:opacity-50" disabled={busy||(!dirty&&!space.draft)||!!invalid||!!reviewBlocker} onClick={()=>save('publish')}>Publish</button>
@@ -440,6 +450,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         <div className="flex flex-wrap gap-3 text-xs">
           <span role="status">{invalid||status}</span>
           {(active||!v) && <button type="button" className="underline" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Discard local edits?'))setReload(reload+1);}}>Reload</button>}
+        </div>
         </div>
       </section>
     </div>

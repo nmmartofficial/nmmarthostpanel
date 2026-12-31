@@ -1,0 +1,43 @@
+/* App Studio occupies the space between the admin header and status bar. */
+.studio-host{display:flex;flex:1;min-height:0;padding:.5rem;overflow:auto}
+.studio-workspace{display:flex;flex:1;flex-direction:column;min-width:0;gap:.5rem;padding:.625rem}
+.studio-layout{display:grid;min-width:0;gap:.5rem}
+.studio-tools,.studio-details{display:flex;min-width:0;flex-direction:column}
+.studio-tool-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem;max-height:16rem;overflow:auto;overscroll-behavior:contain;padding:.25rem}
+.studio-tool-group{padding:.25rem .375rem;font-size:.6875rem;line-height:.875rem}
+.studio-tool-button{min-height:1.7rem;padding:.2rem .375rem;font-size:.75rem;line-height:1rem}
+.studio-details-title{flex:none;padding:.5rem .75rem 0}
+.studio-details-body{min-width:0;padding:.5rem .75rem}
+.studio-details-footer{display:flex;flex:none;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.375rem .75rem;padding:.375rem .75rem;border-top:1px solid #e2e8f0}
+.studio-tool-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem}
+.studio-app-frame{height:clamp(300px,65vh,620px)}
+@media(min-width:1024px) and (min-height:520px){
+ .studio-host{overflow:hidden}
+ .studio-workspace{min-height:0;overflow:hidden}
+ .studio-layout{flex:1;min-height:0;grid-template-columns:clamp(20rem,31vw,26rem) minmax(0,1fr)}
+ .studio-tools,.studio-details{min-height:0;overflow:hidden}
+ .studio-tool-list{flex:1;min-height:0;max-height:none;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .studio-tool-button{min-height:1.125rem;padding:0 .375rem;line-height:1rem;font-size:.6875rem}
+ .studio-tool-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .studio-details-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+ .studio-tool-editor{grid-template-columns:minmax(0,1fr) minmax(220px,39%);min-height:0}
+ .studio-tool-fields[data-studio-section="Announcement"]>div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.35rem .5rem;padding-block:.25rem;border:0}
+ .studio-tool-fields[data-studio-section="Announcement"]>div>*{margin:0}
+ .studio-tool-fields[data-studio-section="Announcement"] :is(h4,label.block,textarea){grid-column:1/-1}
+ .studio-tool-fields[data-studio-section="Announcement"] label.flex{display:grid;align-content:start;justify-content:stretch}
+ .studio-tool-fields[data-studio-section="Announcement"] label.flex select{padding:.25rem;width:100%}
+ .studio-app-frame{height:clamp(155px,calc(100vh - 350px),540px)}
+}
+@supports(height:100cqh){
+ @media(min-width:1024px) and (min-height:520px){
+  .studio-details-body{container-type:size}
+  .studio-app-frame{height:clamp(100px,calc(100cqh - 86px),640px)}
+ }
+}
+
+@media(min-width:1024px) and (max-height:680px){
+ .studio-tool-fields[data-studio-section="Announcement"] h4{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .studio-tool-fields[data-studio-section="Announcement"] textarea{height:2.65rem;padding:.25rem .5rem}
+ .studio-tool-fields[data-studio-section="Announcement"] label.flex{font-size:.75rem;line-height:1rem}
+ .studio-tool-fields[data-studio-section="Announcement"] label.flex select{padding:.15rem .25rem}
+}
