@@ -335,9 +335,9 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
     }finally{setBusy(false);}
   }
   return <section className="studio-workspace rounded-xl border bg-white text-sm text-slate-800">
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+    <div className="studio-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-baseline gap-x-2"><h3 className="text-base font-bold">App Studio</h3><span className="text-xs text-slate-500">{company} · Store settings</span></div>
-      {v && <span className="rounded-full bg-slate-100 px-2 py-1 text-xs">Live v{space.live.revision}{space.draft?' · Shared draft':''}{dirty?' · Unsaved':''}</span>}
+      {v && <span className="studio-revision rounded-full bg-slate-100 px-2 py-1 text-xs">Live v{space.live.revision}{space.draft?' · Shared draft':''}{dirty?' · Unsaved':''}</span>}
     </div>
     <div className="studio-layout">
       <nav aria-label="Studio tools" className="studio-tools rounded-xl border border-slate-200 bg-slate-50">
@@ -442,9 +442,9 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         </div>
         <div className="studio-details-footer">
         {active && v && <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="rounded-lg px-4 py-2 border disabled:opacity-50" disabled={busy||!dirty||!!invalid} onClick={()=>save('draft')}>Save draft</button>
-          {section!==publishSection && <button type="button" className="rounded-lg px-4 py-2 border" disabled={busy} onClick={()=>select(publishSection)}>Review publish</button>}
-          <button type="button" className="rounded-lg px-4 py-2 bg-slate-900 text-white disabled:opacity-50" disabled={busy||(!dirty&&!space.draft)||!!invalid||!!reviewBlocker} onClick={()=>save('publish')}>Publish</button>
+          <button type="button" className="studio-secondary rounded-lg px-4 py-2 border disabled:opacity-50" disabled={busy||!dirty||!!invalid} onClick={()=>save('draft')}>Save draft</button>
+          {section!==publishSection && <button type="button" className="studio-secondary rounded-lg px-4 py-2 border" disabled={busy} onClick={()=>select(publishSection)}>Review publish</button>}
+          <button type="button" className="studio-publish rounded-lg px-4 py-2 bg-slate-900 text-white disabled:opacity-50" disabled={busy||(!dirty&&!space.draft)||!!invalid||!!reviewBlocker} onClick={()=>save('publish')}>Publish</button>
           {space.draft && <button type="button" className="underline" disabled={busy} onClick={()=>save('discard')}>Discard draft</button>}
         </div>}
         <div className="flex flex-wrap gap-3 text-xs">
