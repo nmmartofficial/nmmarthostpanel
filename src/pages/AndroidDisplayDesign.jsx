@@ -26,7 +26,9 @@ export function androidDisplayProblem(d){
   if(!check(d,{version:v=>v===1,
     sections:v=>object(v)&&Object.entries(v).every(([k,s])=>Object.hasOwn(androidSections,k)&&check(s,sectionRules)),
     cards:v=>object(v)&&Object.entries(v).every(([k,c])=>Object.hasOwn(cardLabels,k)&&check(c,cardRules)),
-    header:v=>check(v,{color:colorOK,background:imageOK,logo:imageOK,showLabel:flag}),
+    header:v=>check(v,{color:colorOK,background:imageOK,logo:imageOK,showLabel:flag,
+      logoSize:v=>Number.isInteger(v)&&v>=24&&v<=96,
+      offsetX:v=>Number.isInteger(v)&&v>=-24&&v<=24,offsetY:v=>Number.isInteger(v)&&v>=-24&&v<=24}),
     navigation:v=>check(v,{images:navImagesOK,color:colorOK,background:imageOK,ink:colorOK,showLabel:flag}),
   })||d.version!==1)return 'Android display · Check color, HTTPS image, count (1–50) and columns (1–5).';
   return '';
