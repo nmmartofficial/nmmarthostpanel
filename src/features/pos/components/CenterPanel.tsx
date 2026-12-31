@@ -6,9 +6,10 @@ import { usePOS } from '../../../context';
 
 interface CenterPanelProps {
   className?: string;
+  actionsTarget?: HTMLDivElement | null;
 }
 
-const CenterPanel: React.FC<CenterPanelProps> = ({ className }) => {
+const CenterPanel: React.FC<CenterPanelProps> = ({ className, actionsTarget }) => {
   const { posLayoutSettings } = usePOS();
   return (
     <section className={cn(
@@ -20,7 +21,7 @@ const CenterPanel: React.FC<CenterPanelProps> = ({ className }) => {
           <CustomerPanel compact />
         </div>
       )}
-      <CartPanel />
+      <CartPanel actionsTarget={actionsTarget} />
     </section>
   );
 };

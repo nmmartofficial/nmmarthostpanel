@@ -53,6 +53,8 @@ const formatMoney = (value: number) => `₹${Number(value || 0).toLocaleString('
 })}`;
 
 const POSLayout: React.FC = () => {
+  const [paymentTarget, setPaymentTarget] = useState<HTMLDivElement | null>(null);
+  const [billActionsTarget, setBillActionsTarget] = useState<HTMLDivElement | null>(null);
   const [mobileItemsVisible, setMobileItemsVisible] = useState(false);
   const [overlay, setOverlay] = useState<'reports' | 'exit' | 'import' | 'new-item' | 'rewards' | 'online-orders' | 'saved-bills' | 'refunds' | null>(null);
   const [newItemBarcode, setNewItemBarcode] = useState('');
@@ -160,10 +162,11 @@ const POSLayout: React.FC = () => {
           <span className="touch-sale-brand inline-flex items-center gap-2 border-r border-white/20 pr-4">
             <span className="touch-sale-brand-icon"><ShoppingCart size={19} aria-hidden="true" /></span>
             <span className="flex flex-col leading-tight">
-              <span className="font-black uppercase tracking-wide">NM MART POS</span>
-              <span className="text-[10px] text-blue-100">Touch Sale · Counter billing</span>
+              <span className="touch-sale-wordmark font-black tracking-tight">NM <span>Mart</span></span>
+              <span className="text-[10px] text-blue-100">Shop more save more</span>
             </span>
           </span>
+          <h1 className="touch-sale-title">Touch Sale <span>(POS)</span></h1>
           <span className="whitespace-nowrap text-blue-100">Last Bill: <strong className="text-white">{billNumber ?? '—'}</strong></span>
           <span className="whitespace-nowrap text-blue-100">Bill Amt: <strong className="text-white">{formatShort(lastBill?.amount)}</strong></span>
           <span className="whitespace-nowrap text-blue-100">Cash: <strong className="text-white">{formatShort(lastBill?.cash)}</strong></span>
@@ -187,6 +190,7 @@ const POSLayout: React.FC = () => {
               {currentUser?.company_code ? ` · ${currentUser.company_code}` : ''}
             </span>
           </div>
+          {cashierShift && !shiftError && !isShiftLoading && <span className="touch-sale-shift"><i aria-hidden="true" /> Shift active</span>}
           <div className="flex shrink-0 gap-1.5">
             {canOpenReports && <button type="button" onClick={() => setOverlay('reports')}
               className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-white/40 bg-white/10 px-2.5 text-xs font-bold text-white hover:bg-white/20">
@@ -213,27 +217,6 @@ const POSLayout: React.FC = () => {
         </div>
       </header>
 
-      <div className="touch-sale-lookup relative z-30 grid shrink-0 grid-cols-[minmax(7rem,0.75fr)_minmax(0,1.25fr)] items-end gap-2 border-b border-blue-100 bg-blue-50 px-3 py-2 sm:gap-4 lg:grid-cols-[minmax(12rem,0.65fr)_minmax(0,1.4fr)_minmax(10rem,auto)]">
-        <div className="min-w-0">
-          <p className="touch-sale-field-label"><Barcode size={15} aria-hidden="true" /> Barcode <kbd>F3</kbd></p>
-          <div className="flex min-w-0 gap-2">
-            <BarcodeInput placeholder="Scan barcode" />
-            {canCreateItem && <button type="button" disabled={exitLocked || isProcessing}
-              className="min-h-10 shrink-0 rounded-md border border-blue-300 bg-white px-3 text-xs font-black text-blue-950 hover:bg-blue-100 disabled:opacity-40"
-              onClick={() => { setNewItemBarcode(barcodeInputRef.current?.value?.trim() || ''); setOverlay('new-item'); }}
-              aria-label="N · New Item" title="New Item">N · New</button>}
-          </div>
-        </div>
-        <div className="min-w-0">
-          <p className="touch-sale-field-label"><Search size={15} aria-hidden="true" /> Item name / SKU <kbd>F1</kbd></p>
-          <ProductSearch />
-        </div>
-        <div className="touch-sale-payable hidden self-center text-right lg:block">
-          <p className="text-[10px] font-black uppercase tracking-wide text-blue-900">Bill payable</p>
-          <p className="text-xl font-black tabular-nums text-blue-950">{formatMoney(finalTotal)}</p>
-        </div>
-      </div>
-
       <div className="grid shrink-0 grid-cols-2 gap-2 border-b border-slate-200 bg-white p-2 lg:hidden">
         <button
           type="button"
@@ -259,7 +242,33 @@ const POSLayout: React.FC = () => {
         </button>
       </div>
 
-      <div className="touch-sale-tools flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5">
+      <main
+        className="touch-sale-main grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,var(--pos-billing-ratio))_minmax(20rem,1fr)]"
+        aria-label="Point of sale"
+      >
+        <div className="touch-sale-catalog-stack">
+          <div className="touch-sale-lookup relative z-30 grid shrink-0 grid-cols-[minmax(7rem,0.75fr)_minmax(0,1.25fr)] items-end gap-2 border-b border-blue-100 bg-blue-50 px-3 py-2 sm:gap-4 lg:grid-cols-[minmax(12rem,0.65fr)_minmax(0,1.4fr)_minmax(10rem,auto)]">
+        <div className="min-w-0">
+          <p className="touch-sale-field-label"><Barcode size={15} aria-hidden="true" /> Barcode <kbd>F3</kbd></p>
+          <div className="flex min-w-0 gap-2">
+            <BarcodeInput placeholder="Scan barcode" />
+            {canCreateItem && <button type="button" disabled={exitLocked || isProcessing}
+              className="min-h-10 shrink-0 rounded-md border border-blue-300 bg-white px-3 text-xs font-black text-blue-950 hover:bg-blue-100 disabled:opacity-40"
+              onClick={() => { setNewItemBarcode(barcodeInputRef.current?.value?.trim() || ''); setOverlay('new-item'); }}
+              aria-label="N · New Item" title="New Item">N · New</button>}
+          </div>
+        </div>
+        <div className="min-w-0">
+          <p className="touch-sale-field-label"><Search size={15} aria-hidden="true" /> Item name / SKU <kbd>F1</kbd></p>
+          <ProductSearch />
+        </div>
+        <div className="touch-sale-payable hidden self-center text-right lg:block">
+          <p className="text-[10px] font-black uppercase tracking-wide text-blue-900">Bill payable</p>
+          <p className="text-xl font-black tabular-nums text-blue-950">{formatMoney(finalTotal)}</p>
+        </div>
+      </div>
+          <RightSidebar className={cn('min-h-0', mobileItemsVisible ? 'flex' : 'hidden lg:grid')} paymentTarget={paymentTarget} />
+          <div className="touch-sale-tools flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5">
         {String(currentUser?.tenant_id) === '1' && currentUser?.company_code === 'NMM001' && (
           <button type="button" disabled={exitLocked || isProcessing} onClick={() => setOverlay('rewards')}
             className="min-h-10 rounded-md border border-amber-200 bg-amber-50 px-4 text-xs font-black text-amber-950 disabled:opacity-40">
@@ -288,12 +297,12 @@ const POSLayout: React.FC = () => {
           Date <strong className="text-slate-900">{clockNow.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' })}</strong>
         </span>
       </div>
-      <main
-        className="touch-sale-main grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,var(--pos-billing-ratio))_minmax(20rem,1fr)]"
-        aria-label="Point of sale"
-      >
-        <CenterPanel className={cn('min-h-0', mobileItemsVisible ? 'hidden lg:flex' : 'flex')} />
-        <RightSidebar className={cn('min-h-0', mobileItemsVisible ? 'flex' : 'hidden lg:flex')} />
+          <div ref={setBillActionsTarget} className={cn('touch-sale-action-dock', mobileItemsVisible ? 'hidden lg:block' : 'block')} />
+        </div>
+        <div className={cn('touch-sale-checkout-stack', mobileItemsVisible ? 'hidden lg:flex' : 'flex')}>
+          <CenterPanel actionsTarget={billActionsTarget} className="min-h-0" />
+          <div className="touch-sale-payment-slot" ref={setPaymentTarget} />
+        </div>
       </main>
 
       {settings.showStatusFooter && <footer className="touch-sale-footer flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-blue-950 px-3 py-1.5 text-[10px] font-semibold text-white sm:px-4" style={{ backgroundColor: 'var(--pos-footer-bg)' }}>

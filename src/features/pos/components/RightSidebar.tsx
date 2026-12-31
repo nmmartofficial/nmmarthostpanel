@@ -1,7 +1,8 @@
+import { createPortal } from 'react-dom';
 import { needsPosCessReview, taxReviewItemName } from '../../../utils/catalogTaxReview';
 import { billingMessage } from '../../../utils/pos/calculations';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Banknote, CreditCard, Flame, Smartphone } from 'lucide-react';
+import { ArrowDown, ArrowUp, Banknote, CreditCard, Flame, LayoutGrid, Smartphone } from 'lucide-react';
 import { cn } from '../../../utils/helpers';
 import {
   buildTopSellingProducts,
@@ -14,6 +15,7 @@ import { formatCurrency } from '../../../utils/pos';
 
 interface RightSidebarProps {
   className?: string;
+  paymentTarget?: HTMLDivElement | null;
 }
 
 type ProductListSelection =
@@ -22,7 +24,7 @@ type ProductListSelection =
   | { type: 'category'; id: string }
   | null;
 
-const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
+const RightSidebar: React.FC<RightSidebarProps> = ({ className, paymentTarget }) => {
   const {
     categories = [],
     activeCategory = 'All',
@@ -136,12 +138,29 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
   };
 
   return (
-    <aside className={cn(
+    <>
+    <aside aria-label="Product catalog" className={cn(
       'touch-sale-products flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden border-l border-slate-200 bg-white shadow-sm',
       className
     )}>
-      <div className="touch-sale-categories shrink-0 space-y-2 border-b border-slate-200 bg-slate-50 p-3">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      <nav aria-label="Product categories" className="touch-sale-categories shrink-0 space-y-2 border-b border-slate-200 bg-slate-50 p-3">
+        <div className="touch-sale-category-list flex items-center gap-2 overflow-x-auto pb-1">
+          <button
+            type="button"
+            aria-pressed={productListSelection?.type === 'all'}
+            onClick={() => {
+              setActiveCategory('All');
+              setProductListSelection({ type: 'all' });
+            }}
+            className={cn(
+              'inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border px-3 text-xs font-bold',
+              productListSelection?.type === 'all'
+                ? 'border-blue-700 bg-blue-700 text-white'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+            )}
+          >
+            <LayoutGrid size={15} aria-hidden="true" /> All Items
+          </button>
           <button
             type="button"
             aria-pressed={showTrending}
@@ -157,22 +176,6 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
             )}
           >
             <Flame size={15} /> Trending Items
-          </button>
-          <button
-            type="button"
-            aria-pressed={productListSelection?.type === 'all'}
-            onClick={() => {
-              setActiveCategory('All');
-              setProductListSelection({ type: 'all' });
-            }}
-            className={cn(
-              'min-h-10 shrink-0 rounded-lg border px-3 text-xs font-bold',
-              productListSelection?.type === 'all'
-                ? 'border-blue-700 bg-blue-700 text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-            )}
-          >
-            All Items
           </button>
           {categoryOptions.map((category) => (
             <button
@@ -198,9 +201,9 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
             </button>
           ))}
         </div>
-      </div>
+      </nav>
       {showProductList ? (
-        <div ref={productArea} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div ref={productArea} className="touch-sale-product-area flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-3 py-2">
             <h2 className="text-xs font-black uppercase tracking-wider text-slate-800">
               {showTrending ? 'Trending Items' : 'Products'}
@@ -222,14 +225,16 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
           )}
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-center">
+        <div className="touch-sale-product-area flex min-h-0 flex-1 items-center justify-center p-6 text-center">
           <p role="status" className="max-w-xs text-xs font-medium leading-relaxed text-slate-500">
             Select Trending Items, All Items, or a category to display products.
           </p>
         </div>
       )}
 
-      <section className="touch-sale-payment shrink-0 relative z-10 border-t-2 border-blue-100 bg-white p-3">
+    </aside>
+      {paymentTarget && createPortal(
+      <section aria-label="Bill payment" className="touch-sale-payment shrink-0 relative z-10 border-t-2 border-blue-100 bg-white p-3">
         {posLayoutSettings?.paymentPlacement === 'on-demand' ? (
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -259,7 +264,7 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
               disabled={isProcessing}
               onClick={() => chooseTender(id)}
               className={cn(
-                'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-black uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
+                'touch-sale-tender inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-black uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
                 selectedTender === id
                   ? 'border-blue-700 bg-blue-700 text-white'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-blue-50'
@@ -332,8 +337,8 @@ const RightSidebar: React.FC<RightSidebarProps> = ({ className }) => {
           <CreditCard size={16} /> Complete Bill / Payment
         </button>
         </>}
-      </section>
-    </aside>
+      </section>, paymentTarget)}
+    </>
   );
 };
 

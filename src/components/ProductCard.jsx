@@ -26,7 +26,7 @@ const ProductCard = memo(({ product, addToCart, isSelected, isTouchMode, showPri
       style={{ fontSize: `calc(12px * ${fontScale})` }}
       aria-label={`${name}${packSize ? ` ${packSize}` : ''}${unavailable ? (allowNegativeStock ? ', stock ' + stock + ', sale allowed' : ', out of stock') : ''}${saleRate === null ? ', price unavailable' : ''}`}
       className={cn(
-        'flex min-h-[var(--pos-product-min-height,64px)] min-w-0 items-center justify-center rounded-lg border px-2 py-2 text-center font-bold leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
+        'touch-sale-item-tile flex flex-col gap-1 min-h-[var(--pos-product-min-height,64px)] min-w-0 items-center justify-center rounded-lg border px-2 py-2 text-center font-bold leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
         isTouchMode ? 'text-xs sm:text-sm' : 'text-xs',
         isSelected
           ? 'border-blue-600 bg-blue-50 text-blue-900 ring-1 ring-blue-300'
@@ -35,17 +35,14 @@ const ProductCard = memo(({ product, addToCart, isSelected, isTouchMode, showPri
       )}
       title={saleRate === null ? 'Price unavailable' : unavailable ? (allowNegativeStock ? 'Stock ' + stock + ' · sale allowed' : 'Out of stock') : undefined}
     >
-      <span className="flex min-w-0 flex-col items-center gap-1">
-        <span className="line-clamp-2 break-words">
-          {name}{packSize ? ` ${packSize}` : ''}
-        </span>
-        {showPrice && (
-          <span className="text-[10px] font-black tabular-nums text-blue-800" style={{ fontSize: `calc(10px * ${fontScale})` }}>
-            {saleRate === null ? 'Price unavailable' : formatCurrency(saleRate)}
-          </span>
-        )}
+      <span className="touch-sale-tile-content flex min-w-0 flex-col items-center gap-1">
+        <span className="touch-sale-tile-name line-clamp-2 break-words" title={name}>{name}</span>
+        {packSize && <span className="touch-sale-tile-pack">{packSize}</span>}
         {allowNegativeStock && unavailable && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">Stock {stock}</span>}
       </span>
+      {showPrice && <span className="touch-sale-tile-price text-[10px] font-black tabular-nums text-blue-800">
+        {saleRate === null ? 'Price unavailable' : formatCurrency(saleRate)}
+      </span>}
     </button>
   );
 });

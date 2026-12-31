@@ -198,7 +198,7 @@ const POSSettingsDialog = ({
                 <RangeField label="Product tile height" value={draft.productButtonMinHeight} min={48} max={104} suffix="px" onChange={(value) => update('productButtonMinHeight', value)} />
                 <label className={labelClass}>Product grid columns
                   <select className={`${inputClass} mt-1`} value={draft.productGridColumns} onChange={(event) => update('productGridColumns', Number(event.target.value))}>
-                    {[2, 3, 4].map((value) => <option key={value} value={value}>{value} columns</option>)}
+                    {[2, 3, 4, 5].map((value) => <option key={value} value={value}>{value} columns</option>)}
                   </select>
                 </label>
                 <label className={labelClass}>Default product view

@@ -16,7 +16,7 @@ const ProductGrid = memo(({ productsOverride, showPrices = false }) => {
     posLayoutSettings, allowNegativeStock = false
   } = usePOS();
   const gridRef = useRef(null);
-  const configuredColumns = Math.max(2, Number(posLayoutSettings?.productGridColumns) || 3);
+  const configuredColumns = Math.max(2, Number(posLayoutSettings?.productGridColumns) || 5);
   const minimumTileWidth = Math.max(100, Number(posLayoutSettings?.productButtonMinWidth) || 124);
   const [gridColumns, setGridColumns] = useState(configuredColumns);
   const initialInventoryLoading = loading && inventory.length === 0;

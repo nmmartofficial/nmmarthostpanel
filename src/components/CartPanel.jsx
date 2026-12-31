@@ -4,6 +4,7 @@ import {
   Activity, Radio
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { createPortal } from 'react-dom';
 import { cn } from '../utils/helpers';
 import { billingMessage, calcCartLineTotal, getCartUnitPrice } from '../utils/pos/calculations';
 import CounterKeypad from '../features/pos/components/CounterKeypad';
@@ -206,7 +207,7 @@ const CartRow = memo(({
 
 CartRow.displayName = 'CartRow';
 
-const CartPanel = memo(() => {
+const CartPanel = memo(({ actionsTarget } = {}) => {
   const {
     cart = [],
     selectedCartId,
@@ -278,149 +279,8 @@ const CartPanel = memo(() => {
 
   // Open a separate tab so the active bill, product selection and payment inputs stay mounted.
   const ordersHref = window.location.pathname.replace(/[^/]+\/?$/, 'orders');
-
-  return (
-    <div className="touch-sale-cart flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="touch-sale-cart-heading flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2">
-        <div className="flex items-center gap-3 text-[11px] font-bold text-slate-600">
-          <span className="uppercase tracking-wide">Bill items</span>
-          <span>{cart.length} lines</span>
-          <span>T.Qty {Number(cartSummary?.totalQuantity ?? 0).toFixed(3)}</span>
-          <span className="rounded bg-blue-50 px-1 text-[10px] text-blue-800">Alt+G</span>
-        </div>
-        <div className="flex items-center gap-2 text-[11px] font-bold text-slate-600">
-          <span>MRP total</span>
-          <span className="text-slate-900">{mrpTotal === null ? '—' : `₹${formatAmount(mrpTotal)}`}</span>
-        </div>
-      </div>
-
-      <div
-        ref={cartContainerRef}
-        className={cn(
-          'touch-sale-cart-lines overflow-auto bg-white custom-scrollbar',
-          cart.length > 0 ? 'min-h-[120px] flex-1' : 'shrink-0'
-        )}
-      >
-        {cart.length === 0 ? (
-          <div className="flex min-h-28 items-center justify-center px-4 py-5 text-center">
-            <div>
-              <p className="text-sm font-bold text-slate-500">Bill is empty</p>
-              <p className="mt-1 text-xs text-slate-400">Scan a barcode or select an item to begin.</p>
-            </div>
-          </div>
-        ) : (
-          <table className="w-full min-w-[540px] border-collapse">
-            <thead className="sticky top-0 z-10 bg-blue-700 text-[10px] font-black uppercase tracking-wide text-white shadow-sm">
-              <tr>
-                <th className="w-12 px-2 py-2 text-center">Sr. No.</th>
-                <th className="min-w-[var(--pos-cart-item-column-min-width,160px)] px-2 py-2 text-left">Item Name</th>
-                {columns.mrp && <th className="w-20 px-2 py-2 text-right">MRP</th>}
-                <th className="w-20 px-2 py-2 text-center">Qty</th>
-                {columns.discount && <th className="w-20 px-2 py-2 text-center">Disc %</th>}
-                {columns.gst && <th className="w-20 px-2 py-2 text-center">GST %</th>}
-                {columns.saleRate && <th className="w-24 px-2 py-2 text-right">Sale Rate</th>}
-                <th className="w-24 px-2 py-2 text-right">Total</th>
-                {columns.purchaseRate && <th className="w-24 whitespace-nowrap px-2 py-2 text-right">Purc Rate</th>}
-                {columns.actions && <th className="w-12 px-2 py-2 text-center">Del</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {cart.map((item, index) => {
-                const taxItem = taxBreakdown?.items?.[String(item.id)];
-                const rate = toOptionalNumber(item.gst_percent ?? item.gst);
-                return (
-                  <CartRow
-                    key={`bill-${item.id}`}
-                    item={item}
-                    index={index}
-                    isSelected={selectedCartId === item.id}
-                    isNew={lastAddedId === item.id}
-                    isTouchMode={isTouchMode}
-                    discountAmount={taxItem?.discountAmount}
-                    gstRate={rate}
-                    onSelect={setSelectedCartId}
-                    onRemove={removeFromCart}
-                    onUpdateQty={updateQty}
-                    onUpdatePrice={handlePriceChangeAttempt}
-                    openKeypad={openKeypad}
-                    columns={columns}
-                    fontScale={Number(settings.fontScale) || 1}
-                    rowHeight={Number(settings.cartRowHeight) || 42}
-                  />
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </div>
-
-      <div className="touch-sale-cart-controls shrink-0 border-t border-slate-200 bg-slate-50">
-        {holdSuccessMsg && (
-          <p role="status" className="bg-emerald-600 px-3 py-1.5 text-center text-[10px] font-bold text-white">
-            Bill held successfully
-          </p>
-        )}
-        <div className="grid grid-cols-2 gap-x-4 gap-y-1 px-3 pt-2 text-[11px] sm:grid-cols-4">
-          <SummaryLine label="Subtotal" value={`₹${formatAmount(subTotal)}`} />
-          <SummaryLine
-            label="GST included"
-            value={gstPricingMode && totalGst !== null ? `₹${formatAmount(totalGst)}` : 'Setup required'}
-          />
-          {taxComponents.map((key) => (
-            <SummaryLine key={key} label={key.toUpperCase()} value={`₹${formatAmount(taxBreakdown[key])}`} />
-          ))}
-          <SummaryLine label="Discounts & offers" value={`−₹${formatAmount(totalDiscount)}`} />
-          {activePromotion && promotionDiscount > 0 && (
-            <SummaryLine label={activePromotion.title} value={`−₹${formatAmount(promotionDiscount)}`} />
-          )}
-          {deliveryChargeAmount > 0 && (
-            <SummaryLine label="Service Ch" value={`₹${formatAmount(deliveryChargeAmount)}`} />
-          )}
-          {pointsDiscountVal > 0 && (
-            <SummaryLine label="Points discount" value={`−₹${formatAmount(pointsDiscountVal)}`} />
-          )}
-          <SummaryLine label="Round off" value={`₹${formatAmount(roundOff)}`} />
-        </div>
-        {taxBreakdown && taxComponents.length === 0 && (
-          <p className="px-3 pt-1 text-[9px] text-slate-500">
-            Current tax calculation provides GST included, but not a configured CGST/SGST/IGST/CESS split.
-          </p>
-        )}
-        {taxError && (
-          <p role="alert" className="mx-3 mt-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">
-            {billingMessage(null, taxError)}
-          </p>
-        )}
-        {billingError && (
-          <p role="alert" className="mx-3 mt-1 rounded border border-red-200 bg-red-50 px-2 py-1 text-[10px] font-semibold text-red-800">
-            Discounts cannot exceed the bill subtotal.
-          </p>
-        )}
-        {couponError && (
-          <p role="alert" className="mx-3 mt-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">
-            {couponError}
-          </p>
-        )}
-
-        <div className="touch-sale-cart-total mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-3 py-2">
-          <div className="flex items-baseline gap-2">
-            <span className="text-xs font-black uppercase tracking-wide text-slate-600">Net payable</span>
-            <span className="text-2xl font-black leading-none text-blue-900">₹{formatAmount(finalTotal)}</span>
-          </div>
-          {settings.paymentPlacement === 'on-demand' && <button
-            type="button"
-            disabled={cart.length === 0 || isProcessing || Boolean(taxError)}
-            onClick={() => {
-              setPaymentAmounts({ Cash: finalTotal, UPI: 0, Card: 0 });
-              setShowPaymentModal(true);
-            }}
-            className={`inline-flex min-h-11 rounded-lg bg-blue-700 px-5 text-sm font-black uppercase text-white shadow hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 ${settings.paymentPlacement === 'on-demand' ? '' : 'lg:hidden'}`}
-          >
-            Complete bill / payment
-          </button>}
-        </div>
-
-        <div className="touch-sale-cart-actions grid grid-cols-2 gap-1.5 border-t border-slate-200 p-2 sm:grid-cols-3 xl:grid-cols-5">
+  const billActions = (
+    <div className="touch-sale-cart-actions grid grid-cols-2 gap-1.5 border-t border-slate-200 p-2 sm:grid-cols-3 xl:grid-cols-5">
           {billingButtons.deleteSelected !== false && <button
             type="button"
             disabled={!selectedCartId}
@@ -503,6 +363,150 @@ const CartPanel = memo(() => {
             <RefreshCw size={13} /> Clear bill · confirmation required
           </button>}
         </div>
+  );
+
+  return (
+    <div className="touch-sale-cart flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="touch-sale-cart-heading flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2">
+        <div className="flex items-center gap-3 text-[11px] font-bold text-slate-600">
+          <span className="uppercase tracking-wide">Bill items</span>
+          <span>{cart.length} lines</span>
+          <span>T.Qty {Number(cartSummary?.totalQuantity ?? 0).toFixed(3)}</span>
+          <span className="rounded bg-blue-50 px-1 text-[10px] text-blue-800">Alt+G</span>
+        </div>
+        <div className="flex items-center gap-2 text-[11px] font-bold text-slate-600">
+          <span>MRP total</span>
+          <span className="text-slate-900">{mrpTotal === null ? '—' : `₹${formatAmount(mrpTotal)}`}</span>
+        </div>
+      </div>
+
+      <div
+        ref={cartContainerRef}
+        className={cn(
+          'touch-sale-cart-lines overflow-auto bg-white custom-scrollbar',
+          cart.length > 0 ? 'min-h-[120px] flex-1' : 'shrink-0'
+        )}
+      >
+        {cart.length === 0 ? (
+          <div className="flex min-h-28 items-center justify-center px-4 py-5 text-center">
+            <div>
+              <p className="text-sm font-bold text-slate-500">Bill is empty</p>
+              <p className="mt-1 text-xs text-slate-400">Scan a barcode or select an item to begin.</p>
+            </div>
+          </div>
+        ) : (
+          <table className="w-full min-w-[540px] border-collapse">
+            <thead className="sticky top-0 z-10 bg-blue-700 text-[10px] font-black uppercase tracking-wide text-white shadow-sm">
+              <tr>
+                <th className="w-12 px-2 py-2 text-center">Sr. No.</th>
+                <th className="min-w-[var(--pos-cart-item-column-min-width,160px)] px-2 py-2 text-left">Item Name</th>
+                {columns.mrp && <th className="w-20 px-2 py-2 text-right">MRP</th>}
+                <th className="w-20 px-2 py-2 text-center">Qty</th>
+                {columns.discount && <th className="w-20 px-2 py-2 text-center">Disc %</th>}
+                {columns.gst && <th className="w-20 px-2 py-2 text-center">GST %</th>}
+                {columns.saleRate && <th className="w-24 px-2 py-2 text-right">Sale Rate</th>}
+                <th className="w-24 px-2 py-2 text-right">Total</th>
+                {columns.purchaseRate && <th className="w-24 whitespace-nowrap px-2 py-2 text-right">Purc Rate</th>}
+                {columns.actions && <th className="w-12 px-2 py-2 text-center">Del</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {cart.map((item, index) => {
+                const taxItem = taxBreakdown?.items?.[String(item.id)];
+                const rate = toOptionalNumber(item.gst_percent ?? item.gst);
+                return (
+                  <CartRow
+                    key={`bill-${item.id}`}
+                    item={item}
+                    index={index}
+                    isSelected={selectedCartId === item.id}
+                    isNew={lastAddedId === item.id}
+                    isTouchMode={isTouchMode}
+                    discountAmount={taxItem?.discountAmount}
+                    gstRate={rate}
+                    onSelect={setSelectedCartId}
+                    onRemove={removeFromCart}
+                    onUpdateQty={updateQty}
+                    onUpdatePrice={handlePriceChangeAttempt}
+                    openKeypad={openKeypad}
+                    columns={columns}
+                    fontScale={Number(settings.fontScale) || 1}
+                    rowHeight={Number(settings.cartRowHeight) || 42}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="touch-sale-cart-controls shrink-0 border-t border-slate-200 bg-slate-50">
+        {holdSuccessMsg && (
+          <p role="status" className="bg-emerald-600 px-3 py-1.5 text-center text-[10px] font-bold text-white">
+            Bill held successfully
+          </p>
+        )}
+        <div className="touch-sale-breakdown grid grid-cols-2 gap-x-4 gap-y-1 px-3 pt-2 text-[11px] sm:grid-cols-4">
+          <SummaryLine label="Subtotal" value={`₹${formatAmount(subTotal)}`} />
+          <SummaryLine
+            label="GST included"
+            value={gstPricingMode && totalGst !== null ? `₹${formatAmount(totalGst)}` : 'Setup required'}
+          />
+          {taxComponents.map((key) => (
+            <SummaryLine key={key} label={key.toUpperCase()} value={`₹${formatAmount(taxBreakdown[key])}`} />
+          ))}
+          <SummaryLine label="Discounts & offers" value={`−₹${formatAmount(totalDiscount)}`} />
+          {activePromotion && promotionDiscount > 0 && (
+            <SummaryLine label={activePromotion.title} value={`−₹${formatAmount(promotionDiscount)}`} />
+          )}
+          {deliveryChargeAmount > 0 && (
+            <SummaryLine label="Service Ch" value={`₹${formatAmount(deliveryChargeAmount)}`} />
+          )}
+          {pointsDiscountVal > 0 && (
+            <SummaryLine label="Points discount" value={`−₹${formatAmount(pointsDiscountVal)}`} />
+          )}
+          <SummaryLine label="Round off" value={`₹${formatAmount(roundOff)}`} />
+        </div>
+        {taxBreakdown && taxComponents.length === 0 && (
+          <p className="px-3 pt-1 text-[9px] text-slate-500">
+            Current tax calculation provides GST included, but not a configured CGST/SGST/IGST/CESS split.
+          </p>
+        )}
+        {taxError && (
+          <p role="alert" className="mx-3 mt-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">
+            {billingMessage(null, taxError)}
+          </p>
+        )}
+        {billingError && (
+          <p role="alert" className="mx-3 mt-1 rounded border border-red-200 bg-red-50 px-2 py-1 text-[10px] font-semibold text-red-800">
+            Discounts cannot exceed the bill subtotal.
+          </p>
+        )}
+        {couponError && (
+          <p role="alert" className="mx-3 mt-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">
+            {couponError}
+          </p>
+        )}
+
+        <div className="touch-sale-cart-total mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-3 py-2">
+          <div className="flex items-baseline gap-2">
+            <span className="text-xs font-black uppercase tracking-wide text-slate-600">Net payable</span>
+            <span className="text-2xl font-black leading-none text-blue-900">₹{formatAmount(finalTotal)}</span>
+          </div>
+          {settings.paymentPlacement === 'on-demand' && <button
+            type="button"
+            disabled={cart.length === 0 || isProcessing || Boolean(taxError)}
+            onClick={() => {
+              setPaymentAmounts({ Cash: finalTotal, UPI: 0, Card: 0 });
+              setShowPaymentModal(true);
+            }}
+            className={`inline-flex min-h-11 rounded-lg bg-blue-700 px-5 text-sm font-black uppercase text-white shadow hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 ${settings.paymentPlacement === 'on-demand' ? '' : 'lg:hidden'}`}
+          >
+            Complete bill / payment
+          </button>}
+        </div>
+
+        {actionsTarget ? createPortal(billActions, actionsTarget) : billActions}
         <div className="flex shrink-0 items-center gap-1.5 border-t border-slate-200 bg-blue-50/70 px-2 py-1.5">
           <span className="shrink-0 text-[9px] font-black uppercase text-blue-900">Quick Qty</span>
           {[1, 2, 5, 10].map((amount) => (
