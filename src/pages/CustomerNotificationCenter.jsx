@@ -13,6 +13,9 @@ function NotificationWorkspace({tenant,company}) {
   const [matches,setMatches]=useState([]);
   const [selected,setSelected]=useState([]);
   const [campaigns,setCampaigns]=useState([]);
+  const [audienceStats,setAudienceStats]=useState(null);
+  const [statsError,setStatsError]=useState(false);
+  const [refreshKey,setRefreshKey]=useState(0);
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const [requestId,setRequestId]=useState(()=>crypto.randomUUID());
@@ -26,6 +29,11 @@ function NotificationWorkspace({tenant,company}) {
   useEffect(()=>{
     let active=true;
     function refresh(){
+      supabase.rpc('studio_push_audience_summary',{p_tenant:tenant,p_company:company}).then(({data,error})=>{
+        if(!active)return;
+        setStatsError(Boolean(error));
+        setAudienceStats(error?null:data);
+      }).catch(()=>{if(active){setStatsError(true);setAudienceStats(null);}});
       supabase.rpc('studio_notification_center',{p_tenant:tenant,p_company:company,p_action:'list'}).then(({data,error})=>{
         if(!active)return;
         if(error)setNotice('Campaign history is unavailable. Check backend setup and permissions.');
@@ -35,7 +43,7 @@ function NotificationWorkspace({tenant,company}) {
     refresh();
     const interval=setInterval(refresh,20000);
     return ()=>{active=false;clearInterval(interval);};
-  },[tenant,company]);
+  },[tenant,company,refreshKey]);
 
   function edit(name,value){setForm(current=>({...current,[name]:value}));}
   async function searchCustomers(event){
@@ -46,16 +54,18 @@ function NotificationWorkspace({tenant,company}) {
     finally{setBusy(false);}
   }
 
-  async function queue(event){
+  async function queue(event,isTest=false){
     event.preventDefault();
     let payload;
-    try{payload=buildNotification(form,selected.map(item=>item.id),requestId);}
+    try{payload=buildNotification(isTest?{...form,title:'NM Mart test notification',body:'This is a notification test from NM Mart.',image:'',route:'/offers',when:'now'}:form,selected.map(item=>item.id),isTest?crypto.randomUUID():requestId);}
     catch(error){setNotice(error.message);return;}
-    if(!window.confirm('Queue this promotional notification for '+(form.audience==='all'?'all eligible customers':selected.length+' selected customers')+' at '+(payload.p_scheduled_at?dayFormat.format(new Date(payload.p_scheduled_at))+' IST':'the next worker run')+'?')) return;
+    if(!audienceStats || statsError || audienceStats.eligible_devices===0){setNotice('No eligible devices. Customers must be linked to this store and opt in to offers.');return;}
+    if(audienceStats.eligible_devices>200 && form.audience==='all'){setNotice('This worker supports up to 200 devices per campaign. Select customers in smaller groups.');return;}
+    if(!window.confirm((isTest?'Queue a TEST notification for ':'Queue this promotional notification for ')+(form.audience==='all'?'all eligible customers':selected.length+' selected customers')+' at '+(payload.p_scheduled_at?dayFormat.format(new Date(payload.p_scheduled_at))+' IST':'the next worker run')+'?')) return;
     setBusy(true);setNotice('');
     try{
       setCampaigns(await action('enqueue',payload));
-      setForm(initial);setMatches([]);setSelected([]);setSearch('');setRequestId(crypto.randomUUID());
+      if(!isTest){setForm(initial);setMatches([]);setSelected([]);setSearch('');setRequestId(crypto.randomUUID());}
       setNotice('Campaign queued. History will update after the worker runs.');
     }catch{setNotice('Queue result not confirmed. Retry with the same draft; the request ID prevents duplicates.');}
     finally{setBusy(false);}
@@ -71,6 +81,26 @@ function NotificationWorkspace({tenant,company}) {
 
   return <section className="space-y-4 text-slate-800">
     <p className="text-sm text-slate-600">Promotional Android push for customers who opted in to this store’s promotions. Campaigns wait for the background worker. Accepted counts come from Firebase, not confirmed device delivery.</p>
+    <section className="rounded-xl border bg-slate-50 p-4" aria-label="Push audience">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="font-bold">Android notification audience</h4>
+        <button type="button" className="rounded border px-3 py-1 text-sm" onClick={()=>setRefreshKey(k=>k+1)}>Refresh</button>
+      </div>
+      {statsError?<p role="alert">Audience counts are unavailable. Check backend access.</p>:!audienceStats?<p>Loading audience…</p>:<>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          {[
+            ['Store-linked registered users',audienceStats.registered_users],
+            ['Store-linked active devices',audienceStats.registered_devices],
+            ['Offer opt-in users',audienceStats.eligible_users],
+            ['Eligible devices for push',audienceStats.eligible_devices],
+            ...(audienceStats.project_registered_users==null?[]:[['Project-wide registered Android users',audienceStats.project_registered_users],['Project-wide active Android devices',audienceStats.project_registered_devices]])
+          ].map(([label,count])=><div key={label} className="rounded-lg border bg-white p-3"><p className="text-xs text-slate-600">{label}</p><strong className="text-xl">{count}</strong></div>)}
+        </div>
+        <p className="mt-2 text-xs text-slate-600">Counts are active registered accounts and devices, not total Play Store installs. Project-wide counts may include accounts not linked to this store.</p>
+        {audienceStats.eligible_devices===0&&<p role="status" className="mt-2 rounded bg-amber-100 p-2 text-sm text-amber-900">No eligible devices yet. Link customer accounts to this store and have customers enable offer notifications in the app.</p>}
+        {audienceStats.eligible_devices>200&&<p className="mt-2 text-sm text-amber-900">Select customers in groups of up to 100. The current worker accepts up to 200 devices per campaign.</p>}
+      </>}
+    </section>
     <form onSubmit={queue} id="studio-notification-compose">
       <fieldset disabled={busy} className="grid gap-3 md:grid-cols-2">
         <label>Title<input required maxLength={120} className={input} value={form.title} onChange={e=>edit('title',e.target.value)}/></label>
@@ -105,7 +135,8 @@ function NotificationWorkspace({tenant,company}) {
       <p className="whitespace-pre-wrap break-words text-sm">{form.body||'Your promotional message appears here.'}</p>
       {form.image&&<p className="text-xs text-slate-500">Includes an image link</p>}
     </article>
-    <button type="submit" form="studio-notification-compose" disabled={busy} className="rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50">Queue campaign</button>
+    <button type="button" disabled={busy||!audienceStats?.eligible_devices} onClick={e=>queue(e,true)} className="mr-2 rounded-lg border border-blue-700 px-4 py-2 font-semibold text-blue-700 disabled:opacity-50">Queue test notification</button>
+    <button type="submit" form="studio-notification-compose" disabled={busy||!audienceStats?.eligible_devices} className="rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50">Queue campaign</button>
     <p role="status" className="text-sm">{notice}</p>
     <section aria-label="Campaign history" className="space-y-2">
       <h4 className="font-bold">Campaign history</h4>
