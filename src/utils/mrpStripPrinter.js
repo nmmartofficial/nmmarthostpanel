@@ -1,3 +1,5 @@
+import {appDiscount,appPrice} from '../pages/Inventory/validSaleRate.js';
+
 export const PRINT_TAGS_PER_PAGE = 12;
 export const DESIGN_POSITION_NUDGE_MM = 0.1;
 export const PRINT_PAGE_MARGIN_MM = 5;
@@ -760,11 +762,22 @@ export const moveDesignPositionByPixels = (xMm, yMm, deltaXPx, deltaYPx, preview
 };
 
 export const getProductSalePrice = (product = {}) => {
+  let backendRate='';
   for (const field of ['sale_rate', 'onlinerate', 'online_rate', 'Rate', 'restrate']) {
     const value = product[field];
-    if (value !== null && value !== undefined && String(value).trim() !== '') return value;
+    if (value !== null && value !== undefined && String(value).trim() !== '') {
+      backendRate=value; break;
+    }
   }
-  return '';
+  const mrp=Number(product.mrp), rate=Number(backendRate), discount=appDiscount(product);
+  // Follow the Item Master's App Price rule. A backend sale rate already below
+  // MRP is authoritative; the percentage must not be applied a second time.
+  if (Number.isFinite(mrp) && mrp>0 && discount>0 && discount<100 &&
+      (!(rate>0) || rate>=mrp)) {
+    const appRate=appPrice({...product,sale_rate:backendRate});
+    if(Number.isFinite(appRate) && appRate>0) return appRate;
+  }
+  return backendRate;
 };
 
 export const normalizePrintProduct = (product = {}) => ({
