@@ -40,6 +40,7 @@ try{
  await db.exec(file('../touch-sale-returns/return-report.sql'));
  await db.exec(file('./refund-resolution.sql'));
  await db.exec(file('./credit-tender.sql'));
+ await db.exec(file('../touch-sale-corrections/correction-exchange.sql'));
  await auth(1);
  const shift=(await one("select pos_cashier_shift_open(1,'NM',500,$1) v",[uid(91)])).id;
  const cashBill=await submit(1,{cash:100});
@@ -84,8 +85,28 @@ try{
  await assert.rejects(one("select pos_return_credit_balance(1,'NM',201,$1) v",[code]),/RETURN_CREDIT_UNAVAILABLE/);
  assert.equal(Number(await one('select sum(amount) v from nm_settlement.return_credit_redemptions')),100);
  await assert.rejects(db.query("update orders set order_status='cancelled' where id=$1",[saved]),/requires the store-credit reversal workflow/);
- const closed=await one("select pos_cashier_shift_close($1,600,$2,'NM',1) v",[shift,uid(92)]);
- assert.equal(closed.expected_cash,600);
+ const correctionBill=await submit(8,{cash:200,qty:2});
+ const lineFor=async id=>String(await one('select id v from order_items where order_id=$1',[id]));
+ const adjust=(id,line,qty,purpose,key,reason='Incorrect bill entry')=>one(
+   "select pos_counter_adjustment_save(1,'NM',$1,$2::jsonb,$3,$4,$5) v",
+   [id,JSON.stringify([{id:line,qty:String(qty),restock:true}]),purpose,reason,key]);
+ const correctionLine=await lineFor(correctionBill), correctionKey=uid(801);
+ await assert.rejects(adjust(correctionBill,correctionLine,1,'correction',uid(800)),/FULL_BILL/);
+ const corrected=await adjust(correctionBill,correctionLine,2,'correction',correctionKey);
+ assert.deepEqual(await adjust(correctionBill,correctionLine,2,'correction',correctionKey),corrected);
+ await assert.rejects(adjust(correctionBill,correctionLine,2,'correction',correctionKey,'Different reason'),/ADJUSTMENT_CONFLICT/);
+ const exchangeBill=await submit(9,{cash:100}), exchangeLine=await lineFor(exchangeBill);
+ const exchanged=await adjust(exchangeBill,exchangeLine,1,'exchange',uid(802),'Wrong size');
+ const exchangeCredit=await resolve(await refundId(exchanged),'credit');
+ assert.ok(exchangeCredit.credit_code);
+ const replacement=await submit(11,{credit:100,code:exchangeCredit.credit_code});
+ const history=await one("select pos_counter_adjustment_history(1,'NM',$1) v",[exchangeBill]);
+ assert.equal(history[0].purpose,'exchange');
+ assert.equal(history[0].replacement_bills[0].id,String(replacement));
+ const walkIn=await submit(10,{cash:100,customer:null});
+ await assert.rejects(adjust(walkIn,await lineFor(walkIn),1,'exchange',uid(803)),/CUSTOMER_REQUIRED/);
+ const closed=await one("select pos_cashier_shift_close($1,1000,$2,'NM',1) v",[shift,uid(92)]);
+ assert.equal(closed.expected_cash,1000);
  await auth(2);
  await assert.rejects(one("select pos_refunds_list(1,'NM') v"),/NOT_AUTHORIZED/);
  await auth(3);

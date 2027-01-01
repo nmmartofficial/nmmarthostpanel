@@ -8,8 +8,8 @@ The older STEP documents retain their original checkpoints.
 | 02–05 | Existing implementation | Touch layout, product selection, search and stock checks. Device acceptance remains. |
 | 06–10 | Existing / review | Customer registration, lookup, history and credit profile exist. Review unique account-number coverage. |
 | 11–15 | Existing / review | Fiscal numbering, cart, pricing, holds and saved bill search have separate candidates and checks. |
-| 16 | Partial | Draft discard is audited. Finalized invoice correction and credit-note workflow still needs implementation. |
-| 17 | Partial | Partial returns and refund queue exist. Exchange and customer-debt reversal need a dedicated workflow. |
+| 16 | Candidate / partial | Full eligible bill correction via audited return and reason. GST credit notes and credit-funded corrections remain pending. See qa/touch-sale-corrections. |
+| 17 | Candidate / partial | Exchange via customer store credit, with replacement bill linkage. Split and credit-funded returns still need dedicated reversal support. |
 | 18 | Existing / review | Save, print, preview and saved-bill reprint exist. Physical printer acceptance remains. |
 | 19–22 | Candidate | Cash, UPI, card and split flows exist. Manual digital reference capture and scoped lookup require payment-references.sql. Provider verification is separate. |
 | 23 | Candidate | Full credit is available with the earlier credit setup. Partial credit requires partial-credit.sql after that setup. |
@@ -26,4 +26,5 @@ The older STEP documents retain their original checkpoints.
 
 The earlier Touch Sale v2, saved-bill and credit setup are prerequisites.
 Review and rehearse partial-credit.sql, payment-references.sql and sale-line-snapshots.sql in that order on an isolated database.
+Correction/exchange candidate requires the existing partial returns, refund-resolution and credit-tender migrations, followed by qa/touch-sale-corrections/correction-exchange.sql.
 They are not automatically deployed. Do not use production sales as a test.

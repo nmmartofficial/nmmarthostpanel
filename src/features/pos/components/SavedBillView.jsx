@@ -88,7 +88,7 @@ export default function SavedBillView({onClose}) {
     finally{browserPrint.current=false;setBrowserBusy(false);}
   };
 
-  if (returning && invoice) return <CounterReturn bill={invoice} user={currentUser} onClose={()=>setReturning(false)} />;
+  if (returning && invoice) return <CounterReturn bill={invoice} user={currentUser} purpose={returning} onClose={()=>setReturning(false)} />;
   const canReturn = ['admin','super_admin','manager'].includes(String(currentUser?.role||'').toLowerCase());
   const blockedReturn = ['cancelled','canceled','void','voided','returned'].includes(String(invoice?.order_status||'').toLowerCase());
   return <CounterDialog title="Bill View · Touch Sale" wide onClose={onClose}>
@@ -124,7 +124,10 @@ export default function SavedBillView({onClose}) {
           <div><h3 className="text-sm font-black text-blue-950">Bill details{invoice ? ' · '+invoice.order_number : ''}</h3>
             {!selected && <p className="text-xs text-slate-600">Select a saved bill to see its items and reprint it.</p>}</div>
           <div className="flex flex-wrap gap-1.5">
-            {canReturn && <button type="button" disabled={!invoice || blockedReturn} title={blockedReturn ? 'Cancelled or returned bills are not eligible' : undefined} className={btn} onClick={()=>setReturning(true)}>Return items</button>}
+            {canReturn && [['return','Return items'],['correction','Correct bill'],['exchange','Exchange items']].map(([purpose,label])=>
+              <button key={purpose} type="button" disabled={!invoice || blockedReturn}
+                title={purpose==='exchange'?'Exchange requires a customer on the original bill':undefined}
+                className={btn} onClick={()=>setReturning(purpose)}>{label}</button>)}
             <button type="button" disabled={!invoice} className={btn} onClick={()=>void copy()}><Copy size={15}/> Copy bill no.</button>
             <button type="button" disabled={!invoice} className={btn} onClick={()=>setPreview(value=>!value)}>{preview?'Hide preview':'Preview receipt'}</button>
             <ReceiptPrintActions key={selected||'no-invoice'}
