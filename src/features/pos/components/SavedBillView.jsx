@@ -111,7 +111,7 @@ export default function SavedBillView({onClose}) {
             <td className="px-2"><button type="button" aria-pressed={selected===row.id} className="min-h-10 whitespace-nowrap px-1 font-black text-blue-900" onClick={e=>{e.stopPropagation();void choose(row);}}>{row.order_number}</button></td>
             <td className="whitespace-nowrap p-2">{dt.format(new Date(row.created_at))}</td><td className="p-2">{row.customer_name||'Walk-in'}</td>
             <td className="p-2">{row.customer_mobile||'—'}</td><td className="p-2 tabular-nums">{money(row.tenders?.cash)}</td><td className="p-2 tabular-nums">{money(row.tenders?.upi)}</td>
-            <td className="p-2 tabular-nums">{money(row.tenders?.card)}</td><td className="p-2 tabular-nums">{money(row.tenders?.return_credit)}</td><td className="p-2 font-black tabular-nums">{money(row.total_amount)}</td><td className="p-2">{row.order_status||row.payment_status}</td>
+            <td className="p-2 tabular-nums">{money(row.tenders?.card)}</td><td className="p-2 tabular-nums">{money(row.tenders?.return_credit)}</td><td className="p-2 font-black tabular-nums">{money(row.total_amount)}</td><td className="p-2">{row.payment_status==='credit'?'Udhaar':row.order_status||row.payment_status}</td>
           </tr>)}</tbody>
         </table>
         {loading && <p role="status" className="p-3 text-sm">Loading saved bills…</p>}

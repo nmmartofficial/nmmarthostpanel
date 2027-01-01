@@ -15,7 +15,7 @@ const auth=n=>db.query("select set_config('fixture.uid',$1,false)",[uid(n)]);
 const manage=(n,kind,amount,method=null,ref=null)=>one(
   "select public.pos_credit_manage(1,'NM',50,$1,$2,$3,$4,$5,'fixture') result",
   [uid(n),kind,amount,method,ref]);
-const payload=n=>({transaction_id:'cr2_'+uid(n),order_header:{tenant_id:1,company_code:'NM',
+const payload=n=>({transaction_id:'tx2_'+uid(n),order_header:{tenant_id:1,company_code:'NM',
   cashier_admin_user_id:11,user_id:50,order_type:'pos_counter',order_status:'delivered',
   total_amount:100,subtotal:100,total_gst:0,payment_method:'credit'},
   items:[{product_id:101,quantity:1,rate:100}],
@@ -28,9 +28,15 @@ try {
   await db.exec(read('qa/touch-sale-v2/checkout-v2-shift-baseline.sql'));
   await db.exec(read('qa/touch-sale-v2/checkout-v2-safe-triggers.sql'));
   await db.exec(read('qa/touch-sale-v2/touch-sale-checkout-and-shifts-v2.sql'));
+  const privateHash=(await one("select md5(pg_get_functiondef('nm_settlement.place_pos_order_v2(jsonb)'::regprocedure)) h")).h;
+  const normalizedHash=(await one("select md5(replace(pg_get_functiondef('nm_settlement.place_pos_order_v2(jsonb)'::regprocedure),chr(13),'')) h")).h;
+  const wrapperHash=(await one("select md5(pg_get_functiondef('public.pos_checkout_once(jsonb)'::regprocedure)) h")).h;
+  await db.exec(read('qa/touch-sale-bill-view/saved-pos-bills.sql')
+    .replace('f04623b86b4c634624866f00e174b9a5',privateHash)
+    .replace('5cc9fb695d3db4cb3dc6abdd80c169a2',wrapperHash));
+  await db.exec('alter table public.orders add column if not exists pos_seller_gstin text, add column if not exists pos_supply_state text');
   await db.exec(read('qa/touch-sale-credit/credit-ledger.sql'));
-  const hash=(await one("select md5(replace(pg_get_functiondef('nm_settlement.place_pos_order_v2(jsonb)'::regprocedure),chr(13),'')) h")).h;
-  await db.exec(read('qa/touch-sale-credit/credit-checkout.sql').replace('d008ebfcb7f0c23f35956bbde985a7c9',hash));
+  await db.exec(read('qa/touch-sale-credit/credit-checkout.sql').replace('d008ebfcb7f0c23f35956bbde985a7c9',normalizedHash));
   await db.exec("insert into public.users(id,tenant_id,company_code,name,is_active) values(50,1,'NM','Fixture customer',true)");
   await auth(1);
   await one("select public.pos_cashier_shift_open(1,'NM',0,$1) result",[uid(101)]);
@@ -39,6 +45,15 @@ try {
   await assert.rejects(manage(201,'limit_set',200),/CREDIT_REQUEST_MISMATCH/);
   const first=await checkout(payload(301));
   assert.deepEqual(await checkout(payload(301)),first);
+  const invoice=await one("select public.pos_saved_bill_invoice(1,'NM',$1) bill",[first.id]);
+  assert.equal(invoice.bill.payment_status,'credit');
+  assert.equal(Number(invoice.bill.total_amount),100);
+  assert.deepEqual((await one("select public.pos_checkout_status(1,'NM',$1) state",['tx2_'+uid(301)])).state,
+    {status:'saved',order_id:String(first.id)});
+  assert.deepEqual((await one("select public.pos_checkout_abandon(1,'NM',$1) state",['tx2_'+uid(301)])).state,
+    {status:'saved',order_id:String(first.id)});
+  await one("select public.pos_checkout_abandon(1,'NM',$1) state",['tx2_'+uid(303)]);
+  await assert.rejects(checkout(payload(303)),/CREDIT_REQUEST_MISMATCH/);
   await assert.rejects(checkout(payload(302)),/CREDIT_LIMIT_EXCEEDED/);
   assert.equal((await one("select count(*)::int n from public.orders")).n,1);
   assert.equal((await one("select count(*)::int n from public.payment_transactions")).n,0);

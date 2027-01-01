@@ -14,7 +14,7 @@ export async function loadDailyClosing(db, user, day, cancelled = () => false) {
     return data;
   };
   const readTenders = async () => {
-    const result = {verified_bill_count:0,unmatched_bill_count:0,unmatched_bill_amount:0,cash:0,upi:0,card:0,return_credit:0};
+    const result = {verified_bill_count:0,unmatched_bill_count:0,unmatched_bill_amount:0,cash:0,upi:0,card:0,return_credit:0,customer_credit:0};
     let before = null, sumMissing = false;
     for (let page=0; page<200 && !cancelled(); page++) {
       const bills = await call('pos_saved_bills',{p_from:day,p_to:day,p_before:before});
@@ -23,6 +23,10 @@ export async function loadDailyClosing(db, user, day, cancelled = () => false) {
         const status = String(row.order_status ?? '').toLowerCase().trim();
         if (['cancelled','canceled','void','voided','returned','failed'].includes(status)) continue;
         const total = paise(row.total_amount);
+        if (row.payment_status === 'credit' && row.payment_method === 'credit' && total != null && total > 0) {
+          result.customer_credit += total;
+          continue;
+        }
         const tenders = tenderKeys.map(key => paise(row.tenders?.[key]));
         if (row.payment_status === 'paid' && total != null && total >= 0 &&
             tenders.every(value => value !== null && value >= 0) &&
@@ -36,7 +40,7 @@ export async function loadDailyClosing(db, user, day, cancelled = () => false) {
         }
       }
       if (bills.length <= 50) {
-        for (const key of [...tenderKeys,'unmatched_bill_amount']) {
+        for (const key of [...tenderKeys,'unmatched_bill_amount','customer_credit']) {
           if (!Number.isSafeInteger(result[key])) throw new Error('Daily total outside supported range.');
           result[key] /= 100;
         }

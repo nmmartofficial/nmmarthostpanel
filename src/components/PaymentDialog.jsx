@@ -1,5 +1,5 @@
 import { billingMessage } from '../utils/pos/calculations';
-import React, { memo, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, RefreshCw } from 'lucide-react';
 import { cn } from '../utils/helpers';
@@ -34,10 +34,32 @@ const PaymentDialog = memo(({ db = supabase }) => {
 
   const [codeInput,setCodeInput]=useState(''),[creditStatus,setCreditStatus]=useState(''),[checking,setChecking]=useState(false);
   const quote=useRef(0);
+  const [accountQuote,setAccountQuote]=useState(null);
+  const [accountStatus,setAccountStatus]=useState('');
+  const previousCustomer=useRef(selectedUser?.id);
+  useEffect(()=>{
+    let cancelled=false;
+    setAccountQuote(null);setAccountStatus('');
+    if(!showPaymentModal || !selectedUser?.id || !currentUser?.tenant_id || !currentUser?.company_code)return;
+    db.rpc('pos_credit_quote',{p_tenant_id:currentUser.tenant_id,p_company_code:currentUser.company_code,p_customer_id:selectedUser.id})
+      .then(({data,error})=>{
+        if(cancelled)return;
+        if(error){setAccountStatus('Customer credit is unavailable.');return;}
+        if(!data){setAccountStatus('No credit limit set for this customer.');return;}
+        setAccountQuote(data);
+      }).catch(()=>{if(!cancelled)setAccountStatus('Customer credit is unavailable.');});
+    return ()=>{cancelled=true;};
+  },[db,showPaymentModal,selectedUser?.id,currentUser?.tenant_id,currentUser?.company_code]);
+  useEffect(()=>{
+    if(String(previousCustomer.current??'')!==String(selectedUser?.id??'')){
+      previousCustomer.current=selectedUser?.id;
+      setPaymentAmounts(current=>Number(current.Credit||0)>0?{Cash:0,UPI:0,Card:0}:current);
+    }
+  },[selectedUser?.id,setPaymentAmounts]);
   const creditForCustomer=returnCredit && String(returnCredit.customer)===String(selectedUser?.id) ? returnCredit : null;
   const clearCredit=()=>{
     quote.current++;setChecking(false);setReturnCredit(null);
-    setPaymentAmounts(current=>({...current,ReturnCredit:0}));
+    setPaymentAmounts(current=>({...current,ReturnCredit:0,Credit:0}));
   };
   const lookupCredit=async()=>{
     const code=codeInput.trim();
@@ -61,7 +83,7 @@ const PaymentDialog = memo(({ db = supabase }) => {
   };
 
   const updatePaymentAmount = (method, value) => {
-    setPaymentAmounts((current) => ({ ...current, [method]: value }));
+    setPaymentAmounts((current) => ({ ...current, Credit:0, [method]: value }));
     setPaymentError('');
   };
   const billError = billingMessage(billingError, taxError);
@@ -149,6 +171,19 @@ const PaymentDialog = memo(({ db = supabase }) => {
                         }}
                       />
                     </div>
+                    {selectedUser?.id && <details className="rounded-xl border p-3">
+                      <summary className="cursor-pointer font-bold">Customer udhaar</summary>
+                      {accountStatus && <p role="status" className="mt-2 text-sm">{accountStatus}</p>}
+                      {accountQuote && <div className="mt-3 space-y-2 text-sm">
+                        <p>Available credit ₹{Number(accountQuote.available).toFixed(2)}</p>
+                        <button type="button" className="rounded-lg border px-3 py-2 font-bold"
+                          disabled={isProcessing || Number(finalTotal)<=0 || Number(accountQuote.available)<Number(finalTotal)}
+                          onClick={()=>{setReturnCredit(null);setPaymentAmounts({Cash:0,UPI:0,Card:0,Credit:finalTotal});setPaymentError('');}}>
+                          Charge full bill to customer
+                        </button>
+                        {Number(paymentAmounts.Credit||0)>0 && <p role="status">Udhaar selected. No payment collected.</p>}
+                      </div>}
+                    </details>}
                     {selectedUser?.id && <details className="rounded-xl border p-3">
                       <summary className="cursor-pointer font-bold">Use return store credit</summary>
                       <div className="mt-3 flex flex-wrap gap-2">

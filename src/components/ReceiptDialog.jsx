@@ -100,7 +100,7 @@ const ReceiptDialog = memo(() => {
                 <div className="space-y-1 text-right">
                   <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Payment</p>
                   <p className="text-sm font-black uppercase text-slate-800">{lastOrderData.payment_method || 'Unavailable'}</p>
-                  <p className="text-xs font-semibold uppercase text-slate-500">{lastOrderData.payment_status || 'Unavailable'}</p>
+                  <p className="text-xs font-semibold uppercase text-slate-500">{lastOrderData.payment_status === 'credit' ? 'Outstanding · No payment collected' : lastOrderData.payment_status || 'Unavailable'}</p>
                 </div>
               </div>
 

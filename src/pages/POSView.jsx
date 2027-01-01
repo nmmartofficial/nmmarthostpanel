@@ -858,10 +858,13 @@ function POSViewContent({
       return;
     }
     const creditAmount=Number(paymentAmounts.ReturnCredit || 0);
+    const onAccount=Number(paymentAmounts.Credit || 0)>0;
+    if(onAccount && (!selectedUser?.id || Number(paymentAmounts.Credit)!==Number(finalTotal)))
+      return toast.error('Select the customer and reselect udhaar for the current bill.');
     if (creditAmount>0 && (!returnCredit || String(returnCredit.customer)!==String(selectedUser?.id) || creditAmount>returnCredit.balance)) {
       return toast.error('Verify return credit for the selected customer before taking payment.');
     }
-    const selectedPaymentMethod = creditAmount>0
+    const selectedPaymentMethod = onAccount ? 'credit' : creditAmount>0
       ? getPaymentMethod({...paymentAmounts,Cash:Math.max(0,Number(paymentAmounts.Cash||0)-changeReturn)})
       : pMethod || getPaymentMethod(paymentAmounts);
     if (!isPaymentValid) {
@@ -923,7 +926,7 @@ function POSViewContent({
           else if(previous.status!=='unknown')throw new Error('Check the previous bill before resubmitting.');
         }
         if(!orderId){
-          const {data,error}=await supabase.rpc('pos_checkout_once',{p_payload:{...checkoutPayload,transaction_id:journal.key}});
+          const {data,error}=await supabase.rpc(onAccount?'pos_credit_checkout_once':'pos_checkout_once',{p_payload:{...checkoutPayload,transaction_id:journal.key}});
           if(error)throw error;
           orderId=Number(data);
         }

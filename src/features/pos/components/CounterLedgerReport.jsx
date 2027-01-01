@@ -105,7 +105,7 @@ export default function CounterLedgerReport({db,currentUser}) {
   return <section className="space-y-4 rounded-xl border bg-white p-4">
     <style>{'@media print { body * { visibility:hidden !important } #counter-ledger-print, #counter-ledger-print * { visibility:visible !important } #counter-ledger-print { position:absolute; top:0; left:0; width:100% } }'}</style>
     <h2 className="text-xl font-black">Counter sales ledger</h2>
-    <p className="text-sm text-slate-600">Paid counter bills only · India time. HSN and GST use saved bill-line snapshots. Returns and refunds are reported separately in Daily Closing. Split payments use reconciled saved tenders. Unmatched receipts remain unverified.</p>
+    <p className="text-sm text-slate-600">Saved counter bills including customer udhaar · India time. HSN and GST use saved bill-line snapshots. Returns and refunds are reported separately in Daily Closing. Split payments use reconciled saved tenders. Unmatched receipts remain unverified.</p>
     <div className="flex flex-wrap items-end gap-3">
       <label className="text-sm font-bold">From<input type="date" value={from} onChange={e=>{setFrom(e.target.value);setSelected(null);}} className={'block '+button}/></label>
       <label className="text-sm font-bold">To<input type="date" value={to} onChange={e=>{setTo(e.target.value);setSelected(null);}} className={'block '+button}/></label>

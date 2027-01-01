@@ -115,6 +115,14 @@ export const buildAtomicCheckoutPayload = ({
     paymentMethod,
     paymentAmounts
   });
+  const onAccount = normalizedPaymentMethod === 'credit' && Number(paymentAmounts?.Credit || 0) > 0;
+  if (onAccount && (!selectedUser?.id || Number(paymentAmounts.Credit) !== Number(totalAmount)
+    || ['Cash','UPI','Card','ReturnCredit'].some(k => Number(paymentAmounts[k] || 0) !== 0))) {
+    throw new Error('Select a customer and use credit for the full bill only.');
+  }
+  if (normalizedPaymentMethod === 'credit' && !onAccount && !Number(paymentAmounts?.ReturnCredit || 0)) {
+    throw new Error('Select a customer and verify credit before billing.');
+  }
 
   const credit = Number(paymentAmounts?.ReturnCredit || 0);
   if (credit > 0 && (!selectedUser?.id || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(returnCreditCode || ''))) {
@@ -155,7 +163,7 @@ export const buildAtomicCheckoutPayload = ({
       points_discount: Number(pointsDiscount) || 0,
       manual_discount_approval_id: discountOverrideApprovalId,
       payment_method: normalizedPaymentMethod,
-      payment_status: 'paid',
+      payment_status: onAccount ? 'credit' : 'paid',
       order_status: 'delivered'
     },
     items: cart.map((item) => {
@@ -189,10 +197,10 @@ export const buildAtomicCheckoutPayload = ({
     } : null,
     coupon_code: String(couponCode || '').trim().toUpperCase() || null,
     payment: {
-      amount: Number(totalAmount),
-      received: Number(paidAmount),
-      change,
-      tenders,
+      amount: onAccount ? 0 : Number(totalAmount),
+      received: onAccount ? 0 : Number(paidAmount),
+      change: onAccount ? 0 : change,
+      tenders: onAccount ? {} : tenders,
       method: normalizedPaymentMethod,
       reference_no: referenceNo,
       ...(credit > 0 && {return_credit_code:returnCreditCode.toLowerCase()})

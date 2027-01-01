@@ -14,6 +14,10 @@ export function savedDiscountPercent(line) {
 }
 
 export function thermalTenderRows(order) {
+  if (order.payment_method === 'credit' && order.payment_status === 'credit') {
+    const amount=receiptNumber(order.total_amount);
+    return amount != null && amount > 0 ? [['Customer udhaar',amount]] : [];
+  }
   const tenders = order.receipt?.tenders ?? order.tenders;
   if (!tenders || typeof tenders !== 'object') return [];
   return [

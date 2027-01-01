@@ -101,6 +101,8 @@ BEGIN
   IF o.order_type<>'pos_counter' OR o.payment_method<>'credit' OR o.payment_status<>'credit'
     OR o.cashier_admin_user_id IS DISTINCT FROM a OR o.user_id IS NULL
     OR o.total_amount IS NULL OR o.total_amount<=0 THEN RAISE EXCEPTION 'CREDIT_INVALID_SALE'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.users u WHERE u.id=o.user_id AND u.tenant_id=t
+    AND u.company_code=c AND u.is_active IS TRUE) THEN RAISE EXCEPTION 'CREDIT_CUSTOMER_NOT_FOUND'; END IF;
   IF EXISTS(SELECT 1 FROM nm_credit.events WHERE tenant_id=t AND company_code=c AND order_id=order_key AND kind='sale')
     THEN RETURN; END IF;
   SELECT * INTO acct FROM nm_credit.accounts WHERE tenant_id=t AND company_code=c AND customer_id=o.user_id FOR UPDATE;

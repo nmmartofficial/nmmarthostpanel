@@ -53,7 +53,7 @@ export const summarizePOSPaymentAmounts = (paymentAmounts = {}, payableAmount) =
   }
 
   const amounts = {};
-  for (const method of ['Cash', 'UPI', 'Card', 'ReturnCredit']) {
+  for (const method of ['Cash', 'UPI', 'Card', 'ReturnCredit', 'Credit']) {
     const rawAmount = paymentAmounts?.[method];
     const empty = rawAmount == null || (typeof rawAmount === 'string' && !rawAmount.trim());
     const amount = empty ? 0 : Number(rawAmount);
@@ -70,7 +70,7 @@ export const summarizePOSPaymentAmounts = (paymentAmounts = {}, payableAmount) =
   }
 
   const unsupportedTender = Object.entries(paymentAmounts || {}).some(([method, amount]) => (
-    !['Cash', 'UPI', 'Card', 'ReturnCredit'].includes(method)
+    !['Cash', 'UPI', 'Card', 'ReturnCredit', 'Credit'].includes(method)
     && amount != null
     && String(amount).trim() !== ''
     && Number(amount) !== 0
@@ -85,7 +85,10 @@ export const summarizePOSPaymentAmounts = (paymentAmounts = {}, payableAmount) =
     };
   }
 
-  const paidTotal = money(new Decimal(amounts.Cash).plus(amounts.UPI).plus(amounts.Card).plus(amounts.ReturnCredit));
+  if (amounts.Credit > 0 && (amounts.Cash > 0 || amounts.UPI > 0 || amounts.Card > 0 || amounts.ReturnCredit > 0 || amounts.Credit !== payable)) {
+    return { isValid: false, error: 'INVALID_PAYMENT_METHOD', paidTotal: 0, changeReturn: 0, remainingToPay: payable };
+  }
+  const paidTotal = money(new Decimal(amounts.Cash).plus(amounts.UPI).plus(amounts.Card).plus(amounts.ReturnCredit).plus(amounts.Credit));
   if (!validTender(paidTotal)) {
     return { isValid: false, error: 'INVALID_PAYMENT_AMOUNT', paidTotal: 0, changeReturn: 0, remainingToPay: payable };
   }

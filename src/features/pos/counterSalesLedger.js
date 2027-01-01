@@ -40,7 +40,8 @@ export function summarizeCounterLedger(orders,lines) {
   for (const order of orders) {
     const status = String(order.order_status || order.status || '').toLowerCase();
     if (order.is_deleted || order.cancelled_at || ['cancelled','canceled','void','voided','failed'].includes(status)) continue;
-    if (String(order.payment_status || '').toLowerCase() !== 'paid') continue;
+    if (String(order.payment_status || '').toLowerCase() !== 'paid' &&
+      !(order.payment_status === 'credit' && order.payment_method === 'credit')) continue;
     const day = dayKey(order.created_at);
     const id = String(order.id);
     if (!day || bills.has(id)) continue;
@@ -92,6 +93,11 @@ export function summarizeCounterLedger(orders,lines) {
       if (bill.total == null) row.incomplete=true;
       else row.total+=bill.total;
       map.set(key,row);
+    }
+    if (headers.get(bill.id)?.payment_status === 'credit' && bill.total != null) {
+      const row=payments.get('Customer udhaar') || {key:'Customer udhaar',bills:0,total:0,incomplete:false};
+      row.bills++;row.total+=bill.total;payments.set(row.key,row);
+      continue;
     }
     const methods=['cash','upi','card','return_credit'];
     const amounts=methods.map(method=>toPaise(bill.tenders?.[method]));
