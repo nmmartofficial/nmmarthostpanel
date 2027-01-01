@@ -29,9 +29,20 @@ export default function CounterReturn({ bill, user, onClose, db = supabase, purp
   const [loading,setLoading]=useState(true), [busy,setBusy]=useState(false), [refresh,setRefresh]=useState(0);
   const [explanation,setExplanation]=useState('');
   const [adjustments,setAdjustments]=useState([]);
+  const [dispositionsAvailable,setDispositionsAvailable]=useState(null);
   const lock=useRef(false);
   const tenant=user.tenant_id, company=user.company_code, actor=user.id, billId=bill.id;
   const storageKey=JSON.stringify(['nm.pos.return.v1',tenant,company,actor,billId]);
+  useEffect(()=>{
+    let live=true;
+    setDispositionsAvailable(null);
+    const day=new Date().toISOString().slice(0,10);
+    Promise.resolve().then(()=>db.rpc('pos_counter_stock_audit',{
+      p_tenant_id:tenant,p_company_code:company,p_from:day,p_to:day
+    })).then(({data,error})=>{if(live)setDispositionsAvailable(!error&&Array.isArray(data));},
+      ()=>{if(live)setDispositionsAvailable(false);});
+    return ()=>{live=false;};
+  },[db,tenant,company]);
   useEffect(()=>{
     let live=true;
     try { setRequest(JSON.parse(sessionStorage.getItem(storageKey) || 'null')); }
@@ -69,9 +80,9 @@ export default function CounterReturn({ bill, user, onClose, db = supabase, purp
       }
       const lines=details.lines.filter(i=>draft[i.id]?.qty?.trim()).map(i=>({
         id:i.id,qty:draft[i.id].qty.trim(),restock:reason!=='Damaged item' && draft[i.id]?.restock===true,
-        ...(purpose==='return'&&{disposition:draft[i.id]?.disposition||''})
+        ...(purpose==='return'&&dispositionsAvailable&&{disposition:draft[i.id]?.disposition||''})
       }));
-      if(purpose==='return'&&lines.some(l=>!['sellable','damaged','discard'].includes(l.disposition) ||
+      if(purpose==='return'&&dispositionsAvailable&&lines.some(l=>!['sellable','damaged','discard'].includes(l.disposition) ||
         (reason==='Damaged item'&&l.disposition==='sellable'))){setError('Select a stock disposition for each returned item.');return;}
       if (!lines.length || lines.some(l=>!/^\d{1,9}(\.\d{1,3})?$/.test(l.qty) || Number(l.qty)<=0 ||
         Number(l.qty)>Number(details.lines.find(i=>i.id===l.id)?.remaining))) {
@@ -79,7 +90,7 @@ export default function CounterReturn({ bill, user, onClose, db = supabase, purp
       }
       if(!window.confirm('Save this return and add only the marked resalable items back to stock? No money will be sent.'))return;
       try {
-        operation={key:crypto.randomUUID(),lines,reason,...(purpose==='return'?{dispositionVersion:1}:{purpose,explanation:explanation.trim()})};
+        operation={key:crypto.randomUUID(),lines,reason,...(purpose==='return'?(dispositionsAvailable?{dispositionVersion:1}:{}):{purpose,explanation:explanation.trim()})};
         sessionStorage.setItem(storageKey,JSON.stringify(operation));
       } catch {setError('Could not store a safe retry reference. No request was sent.');return;}
       setRequest(operation);
@@ -129,7 +140,7 @@ export default function CounterReturn({ bill, user, onClose, db = supabase, purp
             <td className="p-2">{i.returned}</td><td className="p-2">{i.remaining}</td>
             <td className="p-2"><input aria-label={'Return quantity for '+i.name} inputMode="decimal" disabled={purpose==='correction'||!(Number(i.remaining)>0)}
               className="h-11 w-24 rounded border px-2" value={draft[i.id]?.qty||''} onChange={e=>update(i.id,{qty:e.target.value})}/></td>
-            <td className="p-2">{purpose==='return'?<select aria-label={'Stock condition for '+i.name}
+            <td className="p-2">{purpose==='return'&&dispositionsAvailable?<select aria-label={'Stock condition for '+i.name}
               className="min-h-11 rounded border px-2" disabled={!(Number(i.remaining)>0)}
               value={draft[i.id]?.disposition||''} onChange={e=>update(i.id,{disposition:e.target.value})}>
               <option value="">Select condition</option>{reason!=='Damaged item'&&<option value="sellable">Sellable</option>}
@@ -144,7 +155,8 @@ export default function CounterReturn({ bill, user, onClose, db = supabase, purp
           <label className="block">Reason for {purpose}<textarea className="mt-1 block w-full rounded border p-2" minLength={4} maxLength={500}
             value={explanation} onChange={e=>setExplanation(e.target.value)} required/></label>}
       </fieldset>}
-      {!result && (request || (details?.method && !loading)) && <button type="submit" disabled={busy}
+      {purpose==='return'&&dispositionsAvailable===false&&!request&&<p className="text-sm">Using existing restock controls. Detailed stock dispositions are not enabled yet.</p>}
+      {!result && (request || (details?.method && !loading)) && <button type="submit" disabled={busy||(purpose==='return'&&!request&&dispositionsAvailable===null)}
         className={style+' bg-blue-800 text-white'}>{busy?'Saving…':request?'Retry same return':'Save return'}</button>}
       {!!details?.history.length && <section aria-label="Past returns" className="border-t pt-3">
         <h3 className="font-bold">Existing returns</h3>
