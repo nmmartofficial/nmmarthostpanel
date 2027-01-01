@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {canViewCounterLedger} from '../counterSalesLedger';
+import {CreditRecoveryPanel} from './CounterOperationsReport';
 
 const btn='rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold disabled:opacity-50';
 const money=v=>Number(v).toLocaleString('en-IN',{style:'currency',currency:'INR'});
@@ -12,7 +13,11 @@ const messages={
   CREDIT_INVALID_PAYMENT:'Enter a valid payment and a reference for UPI or card.',
   CREDIT_NOT_AUTHORIZED:'Manager access required.'
 };
-export default function CustomerCreditLedger({db,currentUser}) {
+export default function CustomerCreditLedger(props) {
+  const {currentUser}=props;
+  return <ScopedCreditLedger key={JSON.stringify([currentUser?.tenant_id,currentUser?.company_code,currentUser?.id])} {...props}/>;
+}
+function ScopedCreditLedger({db,currentUser}) {
   const scope={p_tenant_id:currentUser?.tenant_id,p_company_code:currentUser?.company_code};
   const storageKey='nm-credit-pending:'+JSON.stringify([scope.p_tenant_id,scope.p_company_code,currentUser?.id]);
   const [accounts,setAccounts]=useState(null),[history,setHistory]=useState([]),[selected,setSelected]=useState('');
@@ -21,6 +26,7 @@ export default function CustomerCreditLedger({db,currentUser}) {
   const [pending,setPending]=useState(()=>{try{return JSON.parse(sessionStorage.getItem(storageKey)||'null');}catch{return null;}});
   const [version,setVersion]=useState(0);
   const [receipt,setReceipt]=useState(null);
+  const [showRecovery,setShowRecovery]=useState(false);
   const [moreBusy,setMoreBusy]=useState(false);
   const [hasMore,setHasMore]=useState(false);
   const inFlight=useRef(false);
@@ -120,6 +126,10 @@ export default function CustomerCreditLedger({db,currentUser}) {
       }}>
         {a.name} · ID {a.customer_id} · Limit {money(a.credit_limit)} · Outstanding {money(a.outstanding)}
       </button>)}{!accounts.length && <p>No credit accounts yet.</p>}</div>
+      {selected && <>
+        <button type="button" className={btn} aria-pressed={showRecovery} onClick={()=>setShowRecovery(v=>!v)}>{showRecovery?'Hide recovery report':'Credit recovery report'}</button>
+        {showRecovery&&<CreditRecoveryPanel key={selected} db={db} user={currentUser} customer={selected} refresh={version}/>}
+      </>}
       {selected && <div><h3 className="font-bold">Recent history · Customer {selected}</h3>
         {history.map(e=><div key={e.id} className="flex flex-wrap items-center gap-2 border-b py-2">
           <span>{new Date(e.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · {e.kind} · {money(e.amount)} · Balance {money(e.balance_after)} · {e.reason}</span>

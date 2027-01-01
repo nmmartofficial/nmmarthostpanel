@@ -1,8 +1,10 @@
 import React,{useEffect,useState} from 'react';
 import {loadCostReport} from '../counterCostReport';
+import CounterReportExport,{useCounterPrintRegion} from './CounterReportExport';
 
 const money=n=>n==null?'Unavailable':(n/100).toLocaleString('en-IN',{style:'currency',currency:'INR'});
 export default function CounterCostReport({db,user,from,to,refresh}) {
+  const region=useCounterPrintRegion();
   const [rows,setRows]=useState(null),[error,setError]=useState(''),[version,setVersion]=useState(0);
   const [product,setProduct]=useState(''),[cost,setCost]=useState(''),[confirmed,setConfirmed]=useState(false);
   const [message,setMessage]=useState(''),[saving,setSaving]=useState(false);
@@ -39,8 +41,9 @@ export default function CounterCostReport({db,user,from,to,refresh}) {
     </form>
     {error&&<p role="alert">{error}</p>}
     {!rows&&!error&&<p role="status">Loading cost report…</p>}
+    {rows&&!error&&<CounterReportExport title="Gross profit before returns" filename={'nmmart-cost-'+from+'-'+to} from={from} to={to} region={region} headers={['Product', 'Quantity', 'Verified revenue (INR)', 'COGS (INR)', 'Gross profit (INR)', 'Margin %', 'Unverified lines']} rows={rows.map(r=>[r.name,r.quantity,r.unverified?null:r.revenue/100,r.unverified?null:r.cost/100,r.profit==null?null:r.profit/100,r.margin,r.unverified])}/>}
     {rows&&<><p className="font-bold">Gross profit {complete?money(revenue-costTotal):'Unavailable — incomplete cost coverage'}</p>
-      <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>
+      <div id={region} className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>
         {['Product','Qty','Verified revenue','COGS','Gross profit','Margin','Unverified lines'].map(h=><th key={h} className="border-b p-2">{h}</th>)}
       </tr></thead><tbody>{rows.map(r=><tr key={r.id} className="border-b">
         {[(r.name+' · ID '+r.id),r.quantity,r.unverified?'Incomplete':money(r.revenue),r.unverified?'Unavailable':money(r.cost),

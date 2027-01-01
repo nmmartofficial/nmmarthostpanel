@@ -62,7 +62,7 @@ export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed 
     data.items.map(row=>[row.name,row.quantity,row.missingLineAmounts?'Incomplete':row.linePaise/100]));
   if (ledgerOpen && canViewCounterLedger(currentUser)) return <section className="mx-auto max-w-6xl space-y-4 p-4">
     <button type="button" className={button} onClick={()=>setLedgerOpen(false)}>← Back to Touch Sale Reports</button>
-    <CounterLedgerReport db={supabase} currentUser={currentUser}/>
+    <CounterLedgerReport key={JSON.stringify([currentUser?.tenant_id,currentUser?.company_code,currentUser?.id,currentUser?.role])} db={supabase} currentUser={currentUser}/>
   </section>;
   if (creditOpen && canViewCounterLedger(currentUser)) return <section className="mx-auto max-w-6xl space-y-4 p-4">
     <button type="button" className={button} onClick={()=>setCreditOpen(false)}>← Back to Touch Sale Reports</button>

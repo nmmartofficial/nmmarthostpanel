@@ -5,11 +5,12 @@ import {canViewCounterLedger,ledgerWindow,loadCounterLedger,paymentTenderLabel} 
 import CounterStockAudit from './CounterStockAudit';
 import CounterCostReport from './CounterCostReport';
 import CounterTaxReport from './CounterTaxReport';
+import CounterOperationsReport from './CounterOperationsReport';
 import {canViewCosts} from '../counterCostReport';
 
 const money=n=>n==null?'Unavailable':(n/100).toLocaleString('en-IN',{style:'currency',currency:'INR'});
 const button='rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold disabled:opacity-50';
-const views=[['bills','Bill-wise'],['hours','Hour-wise'],['days','Day-wise'],['months','Month / year'],['items','Item-wise'],['brand','Brand-wise'],['category','Category-wise'],['subcategory','Subcategory-wise'],['hsn','HSN / GST'],['tax','Tax breakdown'],['payments','Payment-wise'],['discounts','Discounts'],['reconcile','Bill reconciliation'],['stock','Stock audit'],['cost','Gross profit']];
+const views=[['bills','Bill-wise'],['hours','Hour-wise'],['days','Day-wise'],['months','Month / year'],['items','Item-wise'],['brand','Brand-wise'],['category','Category-wise'],['subcategory','Subcategory-wise'],['hsn','HSN / GST'],['tax','Tax breakdown'],['payments','Payment-wise'],['discounts','Discounts'],['offers','Offer / coupon evidence'],['returns','Returns / pending refunds'],['reconcile','Bill reconciliation'],['stock','Stock audit'],['cost','Gross profit']];
 const groupViews = ['brand','category','subcategory'];
 const productHeaders = ['Product','Saved barcode','Bills','Quantity','Saved line amount'];
 const productRows = items => items.map(r=>[r.name,r.barcodeConflict?'Multiple saved values':r.barcode||'Unavailable',
@@ -40,7 +41,7 @@ export default function CounterLedgerReport({db,currentUser}) {
   const active=result?.key===key?result:null;
   const valid=Boolean(ledgerWindow(from,to));
   useEffect(()=>{
-    if (!allowed || !valid || ['stock','cost','tax'].includes(view)) return;
+    if (!allowed || !valid || ['stock','cost','tax','returns'].includes(view)) return;
     let cancelled=false;
     loadCounterLedger(db,currentUser,from,to,()=>cancelled).then(
       data=>{if(!cancelled)setResult({key,data});},
@@ -146,9 +147,11 @@ export default function CounterLedgerReport({db,currentUser}) {
     {valid&&view==='stock'&&<CounterStockAudit key={JSON.stringify([currentUser.tenant_id,currentUser.company_code,currentUser.id,from,to,refresh])} user={currentUser} from={from} to={to} refresh={refresh}/>}
     {valid&&view==='cost'&&canViewCosts(currentUser)&&<CounterCostReport key={JSON.stringify([currentUser.tenant_id,currentUser.company_code,currentUser.id])} db={db} user={currentUser} from={from} to={to} refresh={refresh}/>}
     {valid&&view==='tax'&&<CounterTaxReport key={JSON.stringify([currentUser.tenant_id,currentUser.company_code,currentUser.id,from,to,refresh])} db={db} user={currentUser} from={from} to={to} refresh={refresh}/>}
-    {valid && !['stock','cost','tax'].includes(view) && !active && <p role="status">Loading ledger…</p>}
-    {!['stock','cost','tax'].includes(view)&&active?.error && <p role="alert">{active.error}</p>}
-    {!['stock','cost','tax'].includes(view)&&data && <>
+    {valid && !['stock','cost','tax','returns'].includes(view) && !active && <p role="status">Loading ledger…</p>}
+    {!['stock','cost','tax','returns'].includes(view)&&active?.error && <p role="alert">{active.error}</p>}
+    {valid&&view==='returns'&&<CounterOperationsReport db={db} user={currentUser} type="returns" from={from} to={to} refresh={refresh}/>}
+    {valid&&view==='offers'&&data&&<CounterOperationsReport db={db} user={currentUser} type="offers" bills={data.bills} from={from} to={to} refresh={refresh}/>}
+    {!['stock','cost','tax','returns','offers'].includes(view)&&data && <>
       <p className="font-bold">{data.bills.length} saved counter bills · Total {data.bills.some(b=>b.total==null)?'Unavailable':money(data.bills.reduce((n,b)=>n+b.total,0))}</p>
       {view==='reconcile' && <p className="text-sm text-slate-600">Differences compare saved bill totals, GST and discounts with saved lines. Incomplete records need review. This report makes no corrections.</p>}
       {groupViews.includes(view) && <p role="status" className="text-sm text-slate-600">

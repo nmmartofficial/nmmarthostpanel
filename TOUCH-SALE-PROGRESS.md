@@ -25,9 +25,11 @@ The older STEP documents retain their original checkpoints.
 | 33 | Candidate / tested locally | Separate Touch Sale Reports shows hour, day, month and calendar year in IST. Yearly returns use non-overlapping monthly reads and withhold net totals if coverage is incomplete. Hourly rows show gross billed sales only; accepted returns have verified day totals. |
 | 34 | Candidate / tested locally | Product rows use stable IDs and saved barcode, quantities and amounts. Brand/category/subcategory rows drill down to products with current Product Master classifications. Unknown and unavailable mappings stay visible; historical classification snapshots are not fabricated. |
 | 35 | Candidate / tested locally | Reconciled tender totals, one count per bill mode, and separate split-bill details. Cash excludes change; Wallet, Return Store Credit and Udhaar stay separate. Missing or mismatched settlement remains unverified. |
-| 36 | Panel implemented / candidate | Credit and recovery reports; final verification is tracked separately. |
-| 37–38 | Partial | GST/HSN, discounts, returns and exports exist. Profit, offer and full dashboard coverage remain. |
-| 39–40 | Pending final review | Security, regression, staging end-to-end acceptance, backup and owner-authorized deployment remain. |
+| 36 | Release candidate | Customer recovery by IST date and tender from scoped existing credit ledger. Repayments are not new sales. |
+| 37 | Release candidate / limited | Read-only accepted returns and pending refunds, and saved offer/combo/coupon evidence, alongside existing GST/HSN, stock and verified pre-return gross profit. Fiscal posting and missing historical costs are not inferred. |
+| 38 | Release candidate | CSV, Excel, PDF, print and internal JSON for recovery, returns, offer, tax, cost and complete stock audit views. GST JSON is not a portal filing. |
+| 39 | Regression and boundaries | Required suites cover checkout isolation, report scopes, amounts, export escaping and rejection of incomplete coverage. Authenticated production device and financial acceptance are separate. |
+| 40 | Release gates | Read-only Admin reporting and finance/stock changes have separate release decisions. The production backup requires a proven isolated restore before financial/schema release. See qa/touch-sale-release.md. |
 
 ## Candidate SQL order
 
