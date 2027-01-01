@@ -127,8 +127,25 @@ try{
  assert.deepEqual(await one("select pos_wallet_refund(1,'NM',$1) v",[walletRefund]),walletRefundResult);
  assert.equal(Number(await one('select balance v from wallet_master where user_id=201')),150);
  assert.equal(Number(await one('select count(*) v from wallet_transactions')),2);
- const closed=await one("select pos_cashier_shift_close($1,1000,$2,'NM',1) v",[shift,uid(92)]);
- assert.equal(closed.expected_cash,1000);
+ const stockHash=await one("select md5(replace(pg_get_functiondef('nm_settlement.place_pos_order_v2(jsonb)'::regprocedure),chr(13),'')) v");
+ await db.exec(file('../touch-sale-stock-audit/stock-audit.sql').replace('506e76a2087fcf9d332bc07367341590',stockHash));
+ await db.exec('alter table inventory_logs alter column created_at set default now()');
+ const damagedBill=await submit(13,{cash:200,qty:2});
+ const damagedLine=await lineFor(damagedBill);
+ const stockBefore=Number(await one('select stock v from products where id=101'));
+ const disposition=(key,kind,reason='Customer return')=>one("select pos_counter_return_disposition_save(1,'NM',$1,$2::jsonb,$3,$4) v",
+   [damagedBill,JSON.stringify([{id:damagedLine,qty:'1',disposition:kind}]),reason,uid(key)]);
+ const damaged=await disposition(804,'damaged','Damaged item');
+ assert.deepEqual(await disposition(804,'damaged','Damaged item'),damaged);
+ await assert.rejects(disposition(804,'discard','Damaged item'),/REQUEST_CONFLICT/);
+ assert.equal(Number(await one('select stock v from products where id=101')),stockBefore);
+ await disposition(805,'sellable');
+ assert.equal(Number(await one('select stock v from products where id=101')),stockBefore+1);
+ const audit=await one("select pos_counter_stock_audit(1,'NM',current_date,current_date) v");
+ assert.ok(audit.some(x=>x.kind==='damaged' && x.status==='Non-sellable'));
+ assert.ok(audit.some(x=>x.kind==='pos_return' && x.status==='Matched'));
+ const closed=await one("select pos_cashier_shift_close($1,1200,$2,'NM',1) v",[shift,uid(92)]);
+ assert.equal(closed.expected_cash,1200);
  await auth(2);
  await assert.rejects(one("select pos_refunds_list(1,'NM') v"),/NOT_AUTHORIZED/);
  await auth(3);

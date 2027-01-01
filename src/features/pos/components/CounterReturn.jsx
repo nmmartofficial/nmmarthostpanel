@@ -17,6 +17,7 @@ const errors = {
   POS_ADJUSTMENT_CONFLICT:'This request conflicts with an existing adjustment. Review the bill history.',
   POS_CORRECTION_REQUIRES_FULL_BILL:'Full correction requires an untouched original bill. Use a regular return for remaining items.',
   POS_EXCHANGE_CUSTOMER_REQUIRED:'Exchange requires an active customer on the original bill.'
+  ,POS_DISPOSITION_INVALID:'Select sellable, damaged or discard for each returned item.'
 };
 const style = 'min-h-11 rounded-lg border border-slate-300 px-3 font-bold disabled:opacity-50';
 const refundLabels={pending:'Refund pending',refunded:'Refund recorded',credited:'Store credit issued',not_required:'No refund required'};
@@ -67,15 +68,18 @@ export default function CounterReturn({ bill, user, onClose, db = supabase, purp
         setError('Enter a reason of 4–500 characters.');return;
       }
       const lines=details.lines.filter(i=>draft[i.id]?.qty?.trim()).map(i=>({
-        id:i.id,qty:draft[i.id].qty.trim(),restock:reason!=='Damaged item' && draft[i.id]?.restock===true
+        id:i.id,qty:draft[i.id].qty.trim(),restock:reason!=='Damaged item' && draft[i.id]?.restock===true,
+        ...(purpose==='return'&&{disposition:draft[i.id]?.disposition||''})
       }));
+      if(purpose==='return'&&lines.some(l=>!['sellable','damaged','discard'].includes(l.disposition) ||
+        (reason==='Damaged item'&&l.disposition==='sellable'))){setError('Select a stock disposition for each returned item.');return;}
       if (!lines.length || lines.some(l=>!/^\d{1,9}(\.\d{1,3})?$/.test(l.qty) || Number(l.qty)<=0 ||
         Number(l.qty)>Number(details.lines.find(i=>i.id===l.id)?.remaining))) {
         setError('Enter a quantity up to the remaining quantity (maximum 3 decimals).');return;
       }
       if(!window.confirm('Save this return and add only the marked resalable items back to stock? No money will be sent.'))return;
       try {
-        operation={key:crypto.randomUUID(),lines,reason,...(purpose!=='return'&&{purpose,explanation:explanation.trim()})};
+        operation={key:crypto.randomUUID(),lines,reason,...(purpose==='return'?{dispositionVersion:1}:{purpose,explanation:explanation.trim()})};
         sessionStorage.setItem(storageKey,JSON.stringify(operation));
       } catch {setError('Could not store a safe retry reference. No request was sent.');return;}
       setRequest(operation);
@@ -83,7 +87,7 @@ export default function CounterReturn({ bill, user, onClose, db = supabase, purp
     lock.current=true;setBusy(true);setError('');
     try {
       const args={p_tenant_id:tenant,p_company_code:company,p_order_id:billId,p_lines:operation.lines,p_request:operation.key};
-      const {data,error:failure}=await db.rpc(operation.purpose?'pos_counter_adjustment_save':'pos_counter_return_save',
+      const {data,error:failure}=await db.rpc(operation.purpose?'pos_counter_adjustment_save':operation.dispositionVersion?'pos_counter_return_disposition_save':'pos_counter_return_save',
         operation.purpose?{...args,p_purpose:operation.purpose,p_explanation:operation.explanation}:{...args,p_reason:operation.reason});
       if(failure) throw failure;
       if(!/^[1-9]\d*$/.test(data?.id) || data?.amount==null || !refundLabels[data.refund_status]) {
@@ -119,15 +123,20 @@ export default function CounterReturn({ bill, user, onClose, db = supabase, purp
       {details?.method && !result && !request && <fieldset disabled={loading||busy} className="space-y-3">
         <p>Original payment: <strong className="uppercase">{details.method}</strong>. Saving records the return and any refund due. It does not send money.</p>
         <div className="max-h-80 overflow-auto rounded border"><table className="w-full text-left text-sm">
-          <thead><tr>{['Item','Sold','Returned','Remaining','Return qty','Restock'].map(h=><th key={h} scope="col" className="p-2">{h}</th>)}</tr></thead>
+          <thead><tr>{['Item','Sold','Returned','Remaining','Return qty',purpose==='return'?'Stock condition':'Restock'].map(h=><th key={h} scope="col" className="p-2">{h}</th>)}</tr></thead>
           <tbody>{details.lines.map(i=><tr key={i.id} className="border-t">
             <td className="p-2 font-semibold">{i.name}</td><td className="p-2">{i.sold}</td>
             <td className="p-2">{i.returned}</td><td className="p-2">{i.remaining}</td>
             <td className="p-2"><input aria-label={'Return quantity for '+i.name} inputMode="decimal" disabled={purpose==='correction'||!(Number(i.remaining)>0)}
               className="h-11 w-24 rounded border px-2" value={draft[i.id]?.qty||''} onChange={e=>update(i.id,{qty:e.target.value})}/></td>
-            <td className="p-2"><label className="flex min-h-11 items-center gap-2"><input type="checkbox"
+            <td className="p-2">{purpose==='return'?<select aria-label={'Stock condition for '+i.name}
+              className="min-h-11 rounded border px-2" disabled={!(Number(i.remaining)>0)}
+              value={draft[i.id]?.disposition||''} onChange={e=>update(i.id,{disposition:e.target.value})}>
+              <option value="">Select condition</option>{reason!=='Damaged item'&&<option value="sellable">Sellable</option>}
+              <option value="damaged">Damaged</option><option value="discard">Discard</option>
+            </select>:<label className="flex min-h-11 items-center gap-2"><input type="checkbox"
               checked={reason!=='Damaged item' && draft[i.id]?.restock===true} disabled={!(Number(i.remaining)>0) || reason==='Damaged item'}
-              onChange={e=>update(i.id,{restock:e.target.checked})}/> Resalable</label></td>
+              onChange={e=>update(i.id,{restock:e.target.checked})}/> Resalable</label>}</td>
           </tr>)}</tbody>
         </table></div>
         {purpose==='return'?<label className="flex items-center gap-2">Reason <select value={reason} className={style} onChange={e=>setReason(e.target.value)}>
