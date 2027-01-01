@@ -1,0 +1,142 @@
+import React, {useEffect,useMemo,useState} from 'react';
+import {dayKey,shiftDay} from '../../../utils/reporting';
+import {downloadAdminReportCsv} from '../../../utils/adminReportCsv';
+import {canViewCounterLedger,ledgerWindow,loadCounterLedger} from '../counterSalesLedger';
+
+const money=n=>n==null?'Unavailable':(n/100).toLocaleString('en-IN',{style:'currency',currency:'INR'});
+const button='rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold disabled:opacity-50';
+const views=[['bills','Bill-wise'],['hours','Hour-wise'],['days','Day-wise'],['months','Month / year'],['items','Item-wise'],['hsn','HSN / GST'],['payments','Payment-wise'],['discounts','Discounts']];
+const dateTime=value=>new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
+
+function downloadJson(name,data) {
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+
+export default function CounterLedgerReport({db,currentUser}) {
+  const today=dayKey(new Date());
+  const [from,setFrom]=useState(today.slice(0,7)+'-01');
+  const [to,setTo]=useState(today);
+  const [view,setView]=useState('bills');
+  const [search,setSearch]=useState('');
+  const [refresh,setRefresh]=useState(0);
+  const [result,setResult]=useState(null);
+  const [selected,setSelected]=useState(null);
+  const [limit,setLimit]=useState(100);
+  const [exportError,setExportError]=useState('');
+  const allowed=canViewCounterLedger(currentUser);
+  const key=JSON.stringify([currentUser?.tenant_id,currentUser?.company_code,currentUser?.id,from,to,refresh,allowed]);
+  const active=result?.key===key?result:null;
+  const valid=Boolean(ledgerWindow(from,to));
+  useEffect(()=>{
+    if (!allowed || !valid) return;
+    let cancelled=false;
+    loadCounterLedger(db,currentUser,from,to,()=>cancelled).then(
+      data=>{if(!cancelled)setResult({key,data});},
+      ()=>{if(!cancelled)setResult({key,error:'Report could not be loaded. Check access and refresh.'});}
+    );
+    return ()=>{cancelled=true;};
+  },[db,currentUser,from,to,key,allowed,valid]);
+  const data=active?.data;
+  const table=useMemo(()=>{
+    if (!data) return {headers:[],rows:[]};
+    if (view==='bills') return {headers:['Bill','Date (IST)','Payment','Total','Discount','GST'],
+      rows:data.bills.map(b=>[b.number,dateTime(b.createdAt),b.payment,money(b.total),money(b.discount),money(b.gst)])};
+    if (view==='hsn') return {headers:['HSN','GST %','Quantity','Taxable','GST','Line total','Coverage'],
+      rows:data.hsn.map(r=>[r.hsn||'Unavailable',r.rate??'Unavailable',r.quantity,
+        r.incomplete?'Review required':money(r.taxable),r.incomplete?'Review required':money(r.gst),
+        r.incomplete?'Review required':money(r.total),r.incomplete?'Incomplete':'Saved snapshots'])};
+    if (view==='items') return {headers:['Item','Quantity','Line total'],rows:data.items.map(r=>
+      [r.name,r.quantity,r.incomplete?'Unavailable':money(r.total)])};
+    if (view==='payments') return {headers:['Verified tender','Bills using tender','Collected amount'],
+      rows:data.payments.map(r=>[r.key,r.bills,r.incomplete?'Unavailable':money(r.total)])};
+    if (view==='discounts') return {headers:['Bill','Date (IST)','Discount'],
+      rows:data.bills.filter(b=>b.discount==null || b.discount>0).map(b=>[b.number,b.day,money(b.discount)])};
+    if (view==='hours' || view==='days') {
+      const groups=new Map();
+      for (const b of data.bills) {
+        const period=view==='days'?b.day:b.day+' '+new Intl.DateTimeFormat('en-GB',{
+          timeZone:'Asia/Kolkata',hour:'2-digit',hourCycle:'h23'}).format(new Date(b.createdAt))+':00';
+        const row=groups.get(period)||{bills:0,total:0,incomplete:false};
+        row.bills++;if(b.total==null)row.incomplete=true;else row.total+=b.total;
+        groups.set(period,row);
+      }
+      return {headers:['Period (IST)','Bills','Billed total'],rows:[...groups].sort(([a],[b])=>b.localeCompare(a))
+        .map(([period,r])=>[period,r.bills,r.incomplete?'Unavailable':money(r.total)])};
+    }
+    const years=new Map();
+    for (const r of data.months) {
+      const year=r.key.slice(0,4), y=years.get(year)||{bills:0,total:0,incomplete:false};
+      y.bills+=r.bills;y.total+=r.total;y.incomplete ||= r.incomplete;years.set(year,y);
+    }
+    return {headers:['Period','Bills','Billed total'],rows:[
+      ...[...years].map(([y,r])=>[y+' · year',r.bills,r.incomplete?'Unavailable':money(r.total)]),
+      ...data.months.map(r=>[r.key,r.bills,r.incomplete?'Unavailable':money(r.total)])]};
+  },[data,view]);
+  const filtered=table.rows.map((row,index)=>({row,index})).filter(({row})=>
+    row.some(cell=>String(cell).toLowerCase().includes(search.trim().toLowerCase())));
+  const exportFile=async format=>{
+    setExportError('');
+    try {
+      const rows=filtered.map(r=>r.row), name='touch-sale-'+view+'-'+from+'-'+to;
+      if(format==='csv') downloadAdminReportCsv(name+'.csv',table.headers,rows);
+      if(format==='json') downloadJson(name+'.json',{from,to,zone:'Asia/Kolkata',view,
+        rows:view==='bills'?filtered.map(r=>data.bills[r.index]):rows});
+      if(format==='xlsx') {
+        const XLSX=await import('xlsx');
+        const book=XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([table.headers,...rows]),'Report');
+        XLSX.writeFile(book,name+'.xlsx');
+      }
+      if(format==='pdf') {
+        const [{jsPDF},{default:autoTable}]=await Promise.all([import('jspdf'),import('jspdf-autotable')]);
+        const doc=new jsPDF({orientation:'landscape'});
+        doc.text('NM Mart - '+view+' - '+from+' to '+to,14,14);
+        autoTable(doc,{head:[table.headers],body:rows.map(r=>r.map(v=>String(v).replaceAll('₹','INR '))),startY:20});
+        doc.save(name+'.pdf');
+      }
+    } catch {setExportError('Export failed. Please try again.');}
+  };
+  if (!allowed) return <p role="alert">Manager access required.</p>;
+  return <section className="space-y-4 rounded-xl border bg-white p-4">
+    <style>{'@media print { body * { visibility:hidden !important } #counter-ledger-print, #counter-ledger-print * { visibility:visible !important } #counter-ledger-print { position:absolute; top:0; left:0; width:100% } }'}</style>
+    <h2 className="text-xl font-black">Counter sales ledger</h2>
+    <p className="text-sm text-slate-600">Paid counter bills only · India time. HSN and GST use saved bill-line snapshots. Returns and refunds are reported separately in Daily Closing. Split payments use reconciled saved tenders. Unmatched receipts remain unverified.</p>
+    <div className="flex flex-wrap items-end gap-3">
+      <label className="text-sm font-bold">From<input type="date" value={from} onChange={e=>{setFrom(e.target.value);setSelected(null);}} className={'block '+button}/></label>
+      <label className="text-sm font-bold">To<input type="date" value={to} onChange={e=>{setTo(e.target.value);setSelected(null);}} className={'block '+button}/></label>
+      <button className={button} onClick={()=>{setFrom(today);setTo(today);setSelected(null);}}>Today</button>
+      <button className={button} onClick={()=>{setFrom(today.slice(0,7)+'-01');setTo(today);setSelected(null);}}>This month</button>
+      <button className={button} onClick={()=>setRefresh(n=>n+1)}>Refresh</button>
+    </div>
+    <div className="flex flex-wrap gap-2">{views.map(([id,label])=><button key={id} className={button+(id===view?' bg-blue-100':'')}
+      aria-pressed={id===view} onClick={()=>{setView(id);setSearch('');setSelected(null);setLimit(100);}}>{label}</button>)}</div>
+    {!valid && <p role="alert">Choose valid dates within 366 days.</p>}
+    {valid && !active && <p role="status">Loading ledger…</p>}
+    {active?.error && <p role="alert">{active.error}</p>}
+    {data && <>
+      <p className="font-bold">{data.bills.length} paid bills · Total {data.bills.some(b=>b.total==null)?'Unavailable':money(data.bills.reduce((n,b)=>n+b.total,0))}</p>
+      <input aria-label="Search report" placeholder="Search report" className={button} value={search} onChange={e=>{setSearch(e.target.value);setLimit(100);}}/>
+      <div className="flex flex-wrap gap-2">{['csv','xlsx','pdf','json'].map(f=><button key={f} className={button} disabled={!filtered.length} onClick={()=>exportFile(f)}>Export {f.toUpperCase()}</button>)}
+        <button className={button} onClick={()=>window.print()}>Print</button></div>
+      {exportError && <p role="alert">{exportError}</p>}
+      <div id="counter-ledger-print">
+        <h3 className="mb-2 font-bold">{views.find(v=>v[0]===view)?.[1]} · {from} to {to}</h3>
+        <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{table.headers.map(h=><th key={h} className="border-b p-2 text-left">{h}</th>)}</tr></thead>
+          <tbody>{filtered.map(({row,index},i)=><tr key={index} className={'border-b '+(i>=limit?'hidden print:table-row':'')}>
+            {row.map((cell,j)=><td key={j} className="p-2">{j===0 && view==='bills'?
+              <button className="font-bold text-blue-800 underline" onClick={()=>setSelected(data.bills[index])}>{cell}</button>:cell}</td>)}
+          </tr>)}</tbody></table></div>
+        {!filtered.length && <p>No matching records.</p>}
+        {selected && view==='bills' && <div className="mt-4 rounded border p-3">
+          <h4 className="font-bold">Bill {selected.number}</h4>
+          <button className={button+' my-2 print:hidden'} onClick={()=>setSelected(null)}>Close details</button>
+          {!selected.lines.length && <p>Saved item details unavailable.</p>}
+          {selected.lines.map(l=><p key={l.id}>{l.name} · Qty {l.quantity??'—'} · HSN {l.hsn||'Unavailable'} · GST {money(l.gst)} · {money(l.total)}</p>)}
+        </div>}
+      </div>
+      {filtered.length>limit && <button className={button} onClick={()=>setLimit(n=>n+100)}>Show more</button>}
+    </>}
+  </section>;
+}

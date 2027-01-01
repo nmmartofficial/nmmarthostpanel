@@ -1,0 +1,129 @@
+import {dayKey,shiftDay} from '../../utils/reporting.js';
+
+export const canViewCounterLedger = user =>
+  ['admin','super_admin','manager'].includes(String(user?.role || '').toLowerCase())
+  && user?.tenant_id != null && Boolean(user?.company_code);
+
+// PostgreSQL numeric values may arrive as strings. Preserve missing values.
+export function toPaise(value) {
+  if (value == null || String(value).trim() === '' || !/^-?\d+(\.\d+)?$/.test(String(value))) return null;
+  const n = Math.round((Number(value) + Number.EPSILON) * 100);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+export function ledgerWindow(from,to) {
+  if (!from || !to || dayKey(from)!==from || dayKey(to)!==to || from>to) return null;
+  if ((Date.parse(to)-Date.parse(from))/86400000 > 366) return null;
+  return {start:from+'T00:00:00+05:30',end:shiftDay(to,1)+'T00:00:00+05:30'};
+}
+
+export function summarizeCounterLedger(orders,lines) {
+  const bills = new Map(), hsn = new Map(), items = new Map(), months = new Map(), payments = new Map();
+  const seen = new Set();
+  for (const order of orders) {
+    const status = String(order.order_status || order.status || '').toLowerCase();
+    if (order.is_deleted || order.cancelled_at || ['cancelled','canceled','void','voided','failed'].includes(status)) continue;
+    if (String(order.payment_status || '').toLowerCase() !== 'paid') continue;
+    const day = dayKey(order.created_at);
+    const id = String(order.id);
+    if (!day || bills.has(id)) continue;
+    bills.set(id,{id,number:order.order_number || id,day,createdAt:order.created_at,
+      cashier:order.cashier_admin_user_id ?? null,shift:order.cashier_shift_id ?? null,
+      payment:order.payment_method || 'Unknown',total:toPaise(order.total_amount),
+      discount:toPaise(order.discount),gst:toPaise(order.total_gst),cess:toPaise(order.cess_amount),
+      tenders:order.tenders ?? null,lines:[]});
+  }
+  for (const line of lines) {
+    const bill=bills.get(String(line.order_id));
+    const id=String(line.id);
+    if (!bill || line.id == null || seen.has(id)) continue;
+    seen.add(id);
+    const total=toPaise(line.total), gst=toPaise(line.gst_amount);
+    const rate=line.gst_percent == null || String(line.gst_percent).trim()==='' ? null : Number(line.gst_percent);
+    const hsnCode=String(line.hsn_code_snapshot || '').trim() || null;
+    const rawQty=line.quantity ?? line.qty;
+    const qty=rawQty == null || String(rawQty).trim()==='' ? null : Number(rawQty);
+    const item={id,productId:line.product_id ?? null,name:line.product_name || 'Unknown item',
+      quantity:qty != null && Number.isFinite(qty) ? qty : null,hsn:hsnCode,
+      gstRate:Number.isFinite(rate) ? rate : null,total,gst,
+      barcode:line.pos_barcode || null,mrp:toPaise(line.pos_mrp),discount:toPaise(line.discount_amount),
+      taxable:total != null && gst != null && bill.cess===0 && total >= gst ? total-gst : null};
+    bill.lines.push(item);
+    const hkey=JSON.stringify([item.hsn,item.gstRate]);
+    const hr=hsn.get(hkey) || {hsn:item.hsn,rate:item.gstRate,quantity:0,total:0,gst:0,taxable:0,incomplete:false};
+    hr.quantity+=item.quantity ?? 0;
+    for (const key of ['total','gst','taxable']) {
+      if (item[key] == null) hr.incomplete=true;
+      else hr[key]+=item[key];
+    }
+    if (!item.hsn || item.gstRate == null || item.quantity == null) hr.incomplete=true;
+    hsn.set(hkey,hr);
+    const ikey=String(item.productId ?? item.name);
+    const ir=items.get(ikey) || {id:ikey,name:item.name,quantity:0,total:0,incomplete:false};
+    ir.quantity+=item.quantity ?? 0;
+    if (total == null || item.quantity == null) ir.incomplete=true;
+    else ir.total+=total;
+    items.set(ikey,ir);
+  }
+  for (const bill of bills.values()) {
+    const month=bill.day.slice(0,7);
+    for (const [map,key] of [[months,month]]) {
+      const row=map.get(key) || {key,bills:0,total:0,incomplete:false};
+      row.bills++;
+      if (bill.total == null) row.incomplete=true;
+      else row.total+=bill.total;
+      map.set(key,row);
+    }
+    const methods=['cash','upi','card','return_credit'];
+    const amounts=methods.map(method=>toPaise(bill.tenders?.[method]));
+    const verified=bill.total != null && amounts.every(n=>n!=null && n>=0)
+      && amounts.reduce((a,b)=>a+b,0)===bill.total;
+    if (!verified) {
+      const row=payments.get('Unreconciled') || {key:'Unreconciled',bills:0,total:0,incomplete:true};
+      row.bills++;payments.set(row.key,row);
+    } else methods.forEach((method,i)=>{
+      if (!amounts[i]) return;
+      const row=payments.get(method) || {key:method,bills:0,total:0,incomplete:false};
+      row.bills++;row.total+=amounts[i];payments.set(method,row);
+    });
+  }
+  return {bills:[...bills.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
+    hsn:[...hsn.values()],items:[...items.values()].sort((a,b)=>b.quantity-a.quantity),
+    months:[...months.values()].sort((a,b)=>b.key.localeCompare(a.key)),payments:[...payments.values()]};
+}
+
+export async function loadCounterLedger(db,user,from,to,cancelled=()=>false) {
+  const window=ledgerWindow(from,to);
+  if (!canViewCounterLedger(user) || !window) throw new Error('Report access or dates invalid');
+  const scope={p_tenant_id:user.tenant_id,p_company_code:user.company_code};
+  const call=async(name,args)=>{
+    if (cancelled()) throw new Error('Report cancelled');
+    const {data,error}=await db.rpc(name,{...scope,...args});
+    if (error) throw error;
+    return data;
+  };
+  const orders=[], lines=[];
+  let before=null;
+  while (!cancelled()) {
+    const page=await call('pos_saved_bills',{p_from:from,p_to:to,p_search:'',p_before:before});
+    if (!Array.isArray(page) || page.length>51) throw new Error('Invalid bill page');
+    const batch=page.slice(0,50);
+    for (let i=0;i<batch.length;i+=8) {
+      const invoices=await Promise.all(batch.slice(i,i+8).map(row=>{
+        if (!/^[1-9]\d*$/.test(String(row.id))) throw new Error('Invalid bill ID');
+        return call('pos_saved_bill_invoice',{p_order_id:row.id});
+      }));
+      for (let j=0;j<invoices.length;j++) {
+        const invoice=invoices[j], expected=batch[i+j].id;
+        if (!invoice || String(invoice.id)!==String(expected) || !Array.isArray(invoice.items)) throw new Error('Incomplete invoice');
+        orders.push(invoice);
+        lines.push(...invoice.items.map(item=>({...item,order_id:invoice.id})));
+      }
+    }
+    if (page.length<=50) return summarizeCounterLedger(orders,lines);
+    const next=batch.at(-1)?.id;
+    if (!/^[1-9]\d*$/.test(String(next)) || (before!=null && BigInt(next)>=BigInt(before))) throw new Error('Invalid bill cursor');
+    before=next;
+  }
+  throw new Error('Report cancelled');
+}
