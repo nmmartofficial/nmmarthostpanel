@@ -51,6 +51,7 @@ import {
 import { savePOSLayoutSettingsToSupabase } from '../features/pos/settings/posLayoutSettingsBackend';
 
 import { reserveRequest } from '../utils/pos/retryJournal';
+import { readPendingShiftClose, markPendingShiftClose, clearPendingShiftClose, confirmedShiftOperation, shiftCloseTarget } from '../utils/pos/cashierShiftRecovery';
 import { switchHeldCart } from '../utils/pos/heldCartSwitch';
 import {getPendingCheckout,reserveCheckoutAttempt,clearConfirmedCheckout,reconcileCheckout} from '../utils/pos/checkoutRecovery';
 import { canBillNegativeStock } from '../features/pos/negativeStock';
@@ -221,6 +222,7 @@ function POSViewContent({
   const [shiftState, setShiftState] = useState({ scope: '', shift: null, loading: true, error: '' });
   const [isShiftProcessing, setIsShiftProcessing] = useState(false);
   const touchSaleV2Enabled=shiftState.scope===cashierScope&&shiftState.ready===true;
+  const pendingShiftClose = readPendingShiftClose(cashierScope);
   const cashierShift = shiftState.scope === cashierScope ? shiftState.shift : null;
   const isShiftLoading = shiftState.scope !== cashierScope || shiftState.loading;
   const shiftError = shiftState.scope === cashierScope ? shiftState.error : '';
@@ -272,6 +274,10 @@ function POSViewContent({
   const runShiftOperation = useCallback(async (operation, parameters, keyName) => {
     if (!touchSaleV2Enabled) return null;
     if (shiftRequestRef.current) return null;
+    const pendingClose = readPendingShiftClose(cashierScope);
+    if (pendingClose === false || (pendingClose && keyName !== 'close')) {
+      throw new Error('Confirm the earlier shift close before making another shift entry.');
+    }
     shiftRequestRef.current = true;
     setIsShiftProcessing(true);
     setShiftActionError(null);
@@ -296,13 +302,32 @@ function POSViewContent({
       const journal = await reserveRequest(currentUser, 'shift.' + operation, parameters, pendingRequest.key);
       if (journal.changed) throw new Error('Check the pending shift movement before changing its details.');
       pendingRequest.key = journal.key;
+      if (keyName === 'close') markPendingShiftClose(cashierScope, parameters.p_shift_id);
       const { data, error } = await supabase.rpc(operation, {
         ...parameters,
         p_idempotency_key: pendingRequest.key
       });
-      if (error) throw error;
-      if (activeShiftScope.current === cashierScope) await refreshCashierShift();
+      if (error) {
+        if (keyName === 'close' && error.code === 'P0001' && [
+          'POS_MIXED_TENDER_RECONCILIATION_UNAVAILABLE', 'POS_LEGACY_RETURN_REQUIRES_RECONCILIATION',
+          'POS_SHIFT_ALREADY_CLOSED'
+        ].includes(error.message)) {
+          journal.finish();
+          clearPendingShiftClose(cashierScope, parameters.p_shift_id);
+          delete shiftIdempotencyRef.current[requestSlot];
+          if (error.message === 'POS_SHIFT_ALREADY_CLOSED') {
+            if (activeShiftScope.current === cashierScope) await refreshCashierShift().catch(() => {});
+            throw new Error('This shift was already closed using a different request. Check the saved closing before opening another shift.');
+          }
+        }
+        throw error;
+      }
+      if (!confirmedShiftOperation(operation, parameters, data)) {
+        throw new Error('Shift entry not confirmed. Retry the same details, do not enter it again.');
+      }
       journal.finish();
+      if (keyName === 'close') clearPendingShiftClose(cashierScope, parameters.p_shift_id);
+      if (activeShiftScope.current === cashierScope) await refreshCashierShift().catch(() => {});
       delete shiftIdempotencyRef.current[requestSlot];
       return activeShiftScope.current === cashierScope ? data : null;
     } catch (error) {
@@ -341,13 +366,13 @@ function POSViewContent({
   const closeCashierShift = useCallback((countedCash) => runShiftOperation(
     'pos_cashier_shift_close',
     {
-      p_shift_id: cashierShift?.id,
+      p_shift_id: shiftCloseTarget(pendingShiftClose || cashierShift?.id),
       p_counted_cash: countedCash,
       p_company_code: currentUser?.company_code,
       p_tenant_id: currentUser?.tenant_id
     },
     'close'
-  ), [cashierShift?.id, currentUser?.company_code, currentUser?.tenant_id, runShiftOperation]);
+  ), [pendingShiftClose, cashierShift?.id, currentUser?.company_code, currentUser?.tenant_id, runShiftOperation]);
 
   const barcodeMap = useMemo(() => buildBarcodeIndex(products), [products]);
   const handleAmbiguousBarcode = useCallback((code) => {
@@ -864,6 +889,10 @@ function POSViewContent({
     if (pendingCheckout?.legacy||pendingCheckout?.storageError) return toast.error('Resolve the previous bill before new payment.');
     if (resumingRef.current || holdResumeRequest) return toast.info('Finish restoring the held bill first.');
     if (isShiftLoading) return toast.error('Checking cashier shift status. Please try again.');
+    if (readPendingShiftClose(cashierScope) !== null || shiftRequestRef.current) {
+      setShowShiftPanel(true);
+      return toast.error('Confirm the pending shift entry before taking payment.');
+    }
     if (shiftError) return toast.error(`Cashier shift unavailable: ${shiftError}`);
     if (!cashierShift) {
       setShowShiftPanel(true);
@@ -971,7 +1000,7 @@ function POSViewContent({
       toast.error(error.message);
       setCheckoutStep('idle');
     }
-  }, [comboReady,changeReturn,returnCredit,allowNegativeStock, touchSaleV2Enabled,pendingCheckout,holdResumeRequest, products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, paymentReferences, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, completeSavedCheckout]);
+  }, [cashierScope,comboReady,changeReturn,returnCredit,allowNegativeStock, touchSaleV2Enabled,pendingCheckout,holdResumeRequest, products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, paymentReferences, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, completeSavedCheckout]);
 
   const handleCompletePayment = useCallback(() => handleCheckout(getPaymentMethod(paymentAmounts)), [handleCheckout, paymentAmounts]);
 
@@ -1098,7 +1127,7 @@ function POSViewContent({
     posLayoutSettings, savePOSLayoutSettings,
     inventoryLoading: loading, inventoryError, allowNegativeStock, canOpenReports, canOpenOrders, onExitCounter, exitLocked, orderSyncError,
     gstPricingMode, posSellerGstin, taxError, billingError, couponError: promotionResult.couponError, currentUser,
-    cashierShift, isShiftLoading, isShiftProcessing, shiftError,
+    cashierShift, pendingShiftClose, isShiftLoading, isShiftProcessing, shiftError,
     shiftActionError: shiftActionError?.scope === cashierScope ? shiftActionError.message : '',
     openCashierShift, recordCashierMovement, closeCashierShift, refreshCashierShift,
 
@@ -1165,7 +1194,7 @@ function POSViewContent({
     products, categories, brands, subcategories, units, uploadImage, canCreateItem, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab, loading, inventoryError, allowNegativeStock, canOpenReports, canOpenOrders, onExitCounter, exitLocked, orderSyncError,
     posLayoutSettings, savePOSLayoutSettings,
     gstPricingMode, posSellerGstin, taxError, billingError, promotionResult.couponError, currentUser,
-    cashierShift, isShiftLoading, isShiftProcessing, shiftError, shiftActionError, cashierScope,
+    cashierShift, pendingShiftClose, isShiftLoading, isShiftProcessing, shiftError, shiftActionError, cashierScope,
     openCashierShift, recordCashierMovement, closeCashierShift, refreshCashierShift,
     couponCode, activePromotion, promotionDiscount, handleApplyCoupon,
     cart, customerInfo, searchTerm, activeCategory, billDiscount,
@@ -1249,7 +1278,7 @@ function POSViewContent({
           <ManagerOverrideDialog />
           <DiscountDialog />
           <VoidDialog />
-          <ShiftDashboard />
+          <ShiftDashboard key={cashierScope} />
           <AuditTimeline />
           <HardwareDashboard />
         </Suspense></div>

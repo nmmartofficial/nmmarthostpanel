@@ -20,6 +20,7 @@ const ShiftDashboard = memo(() => {
     currentUser,
     sessionStartTime,
     cashierShift,
+    pendingShiftClose,
     isShiftLoading,
     isShiftProcessing,
     shiftError,
@@ -40,6 +41,7 @@ const ShiftDashboard = memo(() => {
     event.preventDefault();
     try {
       const result = await openCashierShift(Number(openingCash));
+      if (!result) return;
       setShiftResult(result);
       setOpeningCash('');
     } catch {
@@ -50,7 +52,8 @@ const ShiftDashboard = memo(() => {
   const handleMovement = async (event) => {
     event.preventDefault();
     try {
-      await recordCashierMovement(movementType, Number(movementAmount), movementReason);
+      const result = await recordCashierMovement(movementType, Number(movementAmount), movementReason);
+      if (!result) return;
       setMovementAmount('');
       setMovementReason('');
     } catch {
@@ -62,6 +65,7 @@ const ShiftDashboard = memo(() => {
     event.preventDefault();
     try {
       const result = await closeCashierShift(Number(countedCash));
+      if (!result) return;
       setShiftResult(result);
       setCountedCash('');
     } catch {
@@ -131,7 +135,17 @@ const ShiftDashboard = memo(() => {
 
                 {isShiftLoading ? (
                   <p className="text-sm text-slate-500">Loading shift status…</p>
-                ) : shiftError ? null : cashierShift ? (
+                ) : shiftError ? null : pendingShiftClose === false ? (
+                  <p role="alert" className="text-sm text-red-800">Shift recovery is unavailable in this tab. Ask a manager to check the last shift before taking payment.</p>
+                ) : pendingShiftClose ? (
+                  <form onSubmit={handleShiftClose} className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4">
+                    <p role="status" className="text-sm font-semibold">Shift #{pendingShiftClose} may already be closed. Enter the same counted amount to confirm it. Do not recount or open another shift yet.</p>
+                    <label className="block text-sm">Original counted closing cash
+                      <input type="number" min="0" step="0.01" required value={countedCash} onChange={(event) => setCountedCash(event.target.value)} className="ml-2 rounded border px-3 py-2" />
+                    </label>
+                    <button type="submit" disabled={isShiftProcessing} className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Retry same shift close</button>
+                  </form>
+                ) : cashierShift ? (
                   <div className="space-y-4">
                     <div className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900">
                       Open shift #{cashierShift.id} · opening cash {formatCurrency(cashierShift.opening_cash)} · opened {cashierShift.opened_at ? new Date(cashierShift.opened_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST' : 'time unavailable'}

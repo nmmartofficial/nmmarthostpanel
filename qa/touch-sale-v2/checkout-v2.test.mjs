@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
+import {confirmedShiftOperation, markPendingShiftClose, readPendingShiftClose, clearPendingShiftClose, shiftCloseTarget} from '../../src/utils/pos/cashierShiftRecovery.js';
+import {reserveRequest} from '../../src/utils/pos/retryJournal.js';
 const db=new PGlite(), file=name=>readFileSync(new URL(name,import.meta.url),'utf8');
 const one=async (q,args=[]) => (await db.query(q,args)).rows[0];
 const a1='00000000-0000-0000-0000-000000000001',a2='00000000-0000-0000-0000-000000000002',a3='00000000-0000-0000-0000-000000000003';
@@ -33,14 +35,46 @@ try{
  assert.deepEqual(await one("select method,amount::int amount,transaction_id from payment_transactions"),{method:'mixed',amount:200,transaction_id:key(1)});
  assert.deepEqual(await one("select old_stock::int old_stock,new_stock::int new_stock from product_stock_logs"),{old_stock:4,new_stock:2});
  assert.equal((await one("select order_number from orders")).order_number,'NM001');
- const close=(await one("select public.pos_cashier_shift_close($1,600,'00000000-0000-0000-0000-000000000102','NM',1) result",[opening.id])).result;
- assert.equal(close.expected_cash,600);
+ const cashier={tenant_id:1,company_code:'NM',id:11};
+ const scope=JSON.stringify([1,'NM',11]), storeMap=new Map();
+ const storage={getItem:k=>storeMap.get(k)??null,setItem:(k,v)=>storeMap.set(k,v),removeItem:k=>storeMap.delete(k)};
+ const movementSQL="select public.pos_cashier_shift_record_movement($1,$2,$3,'Drawer audit',$4,'NM',1) result";
+ const recorded=async (type,amount,key)=> (await one(movementSQL,[opening.id,type,amount,key])).result;
+ const cashIn='00000000-0000-0000-0000-000000000110';
+ assert.equal(confirmedShiftOperation('pos_cashier_shift_record_movement',
+   {p_shift_id:opening.id,p_movement_type:'cash_in',p_amount:25.50},await recorded('cash_in',25.50,cashIn)),true);
+ assert.equal((await recorded('cash_in',25.50,cashIn)).replayed,true);
+ await recorded('cash_out',10.25,'00000000-0000-0000-0000-000000000111');
+ await assert.rejects(recorded('cash_out',616,'00000000-0000-0000-0000-000000000112'));
+ assert.equal((await one("select count(*)::int n from public.pos_cashier_shift_movements")).n,2);
+ const closeRPC='pos_cashier_shift_close', originalClose='00000000-0000-0000-0000-000000000102';
+ const args={p_shift_id:opening.id,p_counted_cash:614.75,p_company_code:'NM',p_tenant_id:1};
+ const closeSQL="select public.pos_cashier_shift_close($1,$2,$3,'NM',1) result";
+ const journal=await reserveRequest(cashier,'shift.'+closeRPC,args,originalClose,storage);
+ markPendingShiftClose(scope,opening.id,storage);
+ await one(closeSQL,[opening.id,args.p_counted_cash,journal.key]); // commit occurred, response was lost
+ assert.equal((await one("select public.pos_cashier_shift_current(1,'NM') result")).result,null);
+ const recovered={...args,p_shift_id:shiftCloseTarget(readPendingShiftClose(scope,storage))};
+ const changed=await reserveRequest(cashier,'shift.'+closeRPC,{...recovered,p_counted_cash:615},crypto.randomUUID(),storage);
+ assert.equal(changed.changed,true);
+ const retry=await reserveRequest(cashier,'shift.'+closeRPC,recovered,crypto.randomUUID(),storage);
+ assert.equal(retry.changed,false);
+ assert.equal(retry.key,originalClose);
+ const close=(await one(closeSQL,[recovered.p_shift_id,recovered.p_counted_cash,retry.key])).result;
+ assert.equal(close.expected_cash,615.25); // opening 500 + split cash 100 + in 25.50 - out 10.25
+ assert.equal(close.variance,-0.50);
+ assert.equal(close.replayed,true);
+ assert.equal(confirmedShiftOperation(closeRPC,recovered,close),true);
+ retry.finish();
+ clearPendingShiftClose(scope,opening.id,storage);
+ assert.equal(readPendingShiftClose(scope,storage),null);
  assert.deepEqual(await submit(oneBill),saved);
  assert.deepEqual((await abandon(1)).state,{status:'saved',order_id:String(saved.id)});
  await assert.rejects(submit(p(1,1,100,0,100)),/POS_RETRY_REQUEST_MISMATCH/);
  await assert.rejects(submit(p(4,1,100,0,100)));
  assert.deepEqual((await status(4)).state,{status:'unknown'});
  await auth(a2);
+ await assert.rejects(one(closeSQL,[opening.id,args.p_counted_cash,originalClose]),/POS_SHIFT_NOT_FOUND_IN_STORE/);
  assert.deepEqual((await status(1)).state,{status:'unknown'});
  await assert.rejects(abandon(1),/POS_RETRY_REQUEST_MISMATCH/);
  await assert.rejects(submit(oneBill),/POS_RETRY_NOT_AUTHORIZED/);
