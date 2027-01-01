@@ -51,6 +51,9 @@ export function directReceiptRows(order, config) {
   for(const [label,value] of thermalTenderRows(order))pair(label,money(value));
   if(order.payment_method)pair('Pay mode',String(order.payment_method).toUpperCase());
   if(order.payment_status)pair('Payment',String(order.payment_status).toUpperCase());
+  for(const [method,reference] of Object.entries(order.payment_references||{})) {
+    if(['upi','card'].includes(method) && reference)pair(method.toUpperCase()+' ref',String(reference));
+  }
   rule();
   add('Thank you! Visit again','center');
   return rows;

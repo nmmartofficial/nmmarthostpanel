@@ -1,5 +1,5 @@
 import { billingMessage } from '../utils/pos/calculations';
-import React, { memo, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, RefreshCw } from 'lucide-react';
 import { cn } from '../utils/helpers';
@@ -19,6 +19,7 @@ const PaymentDialog = memo(({ db = supabase }) => {
     currentUser, selectedUser, returnCredit, setReturnCredit,
     paymentAmounts,
     setPaymentAmounts,
+    paymentReferences,setPaymentReferences,
     setPaymentError,
     paymentError,
     billingError, taxError, paymentValidationError,
@@ -34,10 +35,52 @@ const PaymentDialog = memo(({ db = supabase }) => {
 
   const [codeInput,setCodeInput]=useState(''),[creditStatus,setCreditStatus]=useState(''),[checking,setChecking]=useState(false);
   const quote=useRef(0);
+  const [accountQuote,setAccountQuote]=useState(null);
+  const [walletQuote,setWalletQuote]=useState(null),[walletStatus,setWalletStatus]=useState('');
+  const walletRequest=useRef(0);
+  useEffect(()=>{
+    ++walletRequest.current;setWalletQuote(null);setWalletStatus('');
+    return ()=>{++walletRequest.current;};
+  },[selectedUser?.id,currentUser?.tenant_id,currentUser?.company_code]);
+  const checkWallet=async()=>{
+    const seq=++walletRequest.current;
+    setWalletQuote(null);setWalletStatus('Checking wallet…');
+    try {
+      const {data,error}=await db.rpc('pos_wallet_quote',{p_tenant_id:currentUser.tenant_id,
+        p_company_code:currentUser.company_code,p_customer_id:selectedUser.id});
+      if(seq!==walletRequest.current)return;
+      if(error||data==null||!Number.isFinite(Number(data))||Number(data)<0)throw new Error();
+      setWalletQuote(Number(data));setWalletStatus('');
+    } catch {if(seq===walletRequest.current)setWalletStatus('Wallet balance could not be verified.');}
+  };
+  const [accountStatus,setAccountStatus]=useState('');
+  const [partialMode,setPartialMode]=useState(false);
+  const previousCustomer=useRef(selectedUser?.id);
+  useEffect(()=>{
+    let cancelled=false;
+    setAccountQuote(null);setAccountStatus('');
+    if(!showPaymentModal || !selectedUser?.id || !currentUser?.tenant_id || !currentUser?.company_code)return;
+    db.rpc('pos_credit_quote',{p_tenant_id:currentUser.tenant_id,p_company_code:currentUser.company_code,p_customer_id:selectedUser.id})
+      .then(({data,error})=>{
+        if(cancelled)return;
+        if(error){setAccountStatus('Customer credit is unavailable.');return;}
+        if(!data){setAccountStatus('No credit limit set for this customer.');return;}
+        setAccountQuote(data);
+      }).catch(()=>{if(!cancelled)setAccountStatus('Customer credit is unavailable.');});
+    return ()=>{cancelled=true;};
+  },[db,showPaymentModal,selectedUser?.id,currentUser?.tenant_id,currentUser?.company_code]);
+  useEffect(()=>{
+    if(String(previousCustomer.current??'')!==String(selectedUser?.id??'')){
+      previousCustomer.current=selectedUser?.id;
+      setPartialMode(false);
+      setPaymentAmounts(current=>Number(current.Credit||0)>0?{Cash:0,UPI:0,Card:0}:current);
+    }
+  },[selectedUser?.id,setPaymentAmounts]);
   const creditForCustomer=returnCredit && String(returnCredit.customer)===String(selectedUser?.id) ? returnCredit : null;
   const clearCredit=()=>{
     quote.current++;setChecking(false);setReturnCredit(null);
-    setPaymentAmounts(current=>({...current,ReturnCredit:0}));
+    setPartialMode(false);
+    setPaymentAmounts(current=>({...current,ReturnCredit:0,Credit:0}));
   };
   const lookupCredit=async()=>{
     const code=codeInput.trim();
@@ -61,7 +104,15 @@ const PaymentDialog = memo(({ db = supabase }) => {
   };
 
   const updatePaymentAmount = (method, value) => {
-    setPaymentAmounts((current) => ({ ...current, [method]: value }));
+    setPaymentAmounts(current=>{
+      const next={...current,Wallet:0,Credit:0,[method]:value};
+      if(partialMode && ['Cash','UPI','Card'].includes(method)){
+        const collected=['Cash','UPI','Card'].reduce((n,k)=>n+(Number(next[k])||0),0);
+        next.ReturnCredit=0;
+        next.Credit=Math.max(0,Math.round((Number(finalTotal)-collected)*100)/100);
+      }
+      return next;
+    });
     setPaymentError('');
   };
   const billError = billingMessage(billingError, taxError);
@@ -149,6 +200,52 @@ const PaymentDialog = memo(({ db = supabase }) => {
                         }}
                       />
                     </div>
+                    {['upi','card'].filter(k=>Number(paymentAmounts[k==='upi'?'UPI':'Card']||0)>0).map(k=>
+                      <label key={k} className="block space-y-1 text-sm font-bold">
+                        {k.toUpperCase()} transaction reference
+                        <input className="block w-full rounded-xl border bg-slate-50 p-3" maxLength={100}
+                          value={paymentReferences[k]||''} onChange={e=>setPaymentReferences(r=>({...r,[k]:e.target.value}))}
+                          placeholder="Enter reference from payment receipt"/>
+                      </label>)}
+                    {(Number(paymentAmounts.UPI||0)>0 || Number(paymentAmounts.Card||0)>0) &&
+                      <p className="text-xs text-slate-600">Manual reference entry does not verify bank settlement.</p>}
+                    {selectedUser?.id&&<details className="rounded-xl border p-3">
+                      <summary className="cursor-pointer font-bold">Customer wallet</summary>
+                      <button type="button" className="mt-2 rounded border px-3 py-2 font-bold" disabled={isProcessing} onClick={()=>void checkWallet()}>Check balance</button>
+                      {walletStatus&&<p role="status">{walletStatus}</p>}
+                      {walletQuote!=null&&<div className="mt-2 space-y-2">
+                        <p>Available wallet ₹{walletQuote.toFixed(2)}</p>
+                        <button type="button" className="rounded border px-3 py-2 font-bold"
+                          disabled={isProcessing||walletQuote<Number(finalTotal)||Number(finalTotal)<=0}
+                          onClick={()=>{setPartialMode(false);setReturnCredit(null);
+                            setPaymentAmounts({Cash:0,UPI:0,Card:0,Credit:0,ReturnCredit:0,Wallet:finalTotal});setPaymentError('');}}>
+                          Pay full bill from wallet
+                        </button>
+                        {Number(paymentAmounts.Wallet||0)>0&&<p role="status">Wallet payment selected.</p>}
+                      </div>}
+                    </details>}
+                    {selectedUser?.id && <details className="rounded-xl border p-3">
+                      <summary className="cursor-pointer font-bold">Customer udhaar</summary>
+                      {accountStatus && <p role="status" className="mt-2 text-sm">{accountStatus}</p>}
+                      {accountQuote && <div className="mt-3 space-y-2 text-sm">
+                        <p>Available credit ₹{Number(accountQuote.available).toFixed(2)}</p>
+                        <button type="button" className="rounded-lg border px-3 py-2 font-bold"
+                          disabled={isProcessing || Number(finalTotal)<=0 || Number(accountQuote.available)<Number(finalTotal)}
+                          onClick={()=>{setPartialMode(false);setReturnCredit(null);setPaymentAmounts({Cash:0,UPI:0,Card:0,Credit:finalTotal});setPaymentError('');}}>
+                          Charge full bill to customer
+                        </button>
+                        {accountQuote.partial_supported && <button type="button" className="ml-2 rounded-lg border px-3 py-2 font-bold"
+                          disabled={isProcessing || Number(finalTotal)<=0}
+                          onClick={()=>{setPartialMode(true);setReturnCredit(null);
+                            setPaymentAmounts({Cash:0,UPI:0,Card:0,Credit:finalTotal});setPaymentError('');}}>
+                          Part payment + udhaar
+                        </button>}
+                        {partialMode && <p>Enter collected amounts above. Remaining amount becomes customer udhaar.
+                          {' '}<button type="button" className="underline" onClick={()=>{setPartialMode(false);setPaymentAmounts({Cash:0,UPI:0,Card:0});}}>Cancel</button>
+                        </p>}
+                        {Number(paymentAmounts.Credit||0)>0 && <p role="status">Udhaar selected. No payment collected.</p>}
+                      </div>}
+                    </details>}
                     {selectedUser?.id && <details className="rounded-xl border p-3">
                       <summary className="cursor-pointer font-bold">Use return store credit</summary>
                       <div className="mt-3 flex flex-wrap gap-2">
@@ -178,7 +275,12 @@ const PaymentDialog = memo(({ db = supabase }) => {
                     </div>
                     <button
                       onClick={handleCompletePayment}
-                      disabled={isProcessing || !isPaymentValid || (Number(paymentAmounts.ReturnCredit)>0 && (!creditForCustomer || Number(paymentAmounts.ReturnCredit)>creditForCustomer.balance))}
+                      disabled={isProcessing || !isPaymentValid ||
+                        (Number(paymentAmounts.UPI||0)>0 && !paymentReferences.upi?.trim()) ||
+                        (Number(paymentAmounts.Card||0)>0 && !paymentReferences.card?.trim()) ||
+                        (Number(paymentAmounts.Credit)>0 && (!accountQuote || Number(paymentAmounts.Credit)>Number(accountQuote.available) ||
+                          (Number(paymentAmounts.Credit)<Number(finalTotal) && !accountQuote.partial_supported))) ||
+                        (Number(paymentAmounts.ReturnCredit)>0 && (!creditForCustomer || Number(paymentAmounts.ReturnCredit)>creditForCustomer.balance))}
                       className={cn(
                         "w-full bg-primary-600 text-white rounded-2xl font-black uppercase shadow-xl hover:bg-primary-700 disabled:bg-slate-200 transition-all",
                         isTouchMode ? "py-8 text-xl" : "py-5"

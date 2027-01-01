@@ -53,7 +53,7 @@ export const summarizePOSPaymentAmounts = (paymentAmounts = {}, payableAmount) =
   }
 
   const amounts = {};
-  for (const method of ['Cash', 'UPI', 'Card', 'ReturnCredit']) {
+  for (const method of ['Cash', 'UPI', 'Card', 'ReturnCredit', 'Credit', 'Wallet']) {
     const rawAmount = paymentAmounts?.[method];
     const empty = rawAmount == null || (typeof rawAmount === 'string' && !rawAmount.trim());
     const amount = empty ? 0 : Number(rawAmount);
@@ -70,7 +70,7 @@ export const summarizePOSPaymentAmounts = (paymentAmounts = {}, payableAmount) =
   }
 
   const unsupportedTender = Object.entries(paymentAmounts || {}).some(([method, amount]) => (
-    !['Cash', 'UPI', 'Card', 'ReturnCredit'].includes(method)
+    !['Cash', 'UPI', 'Card', 'ReturnCredit', 'Credit', 'Wallet'].includes(method)
     && amount != null
     && String(amount).trim() !== ''
     && Number(amount) !== 0
@@ -85,12 +85,20 @@ export const summarizePOSPaymentAmounts = (paymentAmounts = {}, payableAmount) =
     };
   }
 
-  const paidTotal = money(new Decimal(amounts.Cash).plus(amounts.UPI).plus(amounts.Card).plus(amounts.ReturnCredit));
+  if (amounts.Wallet > 0 && (amounts.Wallet !== payable ||
+    ['Cash','UPI','Card','ReturnCredit','Credit'].some(k=>amounts[k]>0))) {
+    return {isValid:false,error:'INVALID_PAYMENT_METHOD',paidTotal:0,changeReturn:0,remainingToPay:payable};
+  }
+  if (amounts.Credit > 0 && (amounts.ReturnCredit > 0 ||
+    money(new Decimal(amounts.Cash).plus(amounts.UPI).plus(amounts.Card).plus(amounts.Credit)) !== payable)) {
+    return { isValid: false, error: 'INVALID_PAYMENT_METHOD', paidTotal: 0, changeReturn: 0, remainingToPay: payable };
+  }
+  const paidTotal = money(new Decimal(amounts.Cash).plus(amounts.UPI).plus(amounts.Card).plus(amounts.ReturnCredit).plus(amounts.Credit).plus(amounts.Wallet));
   if (!validTender(paidTotal)) {
     return { isValid: false, error: 'INVALID_PAYMENT_AMOUNT', paidTotal: 0, changeReturn: 0, remainingToPay: payable };
   }
   const digitalTender = roundTo(amounts.UPI + amounts.Card + amounts.ReturnCredit, 2);
-  const paymentMethod = getPaymentMethod(amounts.ReturnCredit>0 ? {...amounts,Cash:Math.min(amounts.Cash,Math.max(0,payable-digitalTender))} : amounts);
+  const paymentMethod = amounts.Credit>0 ? 'credit' : getPaymentMethod(amounts.ReturnCredit>0 ? {...amounts,Cash:Math.min(amounts.Cash,Math.max(0,payable-digitalTender))} : amounts);
   const remainingToPay = roundTo(Math.max(0, payable - paidTotal), 2);
   if (digitalTender > roundTo(payable, 2)) {
     return {
@@ -571,16 +579,18 @@ export const calcShiftStats = (sessionOrders) => {
  * Determines payment method based on amounts
  */
 export const getPaymentMethod = (paymentAmounts) => {
-  const { Cash, UPI, Card, Credit, ReturnCredit } = paymentAmounts || {};
+  const { Cash, UPI, Card, Credit, ReturnCredit, Wallet } = paymentAmounts || {};
   const hasCash = toFloat(Cash) > 0;
   const hasUPI = toFloat(UPI) > 0;
   const hasCard = toFloat(Card) > 0;
   const hasCredit = toFloat(Credit) > 0 || toFloat(ReturnCredit) > 0;
 
-  const count = [hasCash, hasUPI, hasCard, hasCredit].filter(Boolean).length;
+  const hasWallet=toFloat(Wallet)>0;
+  const count = [hasCash, hasUPI, hasCard, hasCredit,hasWallet].filter(Boolean).length;
   if (count > 1) return 'mixed';
   if (hasUPI) return 'upi';
   if (hasCard) return 'card';
   if (hasCredit) return 'credit';
+  if (hasWallet) return 'wallet';
   return 'cash';
 };

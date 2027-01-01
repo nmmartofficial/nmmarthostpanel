@@ -100,7 +100,10 @@ const ReceiptDialog = memo(() => {
                 <div className="space-y-1 text-right">
                   <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Payment</p>
                   <p className="text-sm font-black uppercase text-slate-800">{lastOrderData.payment_method || 'Unavailable'}</p>
-                  <p className="text-xs font-semibold uppercase text-slate-500">{lastOrderData.payment_status || 'Unavailable'}</p>
+                  <p className="text-xs font-semibold uppercase text-slate-500">{lastOrderData.payment_status === 'credit' ? 'Customer credit outstanding' : lastOrderData.payment_status || 'Unavailable'}</p>
+                  {Object.entries(lastOrderData.payment_references||{}).map(([method,ref])=>
+                    <p key={method} className="text-xs text-slate-600">{method.toUpperCase()} ref · {ref}</p>)}
+                  {lastOrderData.payment_references_unavailable && <p className="text-xs text-amber-800">Payment reference unavailable</p>}
                 </div>
               </div>
 

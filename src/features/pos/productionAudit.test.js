@@ -232,12 +232,13 @@ test('authoritative POS RPC persists order, item, and payment rows before return
 
 test('POS invoice is exposed only after backend checkout confirmation', () => {
   const posView = read('src/pages/POSView.jsx');
-  const checkoutStart = posView.indexOf("await supabase.rpc('pos_checkout_once'");
+  const checkoutStart = posView.indexOf("await supabase.rpc(rpc,{p_payload:");
   const backendFailureCheck = posView.indexOf('if(error)throw error', checkoutStart);
   const receiptOpen = posView.indexOf('setShowReceiptDialog(true)', posView.indexOf('const completeSavedCheckout'));
   const persistedInvoiceLoad = posView.indexOf('await loadPersistedInvoice(orderId)', receiptOpen);
 
   assert.notEqual(checkoutStart, -1);
+  assert.match(posView, /hasDigital\?'pos_checkout_with_references_once':partial\?'pos_credit_partial_checkout_once':onAccount\?'pos_credit_checkout_once':'pos_checkout_once'/);
   assert.ok(backendFailureCheck > checkoutStart);
   assert.ok(posView.indexOf('await completeSavedCheckout(orderId,journal.key)',backendFailureCheck)>backendFailureCheck);
   assert.ok(receiptOpen>0);
@@ -660,8 +661,8 @@ test('order detail status changes require a confirmed Supabase row update', () =
   const migration = read('supabase/legacy-sql/20261005__secure_order_status_updates.sql');
 
   assert.match(ordersView, /supabase\.rpc\(\s*'admin_update_order_status'/);
-  assert.match(ordersView, /!updatedOrder[\s\S]*String\(updatedOrder\.id\) !== String\(id\)[\s\S]*updatedOrder\.order_status !== status/);
-  assert.match(ordersView, /Supabase did not confirm the order status update/);
+  assert.match(ordersView, /!updatedOrder\s*\|\|\s*String\(updatedOrder\.id\)\s*!==\s*String\(id\)\s*\|\|\s*updatedOrder\.order_status\s*!==\s*status/);
+  assert.match(ordersView, /The server did not confirm the status update/);
   assert.match(migration, /admin_user\.auth_user_id = auth\.uid\(\)/);
   assert.match(migration, /admin_user\.tenant_id = order_row\.tenant_id/);
   assert.match(migration, /admin_user\.company_code = order_row\.company_code/);

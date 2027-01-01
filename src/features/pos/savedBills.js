@@ -1,4 +1,4 @@
-import { createPersistedPOSInvoice } from '../../utils/pos/receiptHelpers.js';
+import { createPersistedPOSInvoice,attachPaymentReferences } from '../../utils/pos/receiptHelpers.js';
 
 const getScope = user => ({p_tenant_id:user?.tenant_id,p_company_code:user?.company_code});
 const call = async (db,name,args) => {
@@ -23,5 +23,5 @@ export async function readSavedBills(db,user,{from,to,search,before=null}) {
 export async function readSavedBill(db,user,id) {
   const row=await call(db,'pos_saved_bill_invoice',{...getScope(user),p_order_id:id});
   if (!row || String(id)!==String(row.id)) throw new Error('Invalid saved bill invoice');
-  return createPersistedPOSInvoice(row,row.items);
+  return attachPaymentReferences(db,createPersistedPOSInvoice(row,row.items),user?.tenant_id,user?.company_code);
 }

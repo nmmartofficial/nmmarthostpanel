@@ -137,6 +137,37 @@ const buildBogoCandidate = (offer, eligibleLines) => {
     : null;
 };
 
+// One best promotion per bill. A combo applies only to complete sets.
+export const buildComboCandidate = (combo, lines, now = new Date()) => {
+  if (!combo?.is_active || !Array.isArray(combo.items) || combo.items.length < 2 || combo.items.length > 20) return null;
+  const time = new Date(now).getTime();
+  if (!Number.isFinite(time) || (combo.starts_at && time < Date.parse(combo.starts_at))
+    || (combo.ends_at && time >= Date.parse(combo.ends_at))) return null;
+  const price = finiteNonNegative(combo.combo_price);
+  if (!price || roundTo(price, 2) !== price) return null;
+  const required = new Map();
+  for (const item of combo.items) {
+    const id = String(item?.product_id ?? ''), qty = Number(item?.quantity);
+    if (!/^[1-9]\d*$/.test(id) || !Number.isInteger(qty) || qty < 1 || qty > 999 || required.has(id)) return null;
+    required.set(id, qty);
+  }
+  const matched = lines.filter(l => required.has(String(l.product.id)));
+  let sets = Infinity, gross = 0;
+  for (const [id, qty] of required) {
+    const line = matched.find(l => String(l.product.id) === id);
+    if (!line) return null;
+    const available = Number(line.product.quantity);
+    if (!Number.isFinite(available) || available < qty) return null;
+    sets = Math.min(sets, Math.floor(available / qty));
+    gross += (line.amount / available) * qty;
+  }
+  const discount = roundTo((gross - price) * sets, 2);
+  if (!Number.isFinite(sets) || discount <= 0) return null;
+  const allocation = allocateDiscount(matched, discount);
+  return {kind:'combo',id:combo.id,title:combo.title || 'Combo offer',type:'combo',
+    discountAmount:allocation.discountAmount,itemDiscounts:allocation.itemDiscounts,freeQuantities:{}};
+};
+
 const isEligible = (record, subtotal, now) => {
   if (!isActive(record) || !isWithinValidity(record, now)) return false;
   const minimum = finiteNonNegative(record.min_order_amount) ?? 0;
@@ -147,6 +178,7 @@ export const selectBestPOSPromotion = ({
   cart = [],
   offers = [],
   coupons = [],
+  combos = [],
   couponCode = '',
   now = new Date()
 } = {}) => {
@@ -157,6 +189,11 @@ export const selectBestPOSPromotion = ({
   const candidates = [];
   const normalizedCode = normalizeCode(couponCode);
   let couponError = '';
+
+  (Array.isArray(combos) ? combos : []).forEach(combo => {
+    const candidate = buildComboCandidate(combo, lines, now);
+    if (candidate) candidates.push(candidate);
+  });
 
   (Array.isArray(offers) ? offers : []).forEach((offer) => {
     if (!isEligible(offer, subtotal, now)) return;

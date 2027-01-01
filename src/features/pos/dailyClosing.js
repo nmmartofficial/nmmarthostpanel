@@ -2,7 +2,7 @@ import {shiftDay, dayKey} from '../../utils/reporting.js';
 
 const closingRoles = new Set(['admin', 'super_admin', 'manager']);
 export const canViewDailyClosing = user => closingRoles.has(String(user?.role ?? '').toLowerCase());
-const tenderKeys = ['cash','upi','card','return_credit'];
+const tenderKeys = ['cash','upi','card','return_credit','wallet'];
 
 export async function loadDailyClosing(db, user, day, cancelled = () => false) {
   if (!canViewDailyClosing(user) || !user.tenant_id || !user.company_code) throw new Error('Store manager access required.');
@@ -14,7 +14,7 @@ export async function loadDailyClosing(db, user, day, cancelled = () => false) {
     return data;
   };
   const readTenders = async () => {
-    const result = {verified_bill_count:0,unmatched_bill_count:0,unmatched_bill_amount:0,cash:0,upi:0,card:0,return_credit:0};
+    const result = {verified_bill_count:0,unmatched_bill_count:0,unmatched_bill_amount:0,cash:0,upi:0,card:0,return_credit:0,wallet:0,customer_credit:0};
     let before = null, sumMissing = false;
     for (let page=0; page<200 && !cancelled(); page++) {
       const bills = await call('pos_saved_bills',{p_from:day,p_to:day,p_before:before});
@@ -23,7 +23,17 @@ export async function loadDailyClosing(db, user, day, cancelled = () => false) {
         const status = String(row.order_status ?? '').toLowerCase().trim();
         if (['cancelled','canceled','void','voided','returned','failed'].includes(status)) continue;
         const total = paise(row.total_amount);
-        const tenders = tenderKeys.map(key => paise(row.tenders?.[key]));
+        if (row.payment_status === 'credit' && row.payment_method === 'credit' && total != null && total > 0) {
+          const received=['cash','upi','card'].map(k=>paise(row.tenders?.[k]));
+          if(received.every(n=>n!=null && n>=0) && received.reduce((a,b)=>a+b,0)<total){
+            ['cash','upi','card'].forEach((k,i)=>{result[k]+=received[i];});
+            result.customer_credit += total-received.reduce((a,b)=>a+b,0);
+          }else{
+            result.unmatched_bill_count++;result.unmatched_bill_amount+=total;
+          }
+          continue;
+        }
+        const tenders = tenderKeys.map(key => paise(key==='wallet'?(row.tenders?.wallet??0):row.tenders?.[key]));
         if (row.payment_status === 'paid' && total != null && total >= 0 &&
             tenders.every(value => value !== null && value >= 0) &&
             tenders.reduce((sum,value)=>sum+value,0) === total) {
@@ -36,7 +46,7 @@ export async function loadDailyClosing(db, user, day, cancelled = () => false) {
         }
       }
       if (bills.length <= 50) {
-        for (const key of [...tenderKeys,'unmatched_bill_amount']) {
+        for (const key of [...tenderKeys,'unmatched_bill_amount','customer_credit']) {
           if (!Number.isSafeInteger(result[key])) throw new Error('Daily total outside supported range.');
           result[key] /= 100;
         }

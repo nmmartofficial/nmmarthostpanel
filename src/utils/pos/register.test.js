@@ -45,7 +45,7 @@ test('retry survives a new component, is scope bound and contains no customer te
 
 test('settled tender excludes change, including mixed cash and digital',()=>{
   const {payment} = buildAtomicCheckoutPayload({cart:[{...item,quantity:1}],subtotal:150,totalAmount:150,
-    paidAmount:170,paymentMethod:'mixed',paymentAmounts:{Cash:120,UPI:30,Card:20}});
+    paidAmount:170,paymentMethod:'mixed',paymentReferences:{upi:'UPI-12345',card:'CARD-12345'},paymentAmounts:{Cash:120,UPI:30,Card:20}});
   assert.deepEqual(payment.tenders,{cash:100,upi:30,card:20});
   assert.equal(payment.amount,150);
   assert.equal(payment.change,20);

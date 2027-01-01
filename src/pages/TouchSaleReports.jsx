@@ -7,6 +7,9 @@ import { loadTouchSaleReport, reportWindow } from '../features/pos/touchSaleRepo
 
 import DailyClosing from '../features/pos/components/DailyClosing';
 import {canViewDailyClosing, loadDailyClosing} from '../features/pos/dailyClosing';
+import CounterLedgerReport from '../features/pos/components/CounterLedgerReport';
+import CustomerCreditLedger from '../features/pos/components/CustomerCreditLedger';
+import {canViewCounterLedger} from '../features/pos/counterSalesLedger';
 
 const money = amount => (amount / 100).toLocaleString('en-IN', {style:'currency',currency:'INR'});
 const quantity = value => Number(value).toLocaleString('en-IN', {maximumFractionDigits:3});
@@ -21,6 +24,8 @@ export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed 
   const [day,setDay] = useState(today);
   const [month,setMonth] = useState(today.slice(0,7));
   const [refresh,setRefresh] = useState(0);
+  const [ledgerOpen,setLedgerOpen] = useState(false);
+  const [creditOpen,setCreditOpen] = useState(false);
   const [search,setSearch] = useState('');
   const [stockFilter,setStockFilter] = useState('all');
   const [state,setState] = useState(null);
@@ -28,7 +33,7 @@ export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed 
   const key = JSON.stringify([mode,window,currentUser?.id,currentUser?.tenant_id,currentUser?.company_code,refresh]);
   const active = state?.key === key ? state : null;
   useEffect(() => {
-    if (mode !== 'stock' && !window) return;
+    if (ledgerOpen || creditOpen || (mode !== 'stock' && !window)) return;
     let cancelled = false;
     const request = mode === 'closing' ? loadDailyClosing(supabase,currentUser,day,() => cancelled) : loadTouchSaleReport(supabase,currentUser,window,() => cancelled);
     request.then(
@@ -36,7 +41,7 @@ export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed 
       () => { if (!cancelled) setState({key,error:'Could not load this report from Supabase. Please refresh.'}); }
     );
     return () => { cancelled = true; };
-  },[key,currentUser,mode,window,day]);
+  },[key,currentUser,mode,window,day,ledgerOpen,creditOpen]);
   const data = active?.data;
   const term = search.trim().toLowerCase();
   const stock = (data?.stock || []).filter(row =>
@@ -51,12 +56,22 @@ export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed 
     data.daily.map(row=>[row.day,row.bills,row.gross/100,...(data.includesReturns?[row.returns/100,row.net/100]:[])]));
   const exportItems=()=>downloadAdminReportCsv(`nmmart-counter-items-${period}.csv`,['Item','Quantity billed','Saved line amount (INR)'],
     data.items.map(row=>[row.name,row.quantity,row.missingLineAmounts?'Incomplete':row.linePaise/100]));
+  if (ledgerOpen && canViewCounterLedger(currentUser)) return <section className="mx-auto max-w-6xl space-y-4 p-4">
+    <button type="button" className={button} onClick={()=>setLedgerOpen(false)}>← Back to Touch Sale Reports</button>
+    <CounterLedgerReport db={supabase} currentUser={currentUser}/>
+  </section>;
+  if (creditOpen && canViewCounterLedger(currentUser)) return <section className="mx-auto max-w-6xl space-y-4 p-4">
+    <button type="button" className={button} onClick={()=>setCreditOpen(false)}>← Back to Touch Sale Reports</button>
+    <CustomerCreditLedger db={supabase} currentUser={currentUser}/>
+  </section>;
   return (
     <section className="mx-auto max-w-6xl space-y-4 p-2 pb-8 text-slate-900 md:p-5">
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-blue-950 p-5 text-white">
         <div><h1 className="text-2xl font-black">Touch Sale Reports</h1><p className="mt-1 text-sm text-blue-100">Counter sales and current stock · India time (IST)</p></div>
         <div className="flex gap-2">
           <button type="button" className={button + ' border-white/40'} onClick={() => setRefresh(n => n+1)}><RefreshCw size={15} className="mr-1 inline" /> Refresh</button>
+          {canViewCounterLedger(currentUser) && <button type="button" className={button+' border-white/40'} onClick={()=>setLedgerOpen(true)}>Bill / HSN Ledger</button>}
+          {canViewCounterLedger(currentUser) && <button type="button" className={button+' border-white/40'} onClick={()=>setCreditOpen(true)}>Customer Credit</button>}
           {isAllowed?.('POS') && <button type="button" className={button+' border-white/40'} onClick={() => setActiveTab('POS')}><ShoppingCart size={16} className="mr-1 inline" /> Touch Sale</button>}
         </div>
       </header>

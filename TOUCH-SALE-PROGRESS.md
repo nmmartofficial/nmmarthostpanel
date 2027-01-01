@@ -1,0 +1,37 @@
+# Touch Sale development tracker
+
+Development branch only. No new live SQL or production transactions were run in this iteration.
+The older STEP documents retain their original checkpoints.
+
+| Steps | Current state | Notes |
+| --- | --- | --- |
+| 02–05 | Existing implementation | Touch layout, product selection, search and stock checks. Device acceptance remains. |
+| 06–10 | Existing / review | Customer registration, lookup, history and credit profile exist. Review unique account-number coverage. |
+| 11–15 | Existing / review | Fiscal numbering, cart, pricing, holds and saved bill search have separate candidates and checks. |
+| 16 | Candidate / partial | Full eligible bill correction via audited return and reason. GST credit notes and credit-funded corrections remain pending. See qa/touch-sale-corrections. |
+| 17 | Candidate / partial | Exchange via customer store credit, with replacement bill linkage. Split and credit-funded returns still need dedicated reversal support. |
+| 18 | Existing / review | Save, print, preview and saved-bill reprint exist. Physical printer acceptance remains. |
+| 19–22 | Candidate | Cash, UPI, card and split flows exist. Manual digital reference capture and scoped lookup require payment-references.sql. Provider verification is separate. |
+| 23 | Candidate | Full credit is available with the earlier credit setup. Partial credit requires partial-credit.sql after that setup. |
+| 24 | Panel implemented | Credit limits, outstanding balances, collection history, pagination and printable collection receipts. Recorded collection is not bank verification. |
+| 25 | Implemented / limited | Customer wallet full-payment checkout, manager-claimed wallet refunds, wallet ledger and existing Wallet Master top-ups/history. Wallet split tender remains unsupported. |
+| 26 | Implemented / limited | Coupon and offer selection compares eligible combo discounts on client and server. One best promotion per bill. Existing reward conversion uses 100 points = ₹10 wallet credit. |
+| 27 | Candidate / tested locally | Existing atomic checkout plus guarded final stock movement reconciliation. Live deployment and acceptance pending. |
+| 28 | Candidate / tested locally | Explicit sellable, damaged and discard return dispositions and a manager stock audit. Correction/exchange disposition classification remains pending. |
+| 29 | Partial candidate / tested locally | Tax master validation and HSN tax breakdown with recorded CGST, SGST and IGST where supply type is known. Nonzero cess is blocked pending its calculation contract. Inter-state checkout and tax acceptance remain pending. |
+| 30 | Candidate / tested locally | Private sale-time cost snapshots, admin-confirmed tax-exclusive unit cost, and gross margin/COGS reporting for verified sales before returns. Historical costs and net returns adjustments are not backfilled. |
+| 31–32 | Partial | Shift and cash reconciliation exist. Cross-channel production verification is deferred. |
+| 33–36 | Panel implemented / candidate | Time, item, payment, credit and recovery reports. Brand, category and subcategory currently use current Product Master classifications. Historical classification snapshots remain pending. |
+| 37–38 | Partial | GST/HSN, discounts, returns and exports exist. Profit, offer and full dashboard coverage remain. |
+| 39–40 | Pending final review | Security, regression, staging end-to-end acceptance, backup and owner-authorized deployment remain. |
+
+## Candidate SQL order
+
+The earlier Touch Sale v2, saved-bill and credit setup are prerequisites.
+Review and rehearse partial-credit.sql, payment-references.sql and sale-line-snapshots.sql in that order on an isolated database.
+Correction/exchange candidate requires the existing partial returns, refund-resolution and credit-tender migrations, followed by qa/touch-sale-corrections/correction-exchange.sql.
+They are not automatically deployed. Do not use production sales as a test.
+
+Stock audit candidate `qa/touch-sale-stock-audit/stock-audit.sql` requires the existing checkout and return migrations and the reviewed checkout function baseline. Apply it before deploying the corresponding panel changes. It fails closed if the checkout baseline differs. Damaged and discarded ordinary returns are recorded without increasing saleable stock. Existing correction/exchange flows retain their original restock handling.
+
+Tax and cost candidate `qa/touch-sale-tax-cost/tax-cost.sql` requires the sale-line snapshots and private product cost migrations. Review on staging before panel deployment. Admins must confirm tax-exclusive unit costs for future sales. Changes to master costs invalidate confirmation. Existing sales are unchanged. Cess-bearing products require a separately approved calculation model before checkout can support them.

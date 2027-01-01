@@ -7,6 +7,19 @@ const cart = [
   { id: 2, category_id: 10, quantity: 1, sale_rate: 50 }
 ];
 
+test('combo requires complete sets and competes with other discounts',()=>{
+  const combo={id:9,is_active:true,combo_price:120,items:[{product_id:1,quantity:1},{product_id:2,quantity:1}]};
+  const result=selectBestPOSPromotion({cart,combos:[combo]});
+  assert.equal(result.selected.kind,'combo');
+  assert.equal(result.selected.discountAmount,30);
+  assert.equal(selectBestPOSPromotion({cart:[cart[0]],combos:[combo]}).selected,null);
+  assert.equal(selectBestPOSPromotion({cart,combos:[{...combo,is_active:false}]}).selected,null);
+  assert.equal(selectBestPOSPromotion({cart,combos:[{...combo,items:[...combo.items,combo.items[0]]}]}).selected,null);
+  assert.equal(selectBestPOSPromotion({cart,combos:[combo],offers:[
+    {id:1,is_active:true,offer_type:'Discount',discount_value:40}
+  ]}).selected.kind,'offer');
+});
+
 test('selects the highest eligible percentage or fixed automatic offer without stacking', () => {
   const result = selectBestPOSPromotion({
     cart,

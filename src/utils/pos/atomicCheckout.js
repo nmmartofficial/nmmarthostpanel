@@ -1,4 +1,4 @@
-import { getCartUnitPrice, validTender, summarizePOSPaymentAmounts } from './calculations.js';
+import { getCartUnitPrice, validTender, summarizePOSPaymentAmounts, getPaymentMethod } from './calculations.js';
 
 const PAYMENT_METHODS = new Set(['cash', 'upi', 'card', 'wallet', 'credit', 'mixed']);
 
@@ -106,6 +106,7 @@ export const buildAtomicCheckoutPayload = ({
   pointsDiscount = 0,
   discountOverrideApprovalId = null,
   returnCreditCode = null,
+  paymentReferences = {},
   taxBreakdown = null
 }) => {
   const normalizedPaymentMethod = validateAtomicCheckoutInput({
@@ -115,6 +116,25 @@ export const buildAtomicCheckoutPayload = ({
     paymentMethod,
     paymentAmounts
   });
+  const onAccount = normalizedPaymentMethod === 'credit' && Number(paymentAmounts?.Credit || 0) > 0;
+  if(normalizedPaymentMethod==='wallet' && !selectedUser?.id)throw new Error('Select a customer for wallet payment.');
+  if (onAccount && (!selectedUser?.id || Number(paymentAmounts.Credit) > Number(totalAmount)
+    || Number(paymentAmounts.ReturnCredit || 0) !== 0)) {
+    throw new Error('Select a customer and check the credit amount.');
+  }
+  const collected=onAccount ? Math.round((Number(paymentAmounts.Cash||0)+Number(paymentAmounts.UPI||0)+Number(paymentAmounts.Card||0))*100)/100 : 0;
+  const settlementMethod=getPaymentMethod({Cash:paymentAmounts?.Cash,UPI:paymentAmounts?.UPI,Card:paymentAmounts?.Card});
+  const references={};
+  for(const [method,key] of [['upi','UPI'],['card','Card']]){
+    if(Number(paymentAmounts?.[key]||0)>0){
+      const value=String(paymentReferences[method]||'').trim();
+      if(!value || value.length>100 || [...value].some(c=>c.charCodeAt(0)<32 || c.charCodeAt(0)===127))throw new Error('Enter a valid '+method.toUpperCase()+' reference.');
+      references[method]=value;
+    }
+  }
+  if (normalizedPaymentMethod === 'credit' && !onAccount && !Number(paymentAmounts?.ReturnCredit || 0)) {
+    throw new Error('Select a customer and verify credit before billing.');
+  }
 
   const credit = Number(paymentAmounts?.ReturnCredit || 0);
   if (credit > 0 && (!selectedUser?.id || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(returnCreditCode || ''))) {
@@ -125,6 +145,7 @@ export const buildAtomicCheckoutPayload = ({
     cash: (Math.round(Number(paymentAmounts.Cash || 0) * 100) - Math.round(change * 100)) / 100,
     upi: Number(paymentAmounts.UPI || 0),
     card: Number(paymentAmounts.Card || 0),
+    ...(Number(paymentAmounts.Wallet||0)>0 && {wallet:Number(paymentAmounts.Wallet)}),
     ...(credit > 0 && {return_credit:credit})
   } : undefined;
 
@@ -155,7 +176,7 @@ export const buildAtomicCheckoutPayload = ({
       points_discount: Number(pointsDiscount) || 0,
       manual_discount_approval_id: discountOverrideApprovalId,
       payment_method: normalizedPaymentMethod,
-      payment_status: 'paid',
+      payment_status: onAccount ? 'credit' : 'paid',
       order_status: 'delivered'
     },
     items: cart.map((item) => {
@@ -189,11 +210,13 @@ export const buildAtomicCheckoutPayload = ({
     } : null,
     coupon_code: String(couponCode || '').trim().toUpperCase() || null,
     payment: {
-      amount: Number(totalAmount),
-      received: Number(paidAmount),
-      change,
-      tenders,
+      amount: onAccount ? collected : Number(totalAmount),
+      received: onAccount ? collected : Number(paidAmount),
+      change: onAccount ? 0 : change,
+      tenders: onAccount ? (collected>0 ? {cash:Number(paymentAmounts.Cash||0),upi:Number(paymentAmounts.UPI||0),card:Number(paymentAmounts.Card||0)} : {}) : tenders,
       method: normalizedPaymentMethod,
+      ...(Object.keys(references).length>0 && {references}),
+      ...(onAccount && collected>0 && {settlement_method:settlementMethod}),
       reference_no: referenceNo,
       ...(credit > 0 && {return_credit_code:returnCreditCode.toLowerCase()})
     }
