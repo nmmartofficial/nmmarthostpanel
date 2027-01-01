@@ -16,7 +16,7 @@ The older STEP documents retain their original checkpoints.
 | 24 | Panel implemented | Credit limits, outstanding balances, collection history, pagination and printable collection receipts. Recorded collection is not bank verification. |
 | 25–26 | Partial | Wallet, rewards, coupon and combo paths exist. Complete integration and business-rule review remain. |
 | 27–29 | Existing / review | Stock and tax checks exist. Damaged-stock and unsupported tax cases need final acceptance. |
-| 30 | Pending | Historical verified purchase-cost snapshots and COGS basis need implementation. Do not infer past costs from current prices. |
+| 30 | Partial candidate | New POS lines can record purchase rate and classification at sale time using sale-line-snapshots.sql. Cost basis remains unverified; historical COGS and profit reporting remain pending. No historical backfill. |
 | 31–32 | Partial | Shift and cash reconciliation exist. Cross-channel production verification is deferred. |
 | 33–36 | Panel implemented / candidate | Time, item, payment, credit and recovery reports. Brand, category and subcategory currently use current Product Master classifications. Historical classification snapshots remain pending. |
 | 37–38 | Partial | GST/HSN, discounts, returns and exports exist. Profit, offer and full dashboard coverage remain. |
@@ -25,5 +25,5 @@ The older STEP documents retain their original checkpoints.
 ## Candidate SQL order
 
 The earlier Touch Sale v2, saved-bill and credit setup are prerequisites.
-Review and rehearse partial-credit.sql followed by payment-references.sql on an isolated database.
+Review and rehearse partial-credit.sql, payment-references.sql and sale-line-snapshots.sql in that order on an isolated database.
 They are not automatically deployed. Do not use production sales as a test.

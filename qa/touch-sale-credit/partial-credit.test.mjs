@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const root=process.env.ADMIN_PROJECT_ROOT || resolve(fileURLToPath(new URL('../..',import.meta.url)));
 const require=createRequire(resolve(root,'package.json'));
 const {PGlite}=await import(pathToFileURL(require.resolve('@electric-sql/pglite')).href);
-const db=new PGlite(), read=p=>readFileSync(['qa/touch-sale-credit/partial-credit.sql','qa/touch-sale-credit/payment-references.sql'].includes(p)
+const db=new PGlite(), read=p=>readFileSync(['qa/touch-sale-credit/partial-credit.sql','qa/touch-sale-credit/payment-references.sql','qa/touch-sale-credit/sale-line-snapshots.sql'].includes(p)
   ? new URL(p.split('/').at(-1),import.meta.url) : resolve(root,p),'utf8');
 const one=async(q,args=[]) => (await db.query(q,args)).rows[0];
 const uid=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
@@ -90,6 +90,16 @@ try {
     {upi:'UTR-FIXTURE-1'});
   const noRef=payload(307);noRef.payment={...digital.payment,references:{}};
   await assert.rejects(withRefs(noRef),/POS_REFERENCE_INVALID/);
+  await db.exec(read('qa/touch-sale-credit/sale-line-snapshots.sql'));
+  await db.exec('update public.products set purchase_rate=42,brand_id=7,category_id=8,stock=20 where id=101');
+  const snapshotBill=await checkout(payload(308));
+  const snapshot=await one("select public.pos_sale_line_snapshots(1,'NM',$1) rows",[snapshotBill.id]);
+  assert.equal(snapshot.rows.length,1);
+  assert.equal(Number(snapshot.rows[0].recorded_purchase_rate),42);
+  assert.equal(snapshot.rows[0].cost_basis_verified,false);
+  await db.exec('update public.products set purchase_rate=99,brand_id=9 where id=101');
+  assert.deepEqual((await one("select public.pos_sale_line_snapshots(1,'NM',$1) rows",[snapshotBill.id])).rows,snapshot.rows);
+  assert.deepEqual((await one("select public.pos_sale_line_snapshots(1,'NM',$1) rows",[digitalBill.id])).rows,[]);
   await assert.rejects(one("select public.pos_credit_accounts(2,'OTHER')"),/POS_RETRY_NOT_AUTHORIZED/);
   await auth(2);
   await assert.rejects(one("select public.pos_credit_accounts(1,'NM')"),/CREDIT_NOT_AUTHORIZED/);
