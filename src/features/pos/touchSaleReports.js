@@ -1,6 +1,7 @@
 import { dayKey, shiftDay } from '../../utils/reporting.js';
 
 const dateZone = 'Asia/Kolkata';
+const localHour = new Intl.DateTimeFormat('en-GB',{timeZone:dateZone,hourCycle:'h23',hour:'2-digit'});
 const paise = value => Math.round((Number(value) || 0) * 100);
 const orderKey = order => String(order.id);
 // Counter-labelled online orders also exist. Keep their identifying fields
@@ -10,7 +11,8 @@ const counterOrderOnly = 'customer_id.is.null,and('+[
   'idempotency_payload_hash','idempotency_key','shipping_address'
 ].map(absent).join(',')+')';
 
-export function summarizeTouchSale(orders, lines) {
+export function summarizeTouchSale(orders, lines, mode) {
+  const hours = new Map();
   const days = new Map(), items = new Map(), counted = new Set();
   for (const order of orders) {
     const status = String(order.order_status || order.status || '').trim().toLowerCase();
@@ -23,6 +25,12 @@ export function summarizeTouchSale(orders, lines) {
     row.bills++;
     row.gross += paise(order.total_amount ?? order.total);
     days.set(day, row);
+    if (mode === 'hour') {
+      const period = day+' '+localHour.format(new Date(order.created_at))+':00';
+      const hour = hours.get(period) ?? {day:period,bills:0,gross:0};
+      hour.bills++; hour.gross+=paise(order.total_amount ?? order.total);
+      hours.set(period,hour);
+    }
   }
   const seenLines = new Set();
   const linked = new Set(lines.map(line => String(line.order_id)));
@@ -47,17 +55,44 @@ export function summarizeTouchSale(orders, lines) {
   return {
     missingItemDetails: orders.filter(o => counted.has(orderKey(o)) && !linked.has(orderKey(o)) && !o.items?.length).length,
     daily,
+    ...(mode === 'hour' ? {hourly:[...hours.values()].sort((a,b)=>b.day.localeCompare(a.day))} : {}),
     total: daily.reduce((sum,row) => ({ bills: sum.bills + row.bills, gross: sum.gross + row.gross }), { bills: 0, gross: 0 }),
     items: [...items.values()].sort((a,b) => b.quantity-a.quantity || a.name.localeCompare(b.name))
   };
 }
 
-export function reportWindow(mode, day, month) {
-  const start = mode === 'day' ? day : month + '-01';
+export function reportWindow(mode, day, month, year) {
+  if (!['hour','day','month','year'].includes(mode)) return null;
+  if (mode === 'year' && !/^(?:20)\d{2}$/.test(String(year ?? ''))) return null;
+  const byDay = mode === 'day' || mode === 'hour';
+  const start = byDay ? day : mode === 'year' ? year+'-01-01' : month+'-01';
   if (!start || dayKey(start) !== start) return null;
-  const end = mode === 'day' ? shiftDay(start, 1) :
+  const end = byDay ? shiftDay(start, 1) : mode === 'year' ? (Number(year)+1)+'-01-01' :
     new Date(Date.UTC(Number(month.slice(0,4)), Number(month.slice(5,7)), 1)).toISOString().slice(0,10);
   return { start: start + 'T00:00:00+05:30', end: end + 'T00:00:00+05:30' };
+}
+
+// The existing return RPC accepts at most one month per call. Calendar-year
+// totals use twelve non-overlapping requests and never present partial net sales.
+export function returnReportWindows(window, mode) {
+  if (mode === 'hour') return [];
+  if (mode !== 'year') return [window];
+  const year=window.start.slice(0,4);
+  return Array.from({length:12},(_,i)=>reportWindow('month','',year+'-'+String(i+1).padStart(2,'0')));
+}
+
+export function salesPeriodRows(data, mode) {
+  if (mode === 'hour') return data.hourly ?? [];
+  if (mode !== 'year') return data.daily;
+  const months=new Map();
+  for (const row of data.daily) {
+    const month=row.day.slice(0,7);
+    const sum=months.get(month) ?? {day:month,bills:0,gross:0,returns:0,net:0};
+    sum.bills+=row.bills;sum.gross+=row.gross;
+    if (data.includesReturns) {sum.returns+=row.returns;sum.net+=row.net;}
+    months.set(month,sum);
+  }
+  return [...months.values()].sort((a,b)=>b.day.localeCompare(a.day));
 }
 
 // Keyset pagination prevents the default Supabase 1,000-row cap from truncating reports.
@@ -76,7 +111,7 @@ async function readAll(makeQuery, cancelled) {
   return all;
 }
 
-export async function loadTouchSaleReport(db, user, window, cancelled) {
+export async function loadTouchSaleReport(db, user, window, cancelled, mode) {
   if (!user?.tenant_id || !user.company_code) throw new Error('Store is not selected.');
   const scoped = (table, columns) => db.from(table).select(columns)
     .eq('tenant_id', user.tenant_id).eq('company_code', user.company_code);
@@ -91,14 +126,22 @@ export async function loadTouchSaleReport(db, user, window, cancelled) {
     const ids = orders.slice(i,i+100).map(row => row.id);
     lines.push(...await readAll(() => scoped('order_items','id,order_id,product_id,product_name,quantity,qty,total').in('order_id',ids), cancelled));
   }
-  const sales=summarizeTouchSale(orders,lines);
-  if (cancelled() || !['admin','super_admin','manager'].includes(String(user.role||'').toLowerCase())) return sales;
-  const {data,error}=await db.rpc('pos_counter_return_totals',{
-    p_tenant_id:user.tenant_id,p_company_code:user.company_code,
-    p_from:window.start.slice(0,10),p_to:window.end.slice(0,10)
-  });
-  if (error) return {...sales,returnError:true};
-  try {return includeCounterReturns(sales,data);} catch {return {...sales,returnError:true};}
+  const sales=summarizeTouchSale(orders,lines,mode);
+  if (mode === 'hour' || cancelled() || !['admin','super_admin','manager'].includes(String(user.role||'').toLowerCase())) return sales;
+  try {
+    const rows=[];
+    for (const span of returnReportWindows(window,mode)) {
+      if (cancelled()) return sales;
+      const {data,error}=await db.rpc('pos_counter_return_totals',{
+        p_tenant_id:user.tenant_id,p_company_code:user.company_code,
+        p_from:span.start.slice(0,10),p_to:span.end.slice(0,10)
+      });
+      if (error || !Array.isArray(data) || data.some(row => typeof row?.day !== 'string' ||
+          row.day < span.start.slice(0,10) || row.day >= span.end.slice(0,10))) throw new Error('Incomplete return coverage');
+      rows.push(...data);
+    }
+    return cancelled() ? sales : includeCounterReturns(sales,rows);
+  } catch {return {...sales,returnError:true};}
 }
 
 // Book returns on the date they were accepted. An original bill may be in a different month.

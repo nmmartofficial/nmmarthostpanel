@@ -3,7 +3,7 @@ import { RefreshCw, ShoppingCart } from 'lucide-react';
 import { supabase } from '../supabase';
 import { dayKey } from '../utils/reporting';
 import { downloadAdminReportCsv } from '../utils/adminReportCsv';
-import { loadTouchSaleReport, reportWindow } from '../features/pos/touchSaleReports';
+import { loadTouchSaleReport, reportWindow, salesPeriodRows } from '../features/pos/touchSaleReports';
 
 import DailyClosing from '../features/pos/components/DailyClosing';
 import {canViewDailyClosing, loadDailyClosing} from '../features/pos/dailyClosing';
@@ -14,7 +14,7 @@ import {canViewCounterLedger} from '../features/pos/counterSalesLedger';
 const money = amount => (amount / 100).toLocaleString('en-IN', {style:'currency',currency:'INR'});
 const quantity = value => Number(value).toLocaleString('en-IN', {maximumFractionDigits:3});
 const button = 'min-h-10 rounded-lg border px-4 py-2 text-sm font-bold';
-const modes = [['day','Day-wise sales'],['month','Monthly sales'],['stock','Stock report']];
+const modes = [['hour','Hour-wise sales'],['day','Day-wise sales'],['month','Monthly sales'],['year','Yearly sales'],['stock','Stock report']];
 
 export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed }) {
   const today = dayKey(new Date());
@@ -23,19 +23,20 @@ export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed 
   const mode = selectedMode === 'closing' && !closingAllowed ? 'day' : selectedMode;
   const [day,setDay] = useState(today);
   const [month,setMonth] = useState(today.slice(0,7));
+  const [year,setYear] = useState(today.slice(0,4));
   const [refresh,setRefresh] = useState(0);
   const [ledgerOpen,setLedgerOpen] = useState(false);
   const [creditOpen,setCreditOpen] = useState(false);
   const [search,setSearch] = useState('');
   const [stockFilter,setStockFilter] = useState('all');
   const [state,setState] = useState(null);
-  const window = useMemo(() => mode === 'stock' ? null : reportWindow(mode === 'closing' ? 'day' : mode,day,month),[mode,day,month]);
+  const window = useMemo(() => mode === 'stock' ? null : reportWindow(mode === 'closing' ? 'day' : mode,day,month,year),[mode,day,month,year]);
   const key = JSON.stringify([mode,window,currentUser?.id,currentUser?.tenant_id,currentUser?.company_code,refresh]);
   const active = state?.key === key ? state : null;
   useEffect(() => {
     if (ledgerOpen || creditOpen || (mode !== 'stock' && !window)) return;
     let cancelled = false;
-    const request = mode === 'closing' ? loadDailyClosing(supabase,currentUser,day,() => cancelled) : loadTouchSaleReport(supabase,currentUser,window,() => cancelled);
+    const request = mode === 'closing' ? loadDailyClosing(supabase,currentUser,day,() => cancelled) : loadTouchSaleReport(supabase,currentUser,window,() => cancelled,mode);
     request.then(
       data => { if (!cancelled) setState({key,data}); },
       () => { if (!cancelled) setState({key,error:'Could not load this report from Supabase. Please refresh.'}); }
@@ -48,12 +49,15 @@ export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed 
     (stockFilter === 'all' || (row.stock != null && (stockFilter === 'negative' ? Number(row.stock) < 0 : Number(row.stock) === 0))) &&
     (!term || [row.name,row.barcode].some(v => String(v ?? '').toLowerCase().includes(term)))
   ).sort((a,b) => Number(a.stock ?? Infinity)-Number(b.stock ?? Infinity) || String(a.name).localeCompare(String(b.name)));
-  const period=mode==='day'?day:month;
+  const period=mode==='year'?year:mode==='month'?month:day;
+  const salesRows=data?.daily?salesPeriodRows(data,mode):[];
+  const heading=mode==='hour'?'Hour (IST)':mode==='year'?'Month (IST)':'Date (IST)';
+  const caption=mode==='hour'?'Sales by hour':mode==='year'?'Sales by month':'Sales by day';
   const exportStock=()=>downloadAdminReportCsv('nmmart-stock.csv',['Item','Barcode','Stock'],
     stock.map(row=>[row.name,row.barcode,row.stock==null?'Unknown':Number(row.stock)]));
-  const exportDays=()=>downloadAdminReportCsv(`nmmart-counter-sales-${period}.csv`,
-    ['Date (IST)','Bills','Gross billed sales (INR)',...(data.includesReturns?['Accepted returns (INR)','Net sales (INR)']:[])],
-    data.daily.map(row=>[row.day,row.bills,row.gross/100,...(data.includesReturns?[row.returns/100,row.net/100]:[])]));
+  const exportDays=()=>downloadAdminReportCsv(`nmmart-counter-sales-${mode}-${period}.csv`,
+    [heading,'Bills','Gross billed sales (INR)',...(data.includesReturns?['Accepted returns (INR)','Net sales (INR)']:[])],
+    salesRows.map(row=>[row.day,row.bills,row.gross/100,...(data.includesReturns?[row.returns/100,row.net/100]:[])]));
   const exportItems=()=>downloadAdminReportCsv(`nmmart-counter-items-${period}.csv`,['Item','Quantity billed','Saved line amount (INR)'],
     data.items.map(row=>[row.name,row.quantity,row.missingLineAmounts?'Incomplete':row.linePaise/100]));
   if (ledgerOpen && canViewCounterLedger(currentUser)) return <section className="mx-auto max-w-6xl space-y-4 p-4">
@@ -79,11 +83,13 @@ export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed 
         {(closingAllowed ? [...modes,['closing','Daily Closing']] : modes).map(([value,label]) => <button key={value} type="button" aria-pressed={mode === value}
           className={button + (mode === value ? ' border-blue-800 bg-blue-800 text-white' : ' border-slate-200 text-slate-700')}
           onClick={() => setMode(value)}>{label}</button>)}
-        {mode !== 'stock' && <input className={button+' border-slate-300 sm:ml-auto'} aria-label={mode !== 'month' ? 'Report date' : 'Report month'}
+        {mode === 'year' && <input className={button+' border-slate-300 sm:ml-auto w-32'} aria-label="Report calendar year" type="number" min="2000" max="2099"
+          value={year} onChange={e=>setYear(e.target.value)} />}
+        {mode !== 'stock' && mode !== 'year' && <input className={button+' border-slate-300 sm:ml-auto'} aria-label={mode !== 'month' ? 'Report date' : 'Report month'}
           type={mode !== 'month' ? 'date' : 'month'} value={mode !== 'month' ? day : month}
           onChange={e => (mode !== 'month' ? setDay : setMonth)(e.target.value)} />}
       </div>
-      {!active && <p role="status" className="rounded-lg border bg-white p-4">{mode !== 'stock' && !window ? 'Choose a valid date.' : 'Loading report…'}</p>}
+      {!active && <p role="status" className="rounded-lg border bg-white p-4">{mode !== 'stock' && !window ? 'Choose a valid period.' : 'Loading report…'}</p>}
       {active?.error && <p role="alert" className="rounded-lg bg-red-50 p-4 text-red-800">{active.error}</p>}
       {data && mode === 'stock' && <>
         <div className="flex flex-wrap items-center gap-3">
@@ -98,21 +104,21 @@ export default function TouchSaleReports({ currentUser, setActiveTab, isAllowed 
         <Table label="Current stock" columns={['Item','Barcode','Stock']} rows={stock.map(row => [row.id,row.name,row.barcode || '—',row.stock == null ? 'Unknown' : <span className={Number(row.stock) < 0 ? 'font-bold text-red-700' : ''}>{quantity(row.stock)}</span>])} />
       </>}
       {data && mode === 'closing' && <DailyClosing key={key} data={data} />}
-      {data && (mode === 'day' || mode === 'month') && <>
+      {data && ['hour','day','month','year'].includes(mode) && <>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Metric label="Counter bills" value={quantity(data.total.bills)} /><Metric label="Gross billed sales" value={money(data.total.gross)} />
           {data.includesReturns && <><Metric label="Accepted returns" value={money(data.total.returns)} /><Metric label="Net sales" value={money(data.total.net)} /></>}
         </div>
         <p className="text-sm text-slate-600">Excludes void and cancelled sales and online orders. {data.includesReturns
           ? 'Returns are counted on the day accepted. Net sales are not cash collected.'
-          : 'Gross sales are before returns.'}</p>
+          : mode==='hour'?'Hourly sales show billed amounts only. See Day-wise sales for accepted returns.':'Gross sales are before returns.'}</p>
         {data.returnError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">Return totals could not load. Net sales are not shown; refresh to try again.</p>}
         {data.includesReturns && <p className="text-sm font-semibold">Refunds pending on these returns: {money(data.total.pending)}. Pending does not mean paid.</p>}
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={!data.daily.length} className={button+' border-slate-300 bg-white disabled:opacity-50'} onClick={exportDays}>Export sales CSV</button>
+          <button type="button" disabled={!salesRows.length} className={button+' border-slate-300 bg-white disabled:opacity-50'} onClick={exportDays}>Export sales CSV</button>
           <button type="button" disabled={!data.items.length} className={button+' border-slate-300 bg-white disabled:opacity-50'} onClick={exportItems}>Export billed items CSV</button>
         </div>
-        <Table label="Sales by day" columns={['Date (IST)','Bills','Gross sales',...(data.includesReturns?['Returns','Net sales']:[])]} rows={data.daily.map(row => [row.day,row.day,quantity(row.bills),money(row.gross),...(data.includesReturns?[money(row.returns),money(row.net)]:[])])} />
+        <Table label={caption} columns={[heading,'Bills','Gross sales',...(data.includesReturns?['Returns','Net sales']:[])]} rows={salesRows.map(row => [row.day,row.day,quantity(row.bills),money(row.gross),...(data.includesReturns?[money(row.returns),money(row.net)]:[])])} />
         {data.missingItemDetails > 0 && <p role="status" className="rounded-lg bg-amber-50 p-3 text-amber-900">Item details unavailable for {data.missingItemDetails} bill(s). Bill totals are still included.</p>}
         <p className="text-sm text-slate-600">Item amounts are saved line totals, not net sales after bill-level adjustments or returns. Incomplete historical amounts are shown as unavailable.</p>
         <Table label="Item-wise sales" columns={['Item','Quantity billed','Saved line amount']} rows={data.items.map(row => [row.key,row.name,quantity(row.quantity),row.missingLineAmounts?'Unavailable':money(row.linePaise)])} />

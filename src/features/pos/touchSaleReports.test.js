@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canBillNegativeStock } from './negativeStock.js';
-import { includeCounterReturns,loadTouchSaleReport,reportWindow,summarizeTouchSale } from './touchSaleReports.js';
+import { includeCounterReturns,loadTouchSaleReport,reportWindow,returnReportWindows,salesPeriodRows,summarizeTouchSale } from './touchSaleReports.js';
 
 test('policy allows only the original NM Mart Touch Sale scope', () => {
   assert.ok(canBillNegativeStock({tenant_id:1,company_code:'NMM001'}));
@@ -51,4 +51,48 @@ test('counter summary filters online provenance server-side without selecting cu
   const scope=calls.find(c=>c[0]==='orders'&&c[1]==='or')[2];
   assert.equal(scope,'customer_id.is.null,and(or(idempotency_payload_hash.is.null,idempotency_payload_hash.eq.""),or(idempotency_key.is.null,idempotency_key.eq.""),or(shipping_address.is.null,shipping_address.eq.""))');
   assert.doesNotMatch(calls.find(c=>c[0]==='orders'&&c[1]==='select')[2],/shipping_address|customer_id|idempotency/);
+});
+
+test('hourly view uses midnight IST and excludes voided duplicate bills',()=>{
+  const record={id:21,total_amount:11.25,created_at:'2026-12-31T18:29:59Z'};
+  const next={...record,id:22,created_at:'2026-12-31T18:30:00Z'};
+  assert.deepEqual(salesPeriodRows(summarizeTouchSale([record,next,next,{...next,id:23,order_status:'voided'}],[],'hour'),'hour'),[
+    {day:'2027-01-01 00:00',bills:1,gross:1125},{day:'2026-12-31 23:00',bills:1,gross:1125}
+  ]);
+  assert.deepEqual(reportWindow('hour','2027-01-01',''),reportWindow('day','2027-01-01',''));
+});
+test('calendar-year interval and return slices include leap day and exclude the following year',()=>{
+  assert.equal(reportWindow('year','','','202'),null);
+  const year=reportWindow('year','','','2028');
+  assert.deepEqual(year,{start:'2028-01-01T00:00:00+05:30',end:'2029-01-01T00:00:00+05:30'});
+  const windows=returnReportWindows(year,'year');
+  assert.equal(windows.length,12);
+  assert.equal(windows[1].end,'2028-03-01T00:00:00+05:30');
+  assert.equal(windows[11].end,year.end);
+  assert.ok(windows.slice(1).every((w,i)=>w.start===windows[i].end));
+  const sales=includeCounterReturns({daily:[{day:'2028-02-29',bills:2,gross:7400}],total:{bills:2,gross:7400}},
+    [{day:'2028-02-29',amount:3,pending:0},{day:'2028-03-01',amount:5,pending:5}]);
+  assert.deepEqual(salesPeriodRows(sales,'year'),[
+    {day:'2028-03',bills:0,gross:0,returns:500,net:-500},
+    {day:'2028-02',bills:2,gross:7400,returns:300,net:7100}
+  ]);
+});
+test('incomplete monthly returns cannot silently become yearly net sales', async ()=>{
+  const user={tenant_id:1,company_code:'NMM001',role:'manager'};
+  const invocations=[];
+  const db={from(){
+    const builder={then(resolve){return Promise.resolve({data:[],error:null}).then(resolve);}};
+    for(const method of ['select','eq','not','or','gte','lt','order','limit']) builder[method]=()=>builder;
+    return builder;
+  },async rpc(name,args){
+    invocations.push([name,args]);
+    return args.p_from==='2028-02-01'?{error:new Error('offline')}:{data:[]};
+  }};
+  const summary=await loadTouchSaleReport(db,user,reportWindow('year','','','2028'),()=>false,'year');
+  assert.deepEqual(invocations.map(([,args])=>[args.p_from,args.p_to]),[['2028-01-01','2028-02-01'],['2028-02-01','2028-03-01']]);
+  assert.equal(summary.returnError,true);
+  assert.equal(summary.total.net,undefined);
+  invocations.length=0;
+  await loadTouchSaleReport(db,user,reportWindow('hour','2028-02-29',''),()=>false,'hour');
+  assert.equal(invocations.length,0);
 });
