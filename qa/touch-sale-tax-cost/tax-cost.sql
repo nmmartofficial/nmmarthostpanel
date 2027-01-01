@@ -2,6 +2,15 @@
 -- No historical backfill. Cess requires a separate approved calculation contract.
 BEGIN;
 SET LOCAL lock_timeout='3s';
+DO $baseline$
+BEGIN
+  IF md5(replace(pg_get_functiondef('nm_settlement.capture_pos_sale_line()'::regprocedure),chr(13),''))
+      <> '8cb969ce1e9ccd846bfb83852aacdfbb'
+    OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.order_items'::regclass
+      AND tgname='capture_pos_sale_line' AND tgenabled='O') THEN
+    RAISE EXCEPTION 'POS_TAX_COST_BASELINE_CHANGED';
+  END IF;
+END $baseline$;
 CREATE TABLE nm_settlement.pos_verified_cost_basis (
   product_id bigint PRIMARY KEY REFERENCES public.products(id),
   tenant_id bigint NOT NULL, company_code text NOT NULL,

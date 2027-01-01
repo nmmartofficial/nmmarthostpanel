@@ -28,7 +28,9 @@ try {
     create function nm_settlement.capture_pos_sale_line() returns trigger language plpgsql as $$begin return new; end$$;
     create trigger capture_pos_sale_line after insert on order_items for each row execute function nm_settlement.capture_pos_sale_line();
   `);
-  await db.exec(readFileSync(new URL('./tax-cost.sql',import.meta.url),'utf8'));
+  const fixtureHash=await one("select md5(replace(pg_get_functiondef('nm_settlement.capture_pos_sale_line()'::regprocedure),chr(13),'')) v");
+  await db.exec(readFileSync(new URL('./tax-cost.sql',import.meta.url),'utf8')
+    .replace('8cb969ce1e9ccd846bfb83852aacdfbb',fixtureHash));
   await db.exec("insert into orders values(1,1,'NM','pos_counter','09ABCDE1234F1Z5','09',0,9,9,'B1','paid','delivered',now());");
   const insert=(id,p)=>db.exec(`insert into order_items values(${id},1,1,'NM',${p},1,null,118,18,18,'0902','Tea')`);
   await insert(1,1);
