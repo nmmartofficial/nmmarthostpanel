@@ -14,7 +14,8 @@ The older STEP documents retain their original checkpoints.
 | 19–22 | Candidate | Cash, UPI, card and split flows exist. Manual digital reference capture and scoped lookup require payment-references.sql. Provider verification is separate. |
 | 23 | Candidate | Full credit is available with the earlier credit setup. Partial credit requires partial-credit.sql after that setup. |
 | 24 | Panel implemented | Credit limits, outstanding balances, collection history, pagination and printable collection receipts. Recorded collection is not bank verification. |
-| 25–26 | Partial | Wallet, rewards, coupon and combo paths exist. Complete integration and business-rule review remain. |
+| 25 | Implemented / limited | Customer wallet full-payment checkout, manager-claimed wallet refunds, wallet ledger and existing Wallet Master top-ups/history. Wallet split tender remains unsupported. |
+| 26 | Implemented / limited | Coupon and offer selection compares eligible combo discounts on client and server. One best promotion per bill. Existing reward conversion uses 100 points = ₹10 wallet credit. |
 | 27–29 | Existing / review | Stock and tax checks exist. Damaged-stock and unsupported tax cases need final acceptance. |
 | 30 | Partial candidate | New POS lines can record purchase rate and classification at sale time using sale-line-snapshots.sql. Cost basis remains unverified; historical COGS and profit reporting remain pending. No historical backfill. |
 | 31–32 | Partial | Shift and cash reconciliation exist. Cross-channel production verification is deferred. |

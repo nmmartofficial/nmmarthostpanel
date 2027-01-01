@@ -20,10 +20,21 @@ test('Daily Closing advances past 50 real scoped receipts, not the 51st lookahea
   }};
   const report=await loadDailyClosing(db,admin,day);
   assert.deepEqual(report.tenders,{verified_bill_count:50,unmatched_bill_count:2,unmatched_bill_amount:208.26,
-    cash:1656,upi:1000.5,card:2500,return_credit:50,customer_credit:0});
+    cash:1656,upi:1000.5,card:2500,return_credit:50,wallet:0,customer_credit:0});
   assert.equal(report.pending,70);
   assert.deepEqual(queries.filter(([name])=>name==='pos_saved_bills').map(([,args])=>args.p_before),[null,'4']);
   assert.ok(queries.every(([,args])=>args.p_tenant_id===1 && args.p_company_code==='DEMO'));
+});
+
+test('wallet collections are separate from cash and customer debt',async()=>{
+  const db={rpc(name){
+    if(name==='pos_saved_bills')return {data:[bill(1,{total_amount:100,tenders:{cash:0,upi:0,card:0,return_credit:0,wallet:100}})]};
+    return {data:[]};
+  }};
+  const {tenders}=await loadDailyClosing(db,admin,day);
+  assert.equal(tenders.wallet,100);
+  assert.equal(tenders.cash,0);
+  assert.equal(tenders.customer_credit,0);
 });
 
 test('customer udhaar is billed separately from collected tenders',async()=>{

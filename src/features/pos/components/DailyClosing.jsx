@@ -13,7 +13,7 @@ export default function DailyClosing({data}) {
   const exportClosing = () => downloadAdminReportCsv(`nmmart-daily-closing-${day}.csv`,
     ['IST date','Section','Entry','Amount (INR)','Detail'],
     [
-      ...['cash','upi','card','return_credit','customer_credit','unmatched_bill_amount'].map(key => [day,'Recorded',key,tenders[key], key === 'unmatched_bill_amount' ? `${tenders.unmatched_bill_count} unmatched bills` : key === 'customer_credit' ? 'Billed on account, not collected' : 'Verified receipt amounts only']),
+      ...['cash','upi','card','return_credit','wallet','customer_credit','unmatched_bill_amount'].map(key => [day,'Recorded',key,tenders[key], key === 'unmatched_bill_amount' ? `${tenders.unmatched_bill_count} unmatched bills` : key === 'customer_credit' ? 'Billed on account, not collected' : 'Verified receipt amounts only']),
       [day,'Refunds','Still pending for returns accepted this day',pending ?? '',pending == null ? 'Report unavailable' : 'Current pending status, not money paid'],
       ...(shift ? [[day,`Shift ${shift.id}`,'Opening cash',shift.opening_cash,'Current open shift only']] : [])
     ]);
@@ -25,7 +25,7 @@ export default function DailyClosing({data}) {
     </div>
     <section className="space-y-3 rounded-xl border bg-white p-4">
       <h3 className="font-bold">Recorded tenders · {tenders.verified_bill_count} matched bills</h3>
-      <p className="text-sm">Cash {money(tenders.cash)} · UPI {money(tenders.upi)} · Card {money(tenders.card)} · Store Credit {money(tenders.return_credit)}</p>
+      <p className="text-sm">Cash {money(tenders.cash)} · UPI {money(tenders.upi)} · Card {money(tenders.card)} · Store Credit {money(tenders.return_credit)} · Wallet {money(tenders.wallet)}</p>
       <p className="text-sm">Customer udhaar billed {money(tenders.customer_credit || 0)} · Excluded from collections</p>
       {incomplete && <p role="status" className="text-sm font-semibold text-amber-800">{tenders.unmatched_bill_count} paid bill(s) totaling {money(tenders.unmatched_bill_amount)} lack matching tender details. Digital variance cannot be calculated.</p>}
       <p className="text-sm text-slate-600">No bank feed connected. For a manual check, use the provider’s gross collections for these same counter transactions before fees and refunds. These inputs are not saved.</p>

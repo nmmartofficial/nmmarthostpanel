@@ -458,12 +458,27 @@ function POSViewContent({
     setAppConfig?.((current) => ({ ...current, [savedRow.key]: savedRow.value }));
     toast.success('Shared POS settings saved');
   }, [currentUser, setAppConfig, setAppConfigRows]);
+  const [counterCombos,setCounterCombos]=useState({scope:'',status:'loading',rows:[]});
+  const comboScope=JSON.stringify([currentUser?.tenant_id,currentUser?.company_code]);
+  useEffect(()=>{
+    let active=true;
+    const tenant=currentUser?.tenant_id, company=currentUser?.company_code;
+    if(!tenant||!company)return ()=>{active=false;};
+    supabase.from('combo_offers').select('id,title,items,combo_price,starts_at,ends_at,is_active')
+      .eq('tenant_id',tenant).eq('company_code',company).eq('is_active',true).order('id')
+      .then(({data,error})=>{if(active)setCounterCombos({scope:comboScope,status:error?'error':'ready',rows:Array.isArray(data)?data:[]});},
+        ()=>{if(active)setCounterCombos({scope:comboScope,status:'error',rows:[]});});
+    return ()=>{active=false;};
+  },[currentUser?.tenant_id,currentUser?.company_code,comboScope]);
+  const combos=counterCombos.scope===comboScope?counterCombos.rows:[];
+  const comboReady=counterCombos.scope===comboScope&&counterCombos.status==='ready';
   const promotionResult = useMemo(() => selectBestPOSPromotion({
     cart,
     offers,
     coupons,
+    combos,
     couponCode
-  }), [cart, offers, coupons, couponCode]);
+  }), [cart, offers, coupons, combos, couponCode]);
   const activePromotion = promotionResult.selected;
   const handleApplyCoupon = useCallback((value) => {
     const code = String(value ?? '').trim().toUpperCase();
@@ -471,7 +486,7 @@ function POSViewContent({
       setCouponCode('');
       return toast.info('Coupon removed');
     }
-    const result = selectBestPOSPromotion({ cart, offers, coupons, couponCode: code });
+    const result = selectBestPOSPromotion({ cart, offers, coupons, combos, couponCode: code });
     if (result.couponError) return toast.error(result.couponError);
     setCouponCode(code);
     if (result.selected?.kind !== 'coupon') {
@@ -479,7 +494,7 @@ function POSViewContent({
     } else {
       toast.success(`Coupon ${code} applied`);
     }
-  }, [cart, offers, coupons]);
+  }, [cart, offers, coupons, combos]);
 
   const posSellerGstin = useMemo(() => {
     const raw = appConfigRows.find(row => row?.key === 'pos_local_gstin' && row.is_active !== false)?.value;
@@ -844,6 +859,7 @@ function POSViewContent({
 
   const handleCheckout = useCallback(async (pMethod) => {
     if (!touchSaleV2Enabled) return toast.error('Touch Sale billing is temporarily paused. Refresh cashier shift.');
+    if (!comboReady) return toast.error('Combo pricing is unavailable. Refresh the panel before billing.');
     if (checkoutInFlightRef.current || isProcessing || recoveryRef.current) return;
     if (pendingCheckout?.legacy||pendingCheckout?.storageError) return toast.error('Resolve the previous bill before new payment.');
     if (resumingRef.current || holdResumeRequest) return toast.info('Finish restoring the held bill first.');
@@ -955,7 +971,7 @@ function POSViewContent({
       toast.error(error.message);
       setCheckoutStep('idle');
     }
-  }, [changeReturn,returnCredit,allowNegativeStock, touchSaleV2Enabled,pendingCheckout,holdResumeRequest, products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, paymentReferences, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, completeSavedCheckout]);
+  }, [comboReady,changeReturn,returnCredit,allowNegativeStock, touchSaleV2Enabled,pendingCheckout,holdResumeRequest, products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, paymentReferences, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, completeSavedCheckout]);
 
   const handleCompletePayment = useCallback(() => handleCheckout(getPaymentMethod(paymentAmounts)), [handleCheckout, paymentAmounts]);
 

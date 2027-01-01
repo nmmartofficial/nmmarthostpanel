@@ -55,12 +55,14 @@ export default function CounterRefundQueue({user,onClose,db=supabase}) {
     if(!choice || locked.current || (choice.verb!=='claim' && !attest))return;
     locked.current=true;setBusy(true);setError('');
     try{
-      const {data,error:failure}=await db.rpc('pos_refund_resolve',{p_tenant_id:tenant,p_company_code:company,
-        p_refund_id:choice.row.id,p_action:choice.verb,p_reference:choice.verb==='confirm' && choice.row.method!=='cash'?ref.trim():null});
+      const scope={p_tenant_id:tenant,p_company_code:company,p_refund_id:choice.row.id};
+      const {data,error:failure}=await db.rpc(choice.verb==='wallet'?'pos_wallet_refund':'pos_refund_resolve',
+        choice.verb==='wallet'?scope:{...scope,p_action:choice.verb,p_reference:choice.verb==='confirm' && choice.row.method!=='cash'?ref.trim():null});
       if(failure)throw failure;
-      const expected={claim:'claimed',release:'pending',confirm:'refunded',credit:'credited'}[choice.verb];
+      const expected={claim:'claimed',release:'pending',confirm:'refunded',credit:'credited',wallet:'refunded'}[choice.verb];
       if(data?.status!==expected || data.id!==choice.row.id)throw new Error('Settlement was not confirmed.');
       setNotice(expected==='claimed'?'Assigned to you. Verify the amount and refund externally once.'
+        : choice.verb==='wallet'?'Amount returned to the customer wallet.'
         : expected==='refunded'?'Refund recorded. No payment was sent by the panel.'
         : expected==='credited'?'Store credit issued. Share the code only with this customer.'
         : 'Claim released. No payment was sent.');
@@ -87,7 +89,8 @@ export default function CounterRefundQueue({user,onClose,db=supabase}) {
         {choice.verb==='confirm'&&choice.row.method!=='cash'&&<label className="block">Actual refund reference <input className="min-h-10 rounded border px-2" value={ref} maxLength={80} onChange={e=>setRef(e.target.value)} /></label>}
         {choice.verb!=='claim'&&<label className="flex items-center gap-2">
           <input type="checkbox" checked={attest} disabled={busy} onChange={e=>setAttest(e.target.checked)} />
-          {choice.verb==='confirm'?'I already refunded this amount once, outside the panel.'
+          {choice.verb==='wallet'?'Return this amount to the original customer wallet once.'
+            :choice.verb==='confirm'?'I already refunded this amount once, outside the panel.'
             :choice.verb==='credit'?'Customer chose store credit. No cash, UPI or card refund was given.'
             :'I verified no payout was made. Release the claim.'}
         </label>}
@@ -102,7 +105,7 @@ export default function CounterRefundQueue({user,onClose,db=supabase}) {
         <tbody>{rows.map(r=><tr key={r.id} className="border-t">
           <td className="p-2 font-bold">{r.bill_no}</td><td className="p-2">#{r.return_id}</td>
           <td className="p-2">{money(r.amount)}</td><td className="p-2 uppercase">{r.method}</td>
-          <td className="space-x-1 p-2">{status==='pending'?(r.claimed_by_me?<><button type="button" disabled={busy} className={btn} onClick={()=>choose(r,'confirm')}>Mark as refunded</button>
+          <td className="space-x-1 p-2">{status==='pending'?(r.claimed_by_me?<><button type="button" disabled={busy} className={btn} onClick={()=>choose(r,r.method==='wallet'?'wallet':'confirm')}>{r.method==='wallet'?'Return to wallet':'Mark as refunded'}</button>
             <button type="button" disabled={busy} className={btn} onClick={()=>choose(r,'release')}>Release claim</button></>
             :r.claimed?'Claimed by another manager':<><button type="button" disabled={busy} className={btn} onClick={()=>choose(r,'claim')}>Claim refund</button>
             {r.credit_eligible&&<button type="button" disabled={busy} className={btn} onClick={()=>choose(r,'credit')}>Issue store credit</button>}</>):

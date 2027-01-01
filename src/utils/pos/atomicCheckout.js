@@ -117,6 +117,7 @@ export const buildAtomicCheckoutPayload = ({
     paymentAmounts
   });
   const onAccount = normalizedPaymentMethod === 'credit' && Number(paymentAmounts?.Credit || 0) > 0;
+  if(normalizedPaymentMethod==='wallet' && !selectedUser?.id)throw new Error('Select a customer for wallet payment.');
   if (onAccount && (!selectedUser?.id || Number(paymentAmounts.Credit) > Number(totalAmount)
     || Number(paymentAmounts.ReturnCredit || 0) !== 0)) {
     throw new Error('Select a customer and check the credit amount.');
@@ -144,6 +145,7 @@ export const buildAtomicCheckoutPayload = ({
     cash: (Math.round(Number(paymentAmounts.Cash || 0) * 100) - Math.round(change * 100)) / 100,
     upi: Number(paymentAmounts.UPI || 0),
     card: Number(paymentAmounts.Card || 0),
+    ...(Number(paymentAmounts.Wallet||0)>0 && {wallet:Number(paymentAmounts.Wallet)}),
     ...(credit > 0 && {return_credit:credit})
   } : undefined;
 

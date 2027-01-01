@@ -4,6 +4,17 @@ import {summarizePOSPaymentAmounts} from './calculations.js';
 import {buildAtomicCheckoutPayload} from './atomicCheckout.js';
 import {thermalTenderRows} from './thermalReceiptValues.js';
 
+test('wallet checkout is customer-bound and cannot mix with other tenders',()=>{
+  assert.equal(summarizePOSPaymentAmounts({Wallet:100},100).paymentMethod,'wallet');
+  assert.equal(summarizePOSPaymentAmounts({Wallet:60,Cash:40},100).isValid,false);
+  const args={cart:[{id:10,quantity:1,sale_rate:100}],totalAmount:100,paidAmount:100,
+    paymentMethod:'wallet',paymentAmounts:{Wallet:100}};
+  assert.throws(()=>buildAtomicCheckoutPayload(args),/customer/);
+  assert.deepEqual(buildAtomicCheckoutPayload({...args,selectedUser:{id:50}}).payment.tenders,
+    {cash:0,upi:0,card:0,wallet:100});
+  assert.deepEqual(thermalTenderRows({tenders:{wallet:100}}),[['Customer wallet',100]]);
+});
+
 test('customer credit is a receivable and never a collected tender',()=>{
   const summary=summarizePOSPaymentAmounts({Cash:0,Credit:100},100);
   assert.equal(summary.isValid,true);

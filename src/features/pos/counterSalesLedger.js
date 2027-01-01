@@ -110,8 +110,8 @@ export function summarizeCounterLedger(orders,lines) {
       }
       continue;
     }
-    const methods=['cash','upi','card','return_credit'];
-    const amounts=methods.map(method=>toPaise(bill.tenders?.[method]));
+    const methods=['cash','upi','card','return_credit','wallet'];
+    const amounts=methods.map(method=>toPaise(method==='wallet'?(bill.tenders?.wallet??0):bill.tenders?.[method]));
     const verified=bill.total != null && amounts.every(n=>n!=null && n>=0)
       && amounts.reduce((a,b)=>a+b,0)===bill.total;
     if (!verified) {
