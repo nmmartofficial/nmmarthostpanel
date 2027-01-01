@@ -10,6 +10,10 @@ import {canViewCosts} from '../counterCostReport';
 const money=n=>n==null?'Unavailable':(n/100).toLocaleString('en-IN',{style:'currency',currency:'INR'});
 const button='rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold disabled:opacity-50';
 const views=[['bills','Bill-wise'],['hours','Hour-wise'],['days','Day-wise'],['months','Month / year'],['items','Item-wise'],['brand','Brand-wise'],['category','Category-wise'],['subcategory','Subcategory-wise'],['hsn','HSN / GST'],['tax','Tax breakdown'],['payments','Payment-wise'],['discounts','Discounts'],['reconcile','Bill reconciliation'],['stock','Stock audit'],['cost','Gross profit']];
+const groupViews = ['brand','category','subcategory'];
+const productHeaders = ['Product','Saved barcode','Bills','Quantity','Saved line amount'];
+const productRows = items => items.map(r=>[r.name,r.barcodeConflict?'Multiple saved values':r.barcode||'Unavailable',
+  r.bills,r.incomplete?'Review required':r.quantity,r.incomplete?'Unavailable':money(r.total)]);
 const dateTime=value=>new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
 
 function downloadJson(name,data) {
@@ -24,6 +28,7 @@ export default function CounterLedgerReport({db,currentUser}) {
   const [to,setTo]=useState(today);
   const [view,setView]=useState('bills');
   const [search,setSearch]=useState('');
+  const [groupFilter,setGroupFilter]=useState(null);
   const [refresh,setRefresh]=useState(0);
   const [result,setResult]=useState(null);
   const [selected,setSelected]=useState(null);
@@ -43,6 +48,9 @@ export default function CounterLedgerReport({db,currentUser}) {
     return ()=>{cancelled=true;};
   },[db,currentUser,from,to,key,allowed,valid,view]);
   const data=active?.data;
+  const groups=groupViews.includes(view)?data?.catalogGroups?.[view]:null;
+  const selectedGroup=groups && groupFilter?.key===key && groupFilter?.view===view
+    ? groups.find(row=>row.id===groupFilter.id):null;
   const table=useMemo(()=>{
     if (!data) return {headers:[],rows:[]};
     if (view==='bills') return {headers:['Bill','Date (IST)','Payment','Total','Discount','GST'],
@@ -51,10 +59,13 @@ export default function CounterLedgerReport({db,currentUser}) {
       rows:data.hsn.map(r=>[r.hsn||'Unavailable',r.rate??'Unavailable',r.quantity,
         r.incomplete?'Review required':money(r.taxable),r.incomplete?'Review required':money(r.gst),
         r.incomplete?'Review required':money(r.total),r.incomplete?'Incomplete':'Saved snapshots'])};
-    if (view==='items') return {headers:['Item','Quantity','Line total'],rows:data.items.map(r=>
-      [r.name,r.quantity,r.incomplete?'Unavailable':money(r.total)])};
-    if (['brand','category','subcategory'].includes(view)) return {headers:['Current '+view,'Bills','Quantity','Billed line total'],
-      rows:(data.catalogGroups?.[view]||[]).map(r=>[r.name,r.bills,r.quantity,r.incomplete?'Unavailable':money(r.total)])};
+    if (view==='items') return {headers:productHeaders,rows:productRows(data.items)};
+    if (groupViews.includes(view)) {
+      if(selectedGroup) return {headers:productHeaders,rows:productRows(selectedGroup.products)};
+      return {headers:['Current '+view,'Bills','Products','Quantity','Saved line amount'],
+        rows:(groups||[]).map(r=>[r.name,r.bills,r.products.length,r.incomplete?'Review required':r.quantity,
+          r.incomplete?'Unavailable':money(r.total)])};
+    }
     if (view==='payments') return {headers:['Tender / receivable','Bills using tender','Amount'],
       rows:data.payments.map(r=>[r.key,r.bills,r.incomplete?'Unavailable':money(r.total)])};
     if (view==='discounts') return {headers:['Bill','Date (IST)','Discount'],
@@ -82,13 +93,13 @@ export default function CounterLedgerReport({db,currentUser}) {
     return {headers:['Period','Bills','Billed total'],rows:[
       ...[...years].map(([y,r])=>[y+' · year',r.bills,r.incomplete?'Unavailable':money(r.total)]),
       ...data.months.map(r=>[r.key,r.bills,r.incomplete?'Unavailable':money(r.total)])]};
-  },[data,view]);
+  },[data,view,groups,selectedGroup]);
   const filtered=table.rows.map((row,index)=>({row,index})).filter(({row})=>
     row.some(cell=>String(cell).toLowerCase().includes(search.trim().toLowerCase())));
   const exportFile=async format=>{
     setExportError('');
     try {
-      const rows=filtered.map(r=>r.row), name='touch-sale-'+view+'-'+from+'-'+to;
+      const rows=filtered.map(r=>r.row), name='touch-sale-'+view+(selectedGroup?'-products-'+selectedGroup.id:'')+'-'+from+'-'+to;
       if(format==='csv') downloadAdminReportCsv(name+'.csv',table.headers,rows);
       if(format==='json') downloadJson(name+'.json',{from,to,zone:'Asia/Kolkata',view,
         rows:view==='bills'?filtered.map(r=>data.bills[r.index]):rows});
@@ -120,7 +131,7 @@ export default function CounterLedgerReport({db,currentUser}) {
       <button className={button} onClick={()=>setRefresh(n=>n+1)}>Refresh</button>
     </div>
     <div className="flex flex-wrap gap-2">{views.filter(([id])=>id!=='cost'||canViewCosts(currentUser)).map(([id,label])=><button key={id} className={button+(id===view?' bg-blue-100':'')}
-      aria-pressed={id===view} onClick={()=>{setView(id);setSearch('');setSelected(null);setLimit(100);}}>{label}</button>)}</div>
+      aria-pressed={id===view} onClick={()=>{setView(id);setGroupFilter(null);setSearch('');setSelected(null);setLimit(100);}}>{label}</button>)}</div>
     {!valid && <p role="alert">Choose valid dates within 366 days.</p>}
     {valid&&view==='stock'&&<CounterStockAudit key={JSON.stringify([currentUser.tenant_id,currentUser.company_code,currentUser.id,from,to,refresh])} user={currentUser} from={from} to={to} refresh={refresh}/>}
     {valid&&view==='cost'&&canViewCosts(currentUser)&&<CounterCostReport key={JSON.stringify([currentUser.tenant_id,currentUser.company_code,currentUser.id])} db={db} user={currentUser} from={from} to={to} refresh={refresh}/>}
@@ -130,16 +141,24 @@ export default function CounterLedgerReport({db,currentUser}) {
     {!['stock','cost','tax'].includes(view)&&data && <>
       <p className="font-bold">{data.bills.length} paid bills · Total {data.bills.some(b=>b.total==null)?'Unavailable':money(data.bills.reduce((n,b)=>n+b.total,0))}</p>
       {view==='reconcile' && <p className="text-sm text-slate-600">Differences compare saved bill totals, GST and discounts with saved lines. Incomplete records need review. This report makes no corrections.</p>}
-      {['brand','category','subcategory'].includes(view) && <p role="status" className="text-sm text-slate-600">
+      {groupViews.includes(view) && <p role="status" className="text-sm text-slate-600">
         {data.catalogGroups?'Groups use current Product Master classifications. Historical classifications may differ.':'Product Master classifications could not be loaded. Refresh or check access.'}
       </p>}
+      {groups?.length>0&&<label className="block text-sm font-bold">Products in {view}
+        <select aria-label={'Products in '+view} className={button+' ml-2'} value={selectedGroup?.id??''}
+          onChange={e=>{setGroupFilter(e.target.value?{id:e.target.value,view,key}:null);setSearch('');setLimit(100);}}>
+          <option value="">All groups</option>
+          {groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}
+        </select>
+      </label>}
+      {(view==='items'||groupViews.includes(view))&&<p className="text-sm text-slate-600">Amounts use saved bill lines, before accepted returns. Missing amounts or quantities are marked for review.</p>}
       <input aria-label="Search report" placeholder="Search report" className={button} value={search} onChange={e=>{setSearch(e.target.value);setLimit(100);}}/>
       <div className="flex flex-wrap gap-2">{['csv','xlsx','pdf','json'].map(f=><button key={f} className={button} disabled={!filtered.length} onClick={()=>exportFile(f)}>Export {f.toUpperCase()}</button>)}
         <button className={button} onClick={()=>window.print()}>Print</button></div>
       {exportError && <p role="alert">{exportError}</p>}
       <div id="counter-ledger-print">
-        <h3 className="mb-2 font-bold">{views.find(v=>v[0]===view)?.[1]} · {from} to {to}</h3>
-        <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{table.headers.map(h=><th key={h} className="border-b p-2 text-left">{h}</th>)}</tr></thead>
+        <h3 className="mb-2 font-bold">{views.find(v=>v[0]===view)?.[1]}{selectedGroup?' · '+selectedGroup.name+' products':''} · {from} to {to}</h3>
+        <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{table.headers.map(h=><th scope="col" key={h} className="border-b p-2 text-left">{h}</th>)}</tr></thead>
           <tbody>{filtered.map(({row,index},i)=><tr key={index} className={'border-b '+(i>=limit?'hidden print:table-row':'')}>
             {row.map((cell,j)=><td key={j} className="p-2">{j===0 && view==='bills'?
               <button className="font-bold text-blue-800 underline" onClick={()=>setSelected(data.bills[index])}>{cell}</button>:cell}</td>)}

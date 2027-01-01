@@ -94,3 +94,39 @@ test('bill reconciliation distinguishes mismatches, missing data and exact match
   assert.equal(reconcileBill(bill,{delivery_charge:null,round_off:0}).status,'Incomplete');
   assert.equal(reconcileBill({...bill,lines:[]},header).status,'Incomplete');
 });
+
+test('group drill-down uses stable products, distinct bills and saved barcode evidence',()=>{
+  const lines=[
+    {id:1,order_id:10,product_id:5,product_name:'Tea',pos_barcode:'000012',quantity:2,total:20},
+    {id:2,order_id:10,product_id:5,product_name:'Tea',pos_barcode:'000012',quantity:1,total:10},
+    {id:1,order_id:11,product_id:6,product_name:'Tea',pos_barcode:'000099',quantity:1,total:18},
+    {id:4,order_id:12,product_id:5,product_name:'Tea renamed',pos_barcode:'000013',quantity:1,total:10},
+  ];
+  const products=new Map([['5',{brand_id:2,category_id:3,subcategory_id:4}],['6',{brand_id:2,category_id:3}]]);
+  const data=summarizeCatalogGroups([...lines,lines[0]],products,{brand:new Map([['2','Tea group']])});
+  assert.equal(data.brand[0].bills,3);
+  assert.equal(data.brand[0].total,5800);
+  assert.deepEqual(data.brand[0].products.map(p=>[p.productId,p.barcode,p.barcodeConflict,p.bills,p.quantity,p.total]),[
+    [5,null,true,2,4,4000],[6,'000099',false,1,1,1800],
+  ]);
+  assert.equal(data.subcategory.find(r=>r.id==='unassigned').products[0].productId,6);
+});
+
+test('catalog request excludes lines of unpaid bills, keeps inaccessible products explicit, and stays store scoped',async()=>{
+  const seen=[];
+  const db={rpc:async(name,args)=>{
+    if(name==='pos_saved_bills') return {data:[{id:'42'},{id:'43'}]};
+    const paid=args.p_order_id==='42';
+    return {data:{id:args.p_order_id,created_at:'2026-12-01T00:00:00Z',payment_status:paid?'paid':'pending',
+      items:[{id:1,product_id:paid?7:8,product_name:'Same name',quantity:1,total:10}]}};
+  },from(table){const builder={then(resolve){return Promise.resolve({data:[],error:null}).then(resolve);}};
+    for(const action of ['select','eq','in'])builder[action]=(...args)=>{seen.push([table,action,...args]);return builder;};
+    return builder;
+  }};
+  const user={role:'admin',tenant_id:1,company_code:'NMM001'};
+  const result=await loadCounterLedger(db,user,'2026-12-01','2026-12-31');
+  assert.deepEqual(seen,[['products','select','id,brand_id,category_id,subcategory_id'],['products','eq','tenant_id',1],
+    ['products','eq','company_code','NMM001'],['products','in','id',['7']]]);
+  assert.equal(result.catalogGroups.brand[0].name,'Product unavailable');
+  assert.equal(result.catalogGroups.brand[0].products[0].productId,7);
+});

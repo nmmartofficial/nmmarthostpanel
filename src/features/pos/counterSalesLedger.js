@@ -34,6 +34,27 @@ export function reconcileBill(bill,order) {
   return {status,checks};
 }
 
+const saleLineKey = line => JSON.stringify([String(line.order_id),String(line.id)]);
+const savedText = value => typeof value === 'string' ? value.trim() : '';
+const soldQuantity = value => value != null && /^\d+(?:\.\d{1,3})?$/.test(String(value))
+  && Number.isFinite(Number(value)) && Number(value)>0 ? Number(value) : null;
+function addSoldProduct(products, orderId, item) {
+  const barcode=savedText(item.barcode);
+  const key=item.productId != null ? 'product:'+item.productId : barcode ? 'barcode:'+barcode
+    : 'line:'+JSON.stringify([orderId,item.id]);
+  const row=products.get(key) ?? {id:key,productId:item.productId, name:item.name,
+    barcode:barcode||null,barcodeConflict:false,quantity:0,total:0,incomplete:false, bills:new Set()};
+  if (barcode && row.barcode && row.barcode!==barcode) {row.barcodeConflict=true; row.barcode=null;}
+  else if (barcode && !row.barcodeConflict) row.barcode=barcode;
+  row.bills.add(orderId);
+  row.quantity+=item.quantity??0;
+  if (item.total==null || item.quantity==null) row.incomplete=true;
+  else row.total+=item.total;
+  products.set(key,row);
+}
+const finishProducts = products => [...products.values()].map(({bills,...row})=>({...row,bills:bills.size}))
+  .sort((a,b)=>b.quantity-a.quantity||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
+
 export function summarizeCounterLedger(orders,lines) {
   const bills = new Map(), hsn = new Map(), items = new Map(), months = new Map(), payments = new Map(), headers=new Map();
   const seen = new Set();
@@ -55,13 +76,13 @@ export function summarizeCounterLedger(orders,lines) {
   for (const line of lines) {
     const bill=bills.get(String(line.order_id));
     const id=String(line.id);
-    if (!bill || line.id == null || seen.has(id)) continue;
-    seen.add(id);
+    if (!bill || line.id == null || seen.has(saleLineKey(line))) continue;
+    seen.add(saleLineKey(line));
     const total=toPaise(line.total), gst=toPaise(line.gst_amount);
     const rate=line.gst_percent == null || String(line.gst_percent).trim()==='' ? null : Number(line.gst_percent);
     const hsnCode=String(line.hsn_code_snapshot || '').trim() || null;
     const rawQty=line.quantity ?? line.qty;
-    const qty=rawQty == null || String(rawQty).trim()==='' ? null : Number(rawQty);
+    const qty=soldQuantity(rawQty);
     const item={id,productId:line.product_id ?? null,name:line.product_name || 'Unknown item',
       quantity:qty != null && Number.isFinite(qty) ? qty : null,hsn:hsnCode,
       gstRate:Number.isFinite(rate) ? rate : null,total,gst,
@@ -77,12 +98,7 @@ export function summarizeCounterLedger(orders,lines) {
     }
     if (!item.hsn || item.gstRate == null || item.quantity == null) hr.incomplete=true;
     hsn.set(hkey,hr);
-    const ikey=String(item.productId ?? item.name);
-    const ir=items.get(ikey) || {id:ikey,name:item.name,quantity:0,total:0,incomplete:false};
-    ir.quantity+=item.quantity ?? 0;
-    if (total == null || item.quantity == null) ir.incomplete=true;
-    else ir.total+=total;
-    items.set(ikey,ir);
+    addSoldProduct(items,bill.id,item);
   }
   for (const bill of bills.values()) {
     bill.reconciliation=reconcileBill(bill,headers.get(bill.id));
@@ -124,7 +140,7 @@ export function summarizeCounterLedger(orders,lines) {
     });
   }
   return {bills:[...bills.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
-    hsn:[...hsn.values()],items:[...items.values()].sort((a,b)=>b.quantity-a.quantity),
+    hsn:[...hsn.values()],items:finishProducts(items),
     months:[...months.values()].sort((a,b)=>b.key.localeCompare(a.key)),payments:[...payments.values()]};
 }
 
@@ -134,22 +150,24 @@ export function summarizeCatalogGroups(lines, products, masters) {
   for(const kind of Object.keys(result)) {
     const groups=new Map(), seen=new Set();
     for(const line of lines) {
-      if(line.id==null || seen.has(String(line.id)))continue;
-      seen.add(String(line.id));
+      if(line.id==null || line.order_id==null || seen.has(saleLineKey(line)))continue;
+      seen.add(saleLineKey(line));
       const product=products.get(String(line.product_id));
       const ref=product?.[kind+'_id'];
       const key=!product?'unavailable':ref==null?'unassigned':String(ref);
       const name=key==='unavailable'?'Product unavailable':key==='unassigned'?'Unassigned':
         masters[kind]?.get(key)||'Unknown ID '+key;
-      const row=groups.get(key)||{id:key,name,quantity:0,total:0,incomplete:false,bills:new Set()};
+      const row=groups.get(key)||{id:key,name,quantity:0,total:0,incomplete:false,bills:new Set(),products:new Map()};
       row.bills.add(String(line.order_id));
-      const qty=Number(line.quantity??line.qty), amount=toPaise(line.total);
-      if(line.quantity==null && line.qty==null || !Number.isFinite(qty))row.incomplete=true;
+      const qty=soldQuantity(line.quantity??line.qty), amount=toPaise(line.total);
+      addSoldProduct(row.products,String(line.order_id),{id:String(line.id),productId:line.product_id??null,
+        name:line.product_name||'Unknown item',barcode:line.pos_barcode,quantity:qty,total:amount});
+      if(qty==null)row.incomplete=true;
       else row.quantity+=qty;
       if(amount==null)row.incomplete=true;else row.total+=amount;
       groups.set(key,row);
     }
-    result[kind]=[...groups.values()].map(r=>({...r,bills:r.bills.size}))
+    result[kind]=[...groups.values()].map(({bills,products,...r})=>({...r,bills:bills.size,products:finishProducts(products)}))
       .sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name));
   }
   return result;
@@ -207,7 +225,10 @@ export async function loadCounterLedger(db,user,from,to,cancelled=()=>false) {
     }
     if (page.length<=50) {
       const summary=summarizeCounterLedger(orders,lines);
-      try {summary.catalogGroups=await loadCatalogGroups(db,user,lines,cancelled);}
+      try {
+        const billed=new Set(summary.bills.map(b=>b.id));
+        summary.catalogGroups=await loadCatalogGroups(db,user,lines.filter(l=>billed.has(String(l.order_id))),cancelled);
+      }
       catch {summary.catalogGroups=null;}
       return summary;
     }
