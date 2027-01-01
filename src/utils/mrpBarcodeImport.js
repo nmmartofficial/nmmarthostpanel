@@ -80,9 +80,20 @@ export async function resolveMrpBarcodes(barcodes,lookupBatch,isActive=()=>true)
  return {products,skipped};
 }
 
-// Re-import never increments an existing item's label count or resets manual adjustments.
+// Re-import refreshes backend label values without increasing copies or erasing manual adjustments.
 export function appendImportedMrpItems(queue, products, firstId) {
  const known=new Set(queue.map(item=>String(item.productId)));
+ const fresh=new Map(products.map(product=>[String(product.productId),product]));
+ let refreshed=false;
+ const original=queue.map(item=>{
+   const match=fresh.get(String(item.productId));
+   if(!match)return item;
+   const fields=['name','mrp','salePrice','barcode','packSize'].filter(key=>
+     Object.hasOwn(match,key)&&!item.manualOverrides?.[key]&&item[key]!==match[key]);
+   if(!fields.length)return item;
+   refreshed=true;
+   return {...item,...Object.fromEntries(fields.map(key=>[key,match[key]]))};
+ });
  const added=[];
  let nextId=firstId;
  for(const product of products){
@@ -91,5 +102,5 @@ export function appendImportedMrpItems(queue, products, firstId) {
    known.add(id);
    added.push({...product,queueId:nextId++,quantity:1,manualOverrides:{},positionXmm:0,positionYmm:0});
  }
- return {queue:added.length?[...queue,...added]:queue,added:added.length,alreadyQueued:products.length-added.length,nextId};
+ return {queue:added.length?[...original,...added]:refreshed?original:queue,added:added.length,alreadyQueued:products.length-added.length,nextId};
 }
