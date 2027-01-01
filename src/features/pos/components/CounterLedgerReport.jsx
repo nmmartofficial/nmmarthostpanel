@@ -1,7 +1,7 @@
 import React, {useEffect,useMemo,useState} from 'react';
 import {dayKey,shiftDay} from '../../../utils/reporting';
 import {downloadAdminReportCsv} from '../../../utils/adminReportCsv';
-import {canViewCounterLedger,ledgerWindow,loadCounterLedger} from '../counterSalesLedger';
+import {canViewCounterLedger,ledgerWindow,loadCounterLedger,paymentTenderLabel} from '../counterSalesLedger';
 import CounterStockAudit from './CounterStockAudit';
 import CounterCostReport from './CounterCostReport';
 import CounterTaxReport from './CounterTaxReport';
@@ -29,6 +29,7 @@ export default function CounterLedgerReport({db,currentUser}) {
   const [view,setView]=useState('bills');
   const [search,setSearch]=useState('');
   const [groupFilter,setGroupFilter]=useState(null);
+  const [paymentView,setPaymentView]=useState('tenders');
   const [refresh,setRefresh]=useState(0);
   const [result,setResult]=useState(null);
   const [selected,setSelected]=useState(null);
@@ -66,8 +67,17 @@ export default function CounterLedgerReport({db,currentUser}) {
         rows:(groups||[]).map(r=>[r.name,r.bills,r.products.length,r.incomplete?'Review required':r.quantity,
           r.incomplete?'Unavailable':money(r.total)])};
     }
-    if (view==='payments') return {headers:['Tender / receivable','Bills using tender','Amount'],
-      rows:data.payments.map(r=>[r.key,r.bills,r.incomplete?'Unavailable':money(r.total)])};
+    if (view==='payments') {
+      if (paymentView==='modes') return {headers:['Bill payment mode','Bills counted once','Billed amount'],
+        rows:data.paymentModes.map(r=>[paymentTenderLabel(r.key),r.bills,r.incomplete?'Unverified':money(r.total)])};
+      if (paymentView==='splits') return {
+        headers:['Bill','Date (IST)','Cash','UPI','Card','Wallet','Return Store Credit','Udhaar','Billed amount'],
+        rows:data.bills.filter(b=>b.paymentEvidence.mode==='Split').map(b=>[b.number,dateTime(b.createdAt),
+          ...['cash','upi','card','wallet','return_credit','Customer udhaar'].map(key=>money(b.paymentEvidence.parts[key]??0)),
+          money(b.total)])};
+      return {headers:['Tender / receivable','Bills using tender','Saved amount'],
+        rows:data.payments.map(r=>[paymentTenderLabel(r.key),r.bills,r.incomplete?'Unverified':money(r.total)])};
+    }
     if (view==='discounts') return {headers:['Bill','Date (IST)','Discount'],
       rows:data.bills.filter(b=>b.discount==null || b.discount>0).map(b=>[b.number,b.day,money(b.discount)])};
     if (view==='reconcile') return {headers:['Bill','Date (IST)','Status','Total difference','GST difference','Discount difference'],
@@ -93,16 +103,16 @@ export default function CounterLedgerReport({db,currentUser}) {
     return {headers:['Period','Bills','Billed total'],rows:[
       ...[...years].map(([y,r])=>[y+' · year',r.bills,r.incomplete?'Unavailable':money(r.total)]),
       ...data.months.map(r=>[r.key,r.bills,r.incomplete?'Unavailable':money(r.total)])]};
-  },[data,view,groups,selectedGroup]);
+  },[data,view,groups,selectedGroup,paymentView]);
   const filtered=table.rows.map((row,index)=>({row,index})).filter(({row})=>
     row.some(cell=>String(cell).toLowerCase().includes(search.trim().toLowerCase())));
   const exportFile=async format=>{
     setExportError('');
     try {
-      const rows=filtered.map(r=>r.row), name='touch-sale-'+view+(selectedGroup?'-products-'+selectedGroup.id:'')+'-'+from+'-'+to;
+      const rows=filtered.map(r=>r.row), name='touch-sale-'+view+(view==='payments'?'-'+paymentView:'')+(selectedGroup?'-products-'+selectedGroup.id:'')+'-'+from+'-'+to;
       if(format==='csv') downloadAdminReportCsv(name+'.csv',table.headers,rows);
       if(format==='json') downloadJson(name+'.json',{from,to,zone:'Asia/Kolkata',view,
-        rows:view==='bills'?filtered.map(r=>data.bills[r.index]):rows});
+        ...(view==='payments'?{breakdown:paymentView}:{}),columns:table.headers,rows:view==='bills'?filtered.map(r=>data.bills[r.index]):rows});
       if(format==='xlsx') {
         const XLSX=await import('xlsx');
         const book=XLSX.utils.book_new();
@@ -139,7 +149,7 @@ export default function CounterLedgerReport({db,currentUser}) {
     {valid && !['stock','cost','tax'].includes(view) && !active && <p role="status">Loading ledger…</p>}
     {!['stock','cost','tax'].includes(view)&&active?.error && <p role="alert">{active.error}</p>}
     {!['stock','cost','tax'].includes(view)&&data && <>
-      <p className="font-bold">{data.bills.length} paid bills · Total {data.bills.some(b=>b.total==null)?'Unavailable':money(data.bills.reduce((n,b)=>n+b.total,0))}</p>
+      <p className="font-bold">{data.bills.length} saved counter bills · Total {data.bills.some(b=>b.total==null)?'Unavailable':money(data.bills.reduce((n,b)=>n+b.total,0))}</p>
       {view==='reconcile' && <p className="text-sm text-slate-600">Differences compare saved bill totals, GST and discounts with saved lines. Incomplete records need review. This report makes no corrections.</p>}
       {groupViews.includes(view) && <p role="status" className="text-sm text-slate-600">
         {data.catalogGroups?'Groups use current Product Master classifications. Historical classifications may differ.':'Product Master classifications could not be loaded. Refresh or check access.'}
@@ -152,12 +162,20 @@ export default function CounterLedgerReport({db,currentUser}) {
         </select>
       </label>}
       {(view==='items'||groupViews.includes(view))&&<p className="text-sm text-slate-600">Amounts use saved bill lines, before accepted returns. Missing amounts or quantities are marked for review.</p>}
+      {view==='payments'&&<>
+        <div className="flex flex-wrap gap-2" aria-label="Payment report breakdown">
+          {[['tenders','Tender totals'],['modes','Bill payment modes'],['splits','Split bill details']].map(([value,label])=>
+            <button key={value} type="button" className={button+(paymentView===value?' bg-blue-100':'')} aria-pressed={paymentView===value}
+              onClick={()=>{setPaymentView(value);setSearch('');setLimit(100);}}>{label}</button>)}
+        </div>
+        <p className="text-sm text-slate-600">Tender totals allocate each split across its saved payment methods. Bill payment modes count every bill once. Cash excludes change; Udhaar is the amount booked, not money received. UPI and Card amounts are recorded, not bank-verified.</p>
+      </>}
       <input aria-label="Search report" placeholder="Search report" className={button} value={search} onChange={e=>{setSearch(e.target.value);setLimit(100);}}/>
       <div className="flex flex-wrap gap-2">{['csv','xlsx','pdf','json'].map(f=><button key={f} className={button} disabled={!filtered.length} onClick={()=>exportFile(f)}>Export {f.toUpperCase()}</button>)}
         <button className={button} onClick={()=>window.print()}>Print</button></div>
       {exportError && <p role="alert">{exportError}</p>}
       <div id="counter-ledger-print">
-        <h3 className="mb-2 font-bold">{views.find(v=>v[0]===view)?.[1]}{selectedGroup?' · '+selectedGroup.name+' products':''} · {from} to {to}</h3>
+        <h3 className="mb-2 font-bold">{views.find(v=>v[0]===view)?.[1]}{selectedGroup?' · '+selectedGroup.name+' products':''}{view==='payments'?' · '+paymentView:''} · {from} to {to}</h3>
         <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{table.headers.map(h=><th scope="col" key={h} className="border-b p-2 text-left">{h}</th>)}</tr></thead>
           <tbody>{filtered.map(({row,index},i)=><tr key={index} className={'border-b '+(i>=limit?'hidden print:table-row':'')}>
             {row.map((cell,j)=><td key={j} className="p-2">{j===0 && view==='bills'?

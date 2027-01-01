@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canViewCounterLedger,ledgerWindow,summarizeCounterLedger,summarizeCatalogGroups,toPaise,loadCounterLedger,reconcileBill} from './counterSalesLedger.js';
+import {canViewCounterLedger,ledgerWindow,summarizeCounterLedger,summarizeCatalogGroups,toPaise,loadCounterLedger,reconcileBill,classifySavedPayment} from './counterSalesLedger.js';
 
 test('catalog groups distinguish unassigned and unavailable products without duplicating lines',()=>{
   const lines=[{id:1,order_id:10,product_id:5,quantity:2,total:'100.25'},
@@ -129,4 +129,36 @@ test('catalog request excludes lines of unpaid bills, keeps inaccessible product
     ['products','eq','company_code','NMM001'],['products','in','id',['7']]]);
   assert.equal(result.catalogGroups.brand[0].name,'Product unavailable');
   assert.equal(result.catalogGroups.brand[0].products[0].productId,7);
+});
+
+
+test('payment modes count each bill once while tender totals count only their allocated amounts',()=>{
+  const base={created_at:'2027-01-01T00:00:00Z',payment_status:'paid'};
+  const tender=(cash=0,upi=0,card=0,return_credit=0,wallet=0)=>({cash,upi,card,return_credit,wallet});
+  const data=summarizeCounterLedger([
+    {...base,id:1,total_amount:100,tenders:{...tender(60,40),cash_tendered:80,cash_change:20}},
+    {...base,id:2,total_amount:40,tenders:tender(0,0,0,0,40)},
+    {...base,id:3,total_amount:30,tenders:tender(0,0,0,30)},
+    {...base,id:4,total_amount:70,payment_status:'credit',payment_method:'credit',tenders:tender(0,0,20)},
+    {...base,id:5,total_amount:12,tenders:tender(12)},
+    {...base,id:6,total_amount:15,tenders:null}
+  ],[]);
+  assert.equal(data.paymentModes.reduce((sum,r)=>sum+r.bills,0),6);
+  assert.deepEqual(data.paymentModes.filter(r=>r.key==='Split').map(r=>[r.bills,r.total]),[[2,17000]]);
+  assert.equal(data.payments.find(r=>r.key==='cash').total,7200);
+  assert.equal(data.payments.find(r=>r.key==='wallet').total,4000);
+  assert.equal(data.payments.find(r=>r.key==='return_credit').total,3000);
+  assert.equal(data.payments.find(r=>r.key==='Customer udhaar').total,5000);
+  assert.equal(data.payments.find(r=>r.key==='Unreconciled').bills,1);
+  assert.equal(data.payments.filter(r=>!r.incomplete).reduce((n,r)=>n+r.total,0),25200);
+});
+
+test('payment report rejects conflicting change evidence, missing receipt and unsupported credit mix',()=>{
+  const base={total:10000,payment:'cash',tenders:{cash:80,upi:20,card:0,return_credit:0,wallet:0,
+    cash_tendered:100,cash_change:20}};
+  assert.equal(classifySavedPayment(base,'paid').mode,'Split');
+  assert.equal(classifySavedPayment({...base,tenders:{...base.tenders,cash_change:19}},'paid').parts,null);
+  assert.equal(classifySavedPayment({...base,tenders:{...base.tenders,upi:'20.001'}},'paid').parts,null);
+  assert.equal(classifySavedPayment({...base,tenders:null},'paid').parts,null);
+  assert.equal(classifySavedPayment({...base,total:11000,payment:'credit',tenders:{...base.tenders,wallet:1}},'credit').parts,null);
 });

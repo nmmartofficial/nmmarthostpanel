@@ -55,8 +55,34 @@ function addSoldProduct(products, orderId, item) {
 const finishProducts = products => [...products.values()].map(({bills,...row})=>({...row,bills:bills.size}))
   .sort((a,b)=>b.quantity-a.quantity||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
 
+const tenderKinds = ['cash','upi','card','return_credit','wallet'];
+const tenderLabel = {cash:'Cash',upi:'UPI',card:'Card',return_credit:'Return Store Credit',wallet:'Wallet',
+  'Customer udhaar':'Udhaar',Split:'Split',Unreconciled:'Unreconciled',Zero:'Zero-value bill'};
+export const paymentTenderLabel = key => tenderLabel[key] ?? key;
+export function classifySavedPayment(bill,status) {
+  const invalid = {mode:'Unreconciled',parts:null};
+  if (!Number.isSafeInteger(bill.total) || bill.total<0 || !bill.tenders ||
+      !['paid','credit'].includes(status)) return invalid;
+  const cents=value=>/^\d+(?:\.\d{1,2})?$/.test(String(value??''))?toPaise(value):null;
+  const parts=Object.fromEntries(tenderKinds.map(key=>[key,cents(
+    (key==='wallet' || (status==='credit'&&key==='return_credit'))?bill.tenders[key]??0:bill.tenders[key]
+  )]));
+  if (Object.values(parts).some(n=>n==null)) return invalid;
+  const cashTendered=cents(bill.tenders.cash_tendered), cashChange=cents(bill.tenders.cash_change);
+  if ((bill.tenders.cash_tendered!=null || bill.tenders.cash_change!=null) &&
+      (cashTendered==null || cashChange==null || cashTendered-cashChange!==parts.cash)) return invalid;
+  const collected=Object.values(parts).reduce((a,b)=>a+b,0);
+  if (!Number.isSafeInteger(collected)) return invalid;
+  if (status==='credit') {
+    if (bill.payment!=='credit' || parts.wallet || parts.return_credit || collected>=bill.total) return invalid;
+    parts['Customer udhaar']=bill.total-collected;
+  } else if (collected!==bill.total) return invalid;
+  const used=Object.keys(parts).filter(key=>parts[key]>0);
+  return {mode:used.length>1?'Split':used[0]??'Zero',parts};
+}
+
 export function summarizeCounterLedger(orders,lines) {
-  const bills = new Map(), hsn = new Map(), items = new Map(), months = new Map(), payments = new Map(), headers=new Map();
+  const bills = new Map(), hsn = new Map(), items = new Map(), months = new Map(), payments = new Map(), paymentModes = new Map(), headers=new Map();
   const seen = new Set();
   for (const order of orders) {
     const status = String(order.order_status || order.status || '').toLowerCase();
@@ -110,38 +136,29 @@ export function summarizeCounterLedger(orders,lines) {
       else row.total+=bill.total;
       map.set(key,row);
     }
-    if (headers.get(bill.id)?.payment_status === 'credit' && bill.total != null) {
-      const collected=['cash','upi','card'].map(k=>toPaise(bill.tenders?.[k]));
-      if(collected.every(n=>n!=null && n>=0) && collected.reduce((a,b)=>a+b,0)<bill.total){
-        const entries=[...['cash','upi','card'].map((k,i)=>[k,collected[i]]),
-          ['Customer udhaar',bill.total-collected.reduce((a,b)=>a+b,0)]];
-        for(const [key,amount] of entries){
-          if(!amount)continue;
-          const row=payments.get(key)||{key,bills:0,total:0,incomplete:false};
-          row.bills++;row.total+=amount;payments.set(key,row);
-        }
-      }else{
-        const row=payments.get('Unreconciled')||{key:'Unreconciled',bills:0,total:0,incomplete:true};
-        row.bills++;payments.set(row.key,row);
-      }
-      continue;
+    const verdict=classifySavedPayment(bill,headers.get(bill.id)?.payment_status);
+    bill.paymentEvidence=verdict;
+    const mode=paymentModes.get(verdict.mode) ?? {key:verdict.mode,bills:0,total:0,incomplete:false};
+    mode.bills++;
+    if (!verdict.parts || !Number.isSafeInteger(mode.total+bill.total)) mode.incomplete=true;
+    else mode.total+=bill.total;
+    paymentModes.set(mode.key,mode);
+    if (!verdict.parts) {
+      const row=payments.get('Unreconciled') ?? {key:'Unreconciled',bills:0,total:0,incomplete:true};
+      row.bills++;
+      payments.set(row.key,row);
+    } else for(const [key,amount] of Object.entries(verdict.parts)) {
+      if (!amount) continue;
+      const row=payments.get(key) ?? {key,bills:0,total:0,incomplete:false};
+      row.bills++;
+      if (!Number.isSafeInteger(row.total+amount)) row.incomplete=true;
+      else row.total+=amount;
+      payments.set(key,row);
     }
-    const methods=['cash','upi','card','return_credit','wallet'];
-    const amounts=methods.map(method=>toPaise(method==='wallet'?(bill.tenders?.wallet??0):bill.tenders?.[method]));
-    const verified=bill.total != null && amounts.every(n=>n!=null && n>=0)
-      && amounts.reduce((a,b)=>a+b,0)===bill.total;
-    if (!verified) {
-      const row=payments.get('Unreconciled') || {key:'Unreconciled',bills:0,total:0,incomplete:true};
-      row.bills++;payments.set(row.key,row);
-    } else methods.forEach((method,i)=>{
-      if (!amounts[i]) return;
-      const row=payments.get(method) || {key:method,bills:0,total:0,incomplete:false};
-      row.bills++;row.total+=amounts[i];payments.set(method,row);
-    });
   }
   return {bills:[...bills.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
     hsn:[...hsn.values()],items:finishProducts(items),
-    months:[...months.values()].sort((a,b)=>b.key.localeCompare(a.key)),payments:[...payments.values()]};
+    months:[...months.values()].sort((a,b)=>b.key.localeCompare(a.key)),payments:[...payments.values()],paymentModes:[...paymentModes.values()]};
 }
 
 // Catalog classifications are current master data, not historical bill snapshots.

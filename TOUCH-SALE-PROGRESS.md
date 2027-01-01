@@ -24,7 +24,8 @@ The older STEP documents retain their original checkpoints.
 | 32 | Candidate / tested locally | Website, Android RPC and POS last-unit stock and exact replay tested in all three sequential orders, including one wallet debit; online rows excluded from counter summary. Current Android build, deployed AppHost definitions and safe live acceptance remain unverified. |
 | 33 | Candidate / tested locally | Separate Touch Sale Reports shows hour, day, month and calendar year in IST. Yearly returns use non-overlapping monthly reads and withhold net totals if coverage is incomplete. Hourly rows show gross billed sales only; accepted returns have verified day totals. |
 | 34 | Candidate / tested locally | Product rows use stable IDs and saved barcode, quantities and amounts. Brand/category/subcategory rows drill down to products with current Product Master classifications. Unknown and unavailable mappings stay visible; historical classification snapshots are not fabricated. |
-| 35–36 | Panel implemented / candidate | Payment, credit and recovery reports; final verification is tracked separately. |
+| 35 | Candidate / tested locally | Reconciled tender totals, one count per bill mode, and separate split-bill details. Cash excludes change; Wallet, Return Store Credit and Udhaar stay separate. Missing or mismatched settlement remains unverified. |
+| 36 | Panel implemented / candidate | Credit and recovery reports; final verification is tracked separately. |
 | 37–38 | Partial | GST/HSN, discounts, returns and exports exist. Profit, offer and full dashboard coverage remain. |
 | 39–40 | Pending final review | Security, regression, staging end-to-end acceptance, backup and owner-authorized deployment remain. |
 
