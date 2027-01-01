@@ -17,8 +17,25 @@ export function ledgerWindow(from,to) {
   return {start:from+'T00:00:00+05:30',end:shiftDay(to,1)+'T00:00:00+05:30'};
 }
 
+// Reconcile only persisted amounts. Missing historical values must never become zero.
+export function reconcileBill(bill,order) {
+  const sum=(key)=>bill.lines.length && bill.lines.every(line=>line[key]!=null)
+    ? bill.lines.reduce((total,line)=>total+line[key],0) : null;
+  const lineTotal=sum('total'), lineGst=sum('gst'), lineDiscount=sum('discount');
+  const delivery=toPaise(order.delivery_charge), round=toPaise(order.round_off);
+  const difference=(actual,expected)=>actual==null || expected==null ? null : actual-expected;
+  const checks={
+    total:difference(bill.total,lineTotal==null || delivery==null || round==null ? null : lineTotal+delivery+round),
+    gst:difference(bill.gst,lineGst),
+    discount:difference(bill.discount,lineDiscount)
+  };
+  const values=Object.values(checks);
+  const status=values.some(n=>n!=null && n!==0)?'Mismatch':values.some(n=>n==null)?'Incomplete':'Matched';
+  return {status,checks};
+}
+
 export function summarizeCounterLedger(orders,lines) {
-  const bills = new Map(), hsn = new Map(), items = new Map(), months = new Map(), payments = new Map();
+  const bills = new Map(), hsn = new Map(), items = new Map(), months = new Map(), payments = new Map(), headers=new Map();
   const seen = new Set();
   for (const order of orders) {
     const status = String(order.order_status || order.status || '').toLowerCase();
@@ -27,11 +44,12 @@ export function summarizeCounterLedger(orders,lines) {
     const day = dayKey(order.created_at);
     const id = String(order.id);
     if (!day || bills.has(id)) continue;
+    headers.set(id,order);
     bills.set(id,{id,number:order.order_number || id,day,createdAt:order.created_at,
       cashier:order.cashier_admin_user_id ?? null,shift:order.cashier_shift_id ?? null,
       payment:order.payment_method || 'Unknown',total:toPaise(order.total_amount),
       discount:toPaise(order.discount),gst:toPaise(order.total_gst),cess:toPaise(order.cess_amount),
-      tenders:order.tenders ?? null,lines:[]});
+      tenders:order.tenders ?? null,lines:[],reconciliation:null});
   }
   for (const line of lines) {
     const bill=bills.get(String(line.order_id));
@@ -66,6 +84,7 @@ export function summarizeCounterLedger(orders,lines) {
     items.set(ikey,ir);
   }
   for (const bill of bills.values()) {
+    bill.reconciliation=reconcileBill(bill,headers.get(bill.id));
     const month=bill.day.slice(0,7);
     for (const [map,key] of [[months,month]]) {
       const row=map.get(key) || {key,bills:0,total:0,incomplete:false};

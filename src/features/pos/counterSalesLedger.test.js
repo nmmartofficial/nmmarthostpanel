@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canViewCounterLedger,ledgerWindow,summarizeCounterLedger,toPaise,loadCounterLedger} from './counterSalesLedger.js';
+import {canViewCounterLedger,ledgerWindow,summarizeCounterLedger,toPaise,loadCounterLedger,reconcileBill} from './counterSalesLedger.js';
 
 test('report access requires a scoped manager or administrator',async()=>{
   assert.equal(canViewCounterLedger({role:'cashier',tenant_id:1,company_code:'NMM001'}),false);
@@ -72,4 +72,13 @@ test('loader uses scoped authorized bill RPCs and propagates errors',async()=>{
   }
   await assert.rejects(loadCounterLedger({rpc:async()=>({error:new Error('denied')})},
     user,'2026-12-01','2026-12-31'),/denied/);
+});
+test('bill reconciliation distinguishes mismatches, missing data and exact matches',()=>{
+  const bill={total:12000,gst:1800,discount:500,lines:[{total:11800,gst:1800,discount:500}]};
+  const header={delivery_charge:2,round_off:0};
+  assert.equal(reconcileBill(bill,header).status,'Matched');
+  assert.equal(reconcileBill({...bill,total:12001},header).checks.total,1);
+  assert.equal(reconcileBill({...bill,total:12001},header).status,'Mismatch');
+  assert.equal(reconcileBill(bill,{delivery_charge:null,round_off:0}).status,'Incomplete');
+  assert.equal(reconcileBill({...bill,lines:[]},header).status,'Incomplete');
 });

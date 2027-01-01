@@ -5,7 +5,7 @@ import {canViewCounterLedger,ledgerWindow,loadCounterLedger} from '../counterSal
 
 const money=n=>n==null?'Unavailable':(n/100).toLocaleString('en-IN',{style:'currency',currency:'INR'});
 const button='rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold disabled:opacity-50';
-const views=[['bills','Bill-wise'],['hours','Hour-wise'],['days','Day-wise'],['months','Month / year'],['items','Item-wise'],['hsn','HSN / GST'],['payments','Payment-wise'],['discounts','Discounts']];
+const views=[['bills','Bill-wise'],['hours','Hour-wise'],['days','Day-wise'],['months','Month / year'],['items','Item-wise'],['hsn','HSN / GST'],['payments','Payment-wise'],['discounts','Discounts'],['reconcile','Bill reconciliation']];
 const dateTime=value=>new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
 
 function downloadJson(name,data) {
@@ -53,6 +53,9 @@ export default function CounterLedgerReport({db,currentUser}) {
       rows:data.payments.map(r=>[r.key,r.bills,r.incomplete?'Unavailable':money(r.total)])};
     if (view==='discounts') return {headers:['Bill','Date (IST)','Discount'],
       rows:data.bills.filter(b=>b.discount==null || b.discount>0).map(b=>[b.number,b.day,money(b.discount)])};
+    if (view==='reconcile') return {headers:['Bill','Date (IST)','Status','Total difference','GST difference','Discount difference'],
+      rows:data.bills.map(b=>[b.number,b.day,b.reconciliation.status,money(b.reconciliation.checks.total),
+        money(b.reconciliation.checks.gst),money(b.reconciliation.checks.discount)])};
     if (view==='hours' || view==='days') {
       const groups=new Map();
       for (const b of data.bills) {
@@ -117,6 +120,7 @@ export default function CounterLedgerReport({db,currentUser}) {
     {active?.error && <p role="alert">{active.error}</p>}
     {data && <>
       <p className="font-bold">{data.bills.length} paid bills · Total {data.bills.some(b=>b.total==null)?'Unavailable':money(data.bills.reduce((n,b)=>n+b.total,0))}</p>
+      {view==='reconcile' && <p className="text-sm text-slate-600">Differences compare saved bill totals, GST and discounts with saved lines. Incomplete records need review. This report makes no corrections.</p>}
       <input aria-label="Search report" placeholder="Search report" className={button} value={search} onChange={e=>{setSearch(e.target.value);setLimit(100);}}/>
       <div className="flex flex-wrap gap-2">{['csv','xlsx','pdf','json'].map(f=><button key={f} className={button} disabled={!filtered.length} onClick={()=>exportFile(f)}>Export {f.toUpperCase()}</button>)}
         <button className={button} onClick={()=>window.print()}>Print</button></div>
