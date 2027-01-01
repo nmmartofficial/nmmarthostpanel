@@ -20,7 +20,8 @@ The older STEP documents retain their original checkpoints.
 | 28 | Candidate / tested locally | Explicit sellable, damaged and discard return dispositions and a manager stock audit. Correction/exchange disposition classification remains pending. |
 | 29 | Partial candidate / tested locally | Tax master validation and HSN tax breakdown with recorded CGST, SGST and IGST where supply type is known. Nonzero cess is blocked pending its calculation contract. Inter-state checkout and tax acceptance remain pending. |
 | 30 | Candidate / tested locally | Private sale-time cost snapshots, admin-confirmed tax-exclusive unit cost, and gross margin/COGS reporting for verified sales before returns. Historical costs and net returns adjustments are not backfilled. |
-| 31–32 | Partial | Shift and cash reconciliation exist. Cross-channel production verification is deferred. |
+| 31 | Separate candidate | Cashier shift and cash reconciliation are tracked separately. |
+| 32 | Candidate / tested locally | Website, Android RPC and POS last-unit stock and exact replay tested in all three sequential orders, including one wallet debit; online rows excluded from counter summary. Current Android build, deployed AppHost definitions and safe live acceptance remain unverified. |
 | 33–36 | Panel implemented / candidate | Time, item, payment, credit and recovery reports. Brand, category and subcategory currently use current Product Master classifications. Historical classification snapshots remain pending. |
 | 37–38 | Partial | GST/HSN, discounts, returns and exports exist. Profit, offer and full dashboard coverage remain. |
 | 39–40 | Pending final review | Security, regression, staging end-to-end acceptance, backup and owner-authorized deployment remain. |

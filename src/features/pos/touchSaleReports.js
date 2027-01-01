@@ -3,6 +3,12 @@ import { dayKey, shiftDay } from '../../utils/reporting.js';
 const dateZone = 'Asia/Kolkata';
 const paise = value => Math.round((Number(value) || 0) * 100);
 const orderKey = order => String(order.id);
+// Counter-labelled online orders also exist. Keep their identifying fields
+// server-side instead of loading a customer's delivery address into reports.
+const absent = column => 'or('+column+'.is.null,'+column+'.eq."")';
+const counterOrderOnly = 'customer_id.is.null,and('+[
+  'idempotency_payload_hash','idempotency_key','shipping_address'
+].map(absent).join(',')+')';
 
 export function summarizeTouchSale(orders, lines) {
   const days = new Map(), items = new Map(), counted = new Set();
@@ -79,7 +85,7 @@ export async function loadTouchSaleReport(db, user, window, cancelled) {
       .eq('is_active', true).or('is_deleted.is.null,is_deleted.eq.false'), cancelled) };
   }
   const orders = await readAll(() => scoped('orders', 'id,created_at,order_status,status,is_deleted,cancelled_at,total_amount,total,items')
-    .eq('order_type','pos_counter').not('cashier_admin_user_id','is',null).gte('created_at',window.start).lt('created_at',window.end), cancelled);
+    .eq('order_type','pos_counter').not('cashier_admin_user_id','is',null).or(counterOrderOnly).gte('created_at',window.start).lt('created_at',window.end), cancelled);
   const lines = [];
   for (let i=0; i<orders.length && !cancelled(); i+=100) {
     const ids = orders.slice(i,i+100).map(row => row.id);
