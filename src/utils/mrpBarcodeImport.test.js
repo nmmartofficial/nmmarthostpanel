@@ -40,3 +40,19 @@ test('import preserves current labels and overrides without doubling copies',()=
  assert.equal(first.queue[1].mrp,60);
  assert.equal(appendImportedMrpItems(first.queue,rows,23).added,0);
 });
+
+test('barcode import uses the current backend item offer, not the price printed in the CSV',async()=>{
+  const parsed=parseMrpBarcodeList('Barcode,MRP,Sale Price\n001234,900,800');
+  const result=await resolveMrpBarcodes(parsed.barcodes,async()=>[
+    {id:1,barcode:'001234',name:'Fixture product',mrp:100,sale_rate:100,discount_percent:30}
+  ]);
+  assert.deepEqual(result.products.map(({mrp,salePrice})=>({mrp,salePrice})),[{mrp:100,salePrice:70}]);
+});
+
+test('re-import refreshes current offer price but keeps manual label edits and quantity',()=>{
+  const existing={queueId:3,productId:1,mrp:100,salePrice:100,name:'Custom',manualOverrides:{name:true},quantity:4};
+  const snapshot={productId:1,mrp:100,salePrice:70,name:'From catalog'};
+  const updated=appendImportedMrpItems([existing],[snapshot],4);
+  assert.equal(updated.added,0);
+  assert.deepEqual(updated.queue,[{...existing,salePrice:70}]);
+});

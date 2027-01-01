@@ -583,3 +583,12 @@ test('sale price prefers the canonical backend field and falls back to known leg
 test('pagination rejects invalid quantities rather than silently printing fewer tags', () => {
   assert.throws(() => createPrintPages([{ quantity: 0 }]), /positive whole number/);
 });
+
+test('MRP tags use the configured Item Master sale offer without discounting an already discounted rate twice', () => {
+  assert.equal(normalizePrintProduct({ mrp:100, sale_rate:100, discount_percent:30 }).salePrice,70);
+  assert.equal(normalizePrintProduct({ mrp:'149', sale_rate:'149', discount_pct:'33' }).salePrice,100);
+  assert.equal(normalizePrintProduct({ mrp:100, sale_rate:0, discperc:20 }).salePrice,80);
+  assert.equal(normalizePrintProduct({ mrp:100, sale_rate:65, discount_percent:30 }).salePrice,65);
+  assert.equal(normalizePrintProduct({ mrp:100, sale_rate:100, discount_percent:0 }).salePrice,100);
+  assert.equal(normalizePrintProduct({ mrp:100, sale_rate:100, discount_percent:200 }).salePrice,100);
+});
