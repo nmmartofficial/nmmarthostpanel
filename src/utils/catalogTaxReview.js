@@ -2,7 +2,7 @@ import { filterRowsToCurrentStore } from './analyticsHelpers.js';
 
 const clean = value => String(value ?? '').trim();
 const numeric = value => clean(value) && Number.isFinite(Number(value)) ? Number(value) : null;
-export const needsPosCessReview = item => Math.max(numeric(item?.cess_percent) ?? 0, numeric(item?.cess) ?? 0) !== 0;
+export const needsPosCessReview = item => [item?.cess_percent,item?.cess,item?.cess_pct].some(v=>(numeric(v)??0)!==0);
 export const taxReviewItemName = item => clean(item?.name) || clean(item?.itname) || `Product #${item?.id ?? '?'}`;
 
 export function catalogTaxReview(products, currentUser) {

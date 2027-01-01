@@ -514,8 +514,8 @@ function POSViewContent({
     paymentValidationError,
     taxBreakdown: baseTaxBreakdown, taxError: existingTaxError, billingError, promotionDiscount
   } = billingCalculations;
-  const taxError = existingTaxError || (posSellerGstin && cart.some(item =>
-    Math.max(Number(item.cess_percent) || 0, Number(item.cess) || 0) !== 0
+  const taxError = existingTaxError || (cart.some(item =>
+    [item.cess_percent,item.cess,item.cess_pct].some(value=>(Number(value)||0)!==0)
   ) ? 'POS_LOCAL_GST_CESS_REVIEW' : posSellerGstin && deliveryChargeAmount > 0 ? 'POS_LOCAL_GST_SERVICE_REVIEW' : null);
   const taxBreakdown = useMemo(() => {
     if (!posSellerGstin || !baseTaxBreakdown || taxError || totalGst == null) return baseTaxBreakdown;
