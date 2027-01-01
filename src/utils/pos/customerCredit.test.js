@@ -15,11 +15,21 @@ test('customer credit is a receivable and never a collected tender',()=>{
   assert.equal(payload.payment.amount,0);
   assert.equal(payload.payment.received,0);
   assert.deepEqual(payload.payment.tenders,{});
-  assert.deepEqual(thermalTenderRows({payment_method:'credit',payment_status:'credit',total_amount:100}),[['Customer udhaar',100]]);
+  assert.deepEqual(thermalTenderRows({payment_method:'credit',payment_status:'credit',total_amount:100,tenders:{cash:0,upi:0,card:0}}),[['Customer udhaar',100]]);
 });
 
-test('credit requires a customer and cannot mix with collected payments',()=>{
-  assert.equal(summarizePOSPaymentAmounts({Cash:20,Credit:80},100).isValid,false);
+test('credit requires a customer and reconciles partial collections',()=>{
+  const summary=summarizePOSPaymentAmounts({Cash:20,UPI:30,Credit:50},100);
+  assert.equal(summary.isValid,true);
+  assert.equal(summary.paymentMethod,'credit');
+  const payload=buildAtomicCheckoutPayload({cart:[{id:10,quantity:1,sale_rate:100}],
+    selectedUser:{id:50},totalAmount:100,paymentMethod:'credit',paidAmount:100,paymentReferences:{upi:'UPI-12345'},paymentAmounts:{Cash:20,UPI:30,Credit:50}});
+  assert.equal(payload.payment.amount,50);
+  assert.equal(payload.payment.settlement_method,'mixed');
+  assert.deepEqual(payload.payment.tenders,{cash:20,upi:30,card:0});
+  assert.deepEqual(thermalTenderRows({...payload.order_header,tenders:payload.payment.tenders}),
+    [['Cash',20],['UPI',30],['Customer udhaar',50]]);
+  assert.equal(summarizePOSPaymentAmounts({Cash:20,Credit:90},100).isValid,false);
   assert.equal(summarizePOSPaymentAmounts({Credit:90},100).isValid,false);
   assert.throws(()=>buildAtomicCheckoutPayload({cart:[{id:10,quantity:1,sale_rate:100}],
     totalAmount:100,paymentMethod:'credit',paidAmount:100,paymentAmounts:{Credit:100}}),/Select a customer/);

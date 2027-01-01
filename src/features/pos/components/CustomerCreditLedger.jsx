@@ -20,7 +20,12 @@ export default function CustomerCreditLedger({db,currentUser}) {
   const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
   const [pending,setPending]=useState(()=>{try{return JSON.parse(sessionStorage.getItem(storageKey)||'null');}catch{return null;}});
   const [version,setVersion]=useState(0);
+  const [receipt,setReceipt]=useState(null);
+  const [moreBusy,setMoreBusy]=useState(false);
+  const [hasMore,setHasMore]=useState(false);
   const inFlight=useRef(false);
+  const selectedRef=useRef(selected);
+  selectedRef.current=selected;
   const allowed=canViewCounterLedger(currentUser);
   useEffect(()=>{
     if(!allowed)return;
@@ -33,13 +38,13 @@ export default function CustomerCreditLedger({db,currentUser}) {
     return ()=>{cancelled=true;};
   },[db,allowed,scope.p_tenant_id,scope.p_company_code,version]); // scope values identify the store
   useEffect(()=>{
-    setHistory([]);
+    setHistory([]);setHasMore(false);
     if(!allowed || !selected)return;
     let cancelled=false;
     db.rpc('pos_credit_history',{...scope,p_customer_id:selected,p_before:null}).then(({data,error:failure})=>{
       if(cancelled)return;
       if(failure || !Array.isArray(data))setError('Could not load credit history.');
-      else setHistory(data);
+      else {setHistory(data);setHasMore(data.length===100);}
     });
     return ()=>{cancelled=true;};
   },[db,allowed,selected,scope.p_tenant_id,scope.p_company_code,version]);
@@ -70,9 +75,26 @@ export default function CustomerCreditLedger({db,currentUser}) {
         return;
       }
       sessionStorage.removeItem(storageKey);setPending(null);setSelected(request.p_customer_id);
-      setNotice('Credit ledger updated.');setForm(f=>({...f,amount:'',reference:'',reason:''}));setVersion(n=>n+1);
+      setReceipt(null);setNotice('Credit ledger updated.');setForm(f=>({...f,amount:'',reference:'',reason:''}));setVersion(n=>n+1);
     }catch{setError('Result unconfirmed. Retry the same request to avoid a duplicate.');}
     finally{inFlight.current=false;setBusy(false);}
+  };
+  const loadMore=async()=>{
+    if(moreBusy||!selected||!history.length)return;
+    const customer=selected, before=history.at(-1).id;
+    setMoreBusy(true);
+    try{
+      const {data,error:failure}=await db.rpc('pos_credit_history',{...scope,p_customer_id:customer,p_before:before});
+      if(failure||!Array.isArray(data))throw new Error('History unavailable');
+      if(selectedRef.current===customer){
+        setHasMore(data.length===100);
+        setHistory(current=>{
+          const ids=new Set(current.map(e=>String(e.id)));
+          return [...current,...data.filter(e=>!ids.has(String(e.id)))];
+        });
+      }
+    }catch{if(selectedRef.current===customer)setError('Could not load earlier credit history.');}
+    finally{setMoreBusy(false);}
   };
   if(!allowed)return <p role="alert">Manager access required.</p>;
   return <section className="space-y-4 rounded-xl border bg-white p-4">
@@ -93,12 +115,36 @@ export default function CustomerCreditLedger({db,currentUser}) {
         <label>Reason<input className={'block '+btn} value={form.reason} onChange={e=>change('reason',e.target.value)}/></label>
         <button className={btn} disabled={busy} onClick={()=>submit(false)}>Confirm</button>
       </div>}
-      <div className="space-y-2">{accounts.map(a=><button key={a.customer_id} className={btn+' block w-full text-left'} onClick={()=>setSelected(String(a.customer_id))}>
+      <div className="space-y-2">{accounts.map(a=><button key={a.customer_id} className={btn+' block w-full text-left'} onClick={()=>{
+        setSelected(String(a.customer_id));setForm(f=>({...f,customer:String(a.customer_id)}));setReceipt(null);
+      }}>
         {a.name} · ID {a.customer_id} · Limit {money(a.credit_limit)} · Outstanding {money(a.outstanding)}
       </button>)}{!accounts.length && <p>No credit accounts yet.</p>}</div>
       {selected && <div><h3 className="font-bold">Recent history · Customer {selected}</h3>
-        {history.map(e=><p key={e.id}>{new Date(e.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · {e.kind} · {money(e.amount)} · Balance {money(e.balance_after)} · {e.reason}</p>)}
+        {history.map(e=><div key={e.id} className="flex flex-wrap items-center gap-2 border-b py-2">
+          <span>{new Date(e.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · {e.kind} · {money(e.amount)} · Balance {money(e.balance_after)} · {e.reason}</span>
+          {e.kind==='repayment' && <button type="button" className={btn} onClick={()=>setReceipt({
+            ...e,customer:selected,name:accounts.find(a=>String(a.customer_id)===selected)?.name
+          })}>Payment receipt</button>}
+        </div>)}
+        {hasMore && <button type="button" disabled={moreBusy} className={btn} onClick={loadMore}>
+          {moreBusy?'Loading…':'Load earlier history'}</button>}
       </div>}
+      {receipt && <section className="space-y-3 rounded-lg border p-4">
+        <style>{'@media print { body * { visibility:hidden !important } #credit-payment-receipt, #credit-payment-receipt * { visibility:visible !important } #credit-payment-receipt { position:absolute; top:0; left:0; width:100% } }'}</style>
+        <div id="credit-payment-receipt" className="space-y-1">
+          <h3 className="text-lg font-black">Credit collection receipt</h3>
+          <p>Store {scope.p_company_code} · Receipt #{receipt.id}</p>
+          <p>{new Date(receipt.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</p>
+          <p>Customer {receipt.name || receipt.customer} · ID {receipt.customer}</p>
+          <p>Recorded collection {money(receipt.amount)} · {String(receipt.method||'').toUpperCase()}</p>
+          {receipt.reference && <p>Reference {receipt.reference}</p>}
+          <p>Outstanding after collection {money(receipt.balance_after)}</p>
+          <p className="text-sm">Collection record only. Digital transfers require independent confirmation.</p>
+        </div>
+        <button type="button" className={btn} onClick={()=>window.print()}>Print receipt</button>
+        <button type="button" className={btn} onClick={()=>setReceipt(null)}>Close</button>
+      </section>}
     </>}
   </section>;
 }

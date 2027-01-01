@@ -1,3 +1,5 @@
+> Historical checkpoint. See TOUCH-SALE-PROGRESS.md for current development status.
+
 # Touch Sale — Steps 15–20
 
 ## Local checkpoint

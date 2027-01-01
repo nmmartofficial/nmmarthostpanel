@@ -85,7 +85,8 @@ export const summarizePOSPaymentAmounts = (paymentAmounts = {}, payableAmount) =
     };
   }
 
-  if (amounts.Credit > 0 && (amounts.Cash > 0 || amounts.UPI > 0 || amounts.Card > 0 || amounts.ReturnCredit > 0 || amounts.Credit !== payable)) {
+  if (amounts.Credit > 0 && (amounts.ReturnCredit > 0 ||
+    money(new Decimal(amounts.Cash).plus(amounts.UPI).plus(amounts.Card).plus(amounts.Credit)) !== payable)) {
     return { isValid: false, error: 'INVALID_PAYMENT_METHOD', paidTotal: 0, changeReturn: 0, remainingToPay: payable };
   }
   const paidTotal = money(new Decimal(amounts.Cash).plus(amounts.UPI).plus(amounts.Card).plus(amounts.ReturnCredit).plus(amounts.Credit));
@@ -93,7 +94,7 @@ export const summarizePOSPaymentAmounts = (paymentAmounts = {}, payableAmount) =
     return { isValid: false, error: 'INVALID_PAYMENT_AMOUNT', paidTotal: 0, changeReturn: 0, remainingToPay: payable };
   }
   const digitalTender = roundTo(amounts.UPI + amounts.Card + amounts.ReturnCredit, 2);
-  const paymentMethod = getPaymentMethod(amounts.ReturnCredit>0 ? {...amounts,Cash:Math.min(amounts.Cash,Math.max(0,payable-digitalTender))} : amounts);
+  const paymentMethod = amounts.Credit>0 ? 'credit' : getPaymentMethod(amounts.ReturnCredit>0 ? {...amounts,Cash:Math.min(amounts.Cash,Math.max(0,payable-digitalTender))} : amounts);
   const remainingToPay = roundTo(Math.max(0, payable - paidTotal), 2);
   if (digitalTender > roundTo(payable, 2)) {
     return {

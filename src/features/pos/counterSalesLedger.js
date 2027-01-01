@@ -95,8 +95,19 @@ export function summarizeCounterLedger(orders,lines) {
       map.set(key,row);
     }
     if (headers.get(bill.id)?.payment_status === 'credit' && bill.total != null) {
-      const row=payments.get('Customer udhaar') || {key:'Customer udhaar',bills:0,total:0,incomplete:false};
-      row.bills++;row.total+=bill.total;payments.set(row.key,row);
+      const collected=['cash','upi','card'].map(k=>toPaise(bill.tenders?.[k]));
+      if(collected.every(n=>n!=null && n>=0) && collected.reduce((a,b)=>a+b,0)<bill.total){
+        const entries=[...['cash','upi','card'].map((k,i)=>[k,collected[i]]),
+          ['Customer udhaar',bill.total-collected.reduce((a,b)=>a+b,0)]];
+        for(const [key,amount] of entries){
+          if(!amount)continue;
+          const row=payments.get(key)||{key,bills:0,total:0,incomplete:false};
+          row.bills++;row.total+=amount;payments.set(key,row);
+        }
+      }else{
+        const row=payments.get('Unreconciled')||{key:'Unreconciled',bills:0,total:0,incomplete:true};
+        row.bills++;payments.set(row.key,row);
+      }
       continue;
     }
     const methods=['cash','upi','card','return_credit'];
@@ -115,6 +126,55 @@ export function summarizeCounterLedger(orders,lines) {
   return {bills:[...bills.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
     hsn:[...hsn.values()],items:[...items.values()].sort((a,b)=>b.quantity-a.quantity),
     months:[...months.values()].sort((a,b)=>b.key.localeCompare(a.key)),payments:[...payments.values()]};
+}
+
+// Catalog classifications are current master data, not historical bill snapshots.
+export function summarizeCatalogGroups(lines, products, masters) {
+  const result={brand:[],category:[],subcategory:[]};
+  for(const kind of Object.keys(result)) {
+    const groups=new Map(), seen=new Set();
+    for(const line of lines) {
+      if(line.id==null || seen.has(String(line.id)))continue;
+      seen.add(String(line.id));
+      const product=products.get(String(line.product_id));
+      const ref=product?.[kind+'_id'];
+      const key=!product?'unavailable':ref==null?'unassigned':String(ref);
+      const name=key==='unavailable'?'Product unavailable':key==='unassigned'?'Unassigned':
+        masters[kind]?.get(key)||'Unknown ID '+key;
+      const row=groups.get(key)||{id:key,name,quantity:0,total:0,incomplete:false,bills:new Set()};
+      row.bills.add(String(line.order_id));
+      const qty=Number(line.quantity??line.qty), amount=toPaise(line.total);
+      if(line.quantity==null && line.qty==null || !Number.isFinite(qty))row.incomplete=true;
+      else row.quantity+=qty;
+      if(amount==null)row.incomplete=true;else row.total+=amount;
+      groups.set(key,row);
+    }
+    result[kind]=[...groups.values()].map(r=>({...r,bills:r.bills.size}))
+      .sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name));
+  }
+  return result;
+}
+
+async function loadCatalogGroups(db,user,lines,cancelled) {
+  const readIds=async(table,columns,ids)=>{
+    const rows=[];
+    for(let i=0;i<ids.length;i+=100) {
+      if(cancelled())throw new Error('Report cancelled');
+      const {data,error}=await db.from(table).select(columns)
+        .eq('tenant_id',user.tenant_id).eq('company_code',user.company_code).in('id',ids.slice(i,i+100));
+      if(error||!Array.isArray(data))throw new Error('Catalog unavailable');
+      rows.push(...data);
+    }
+    return rows;
+  };
+  const ids=[...new Set(lines.map(l=>l.product_id).filter(id=>id!=null).map(String))];
+  const rows=await readIds('products','id,brand_id,category_id,subcategory_id',ids);
+  const products=new Map(rows.map(p=>[String(p.id),p])), masters={};
+  for(const [kind,table] of [['brand','brands'],['category','categories'],['subcategory','subcategories']]) {
+    const refs=[...new Set(rows.map(p=>p[kind+'_id']).filter(id=>id!=null).map(String))];
+    masters[kind]=new Map((await readIds(table,'id,name',refs)).map(r=>[String(r.id),r.name]));
+  }
+  return summarizeCatalogGroups(lines,products,masters);
 }
 
 export async function loadCounterLedger(db,user,from,to,cancelled=()=>false) {
@@ -145,7 +205,12 @@ export async function loadCounterLedger(db,user,from,to,cancelled=()=>false) {
         lines.push(...invoice.items.map(item=>({...item,order_id:invoice.id})));
       }
     }
-    if (page.length<=50) return summarizeCounterLedger(orders,lines);
+    if (page.length<=50) {
+      const summary=summarizeCounterLedger(orders,lines);
+      try {summary.catalogGroups=await loadCatalogGroups(db,user,lines,cancelled);}
+      catch {summary.catalogGroups=null;}
+      return summary;
+    }
     const next=batch.at(-1)?.id;
     if (!/^[1-9]\d*$/.test(String(next)) || (before!=null && BigInt(next)>=BigInt(before))) throw new Error('Invalid bill cursor');
     before=next;

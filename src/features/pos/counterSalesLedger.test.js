@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canViewCounterLedger,ledgerWindow,summarizeCounterLedger,toPaise,loadCounterLedger,reconcileBill} from './counterSalesLedger.js';
+import {canViewCounterLedger,ledgerWindow,summarizeCounterLedger,summarizeCatalogGroups,toPaise,loadCounterLedger,reconcileBill} from './counterSalesLedger.js';
+
+test('catalog groups distinguish unassigned and unavailable products without duplicating lines',()=>{
+  const lines=[{id:1,order_id:10,product_id:5,quantity:2,total:'100.25'},
+    {id:2,order_id:10,product_id:6,quantity:1,total:20},
+    {id:3,order_id:11,product_id:7,quantity:1,total:null}];
+  const products=new Map([['5',{brand_id:2,category_id:3,subcategory_id:null}],['6',{brand_id:null,category_id:3}]]);
+  const groups=summarizeCatalogGroups([...lines,lines[0]],products,{brand:new Map([['2','Tea Co']]),category:new Map([['3','Grocery']])});
+  assert.equal(groups.category.find(r=>r.name==='Grocery').total,12025);
+  assert.equal(groups.category.find(r=>r.name==='Grocery').bills,1);
+  assert.equal(groups.brand.find(r=>r.name==='Unassigned').total,2000);
+  assert.equal(groups.brand.find(r=>r.name==='Product unavailable').incomplete,true);
+});
 
 test('report access requires a scoped manager or administrator',async()=>{
   assert.equal(canViewCounterLedger({role:'cashier',tenant_id:1,company_code:'NMM001'}),false);

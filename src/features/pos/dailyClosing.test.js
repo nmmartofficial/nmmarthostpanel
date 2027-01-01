@@ -28,12 +28,12 @@ test('Daily Closing advances past 50 real scoped receipts, not the 51st lookahea
 
 test('customer udhaar is billed separately from collected tenders',async()=>{
   const db={rpc(name){
-    if(name==='pos_saved_bills')return {data:[bill(1,{payment_status:'credit',payment_method:'credit',total_amount:100,tenders:null})]};
+    if(name==='pos_saved_bills')return {data:[bill(1,{payment_status:'credit',payment_method:'credit',total_amount:100,tenders:{cash:40,upi:0,card:0}})]};
     return {data:[]};
   }};
   const {tenders}=await loadDailyClosing(db,admin,day);
-  assert.equal(tenders.customer_credit,100);
-  assert.equal(tenders.cash,0);
+  assert.equal(tenders.customer_credit,60);
+  assert.equal(tenders.cash,40);
   assert.equal(tenders.verified_bill_count,0);
   assert.equal(tenders.unmatched_bill_count,0);
 });

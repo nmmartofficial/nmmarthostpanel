@@ -1,4 +1,4 @@
-import { getCartUnitPrice, validTender, summarizePOSPaymentAmounts } from './calculations.js';
+import { getCartUnitPrice, validTender, summarizePOSPaymentAmounts, getPaymentMethod } from './calculations.js';
 
 const PAYMENT_METHODS = new Set(['cash', 'upi', 'card', 'wallet', 'credit', 'mixed']);
 
@@ -106,6 +106,7 @@ export const buildAtomicCheckoutPayload = ({
   pointsDiscount = 0,
   discountOverrideApprovalId = null,
   returnCreditCode = null,
+  paymentReferences = {},
   taxBreakdown = null
 }) => {
   const normalizedPaymentMethod = validateAtomicCheckoutInput({
@@ -116,9 +117,19 @@ export const buildAtomicCheckoutPayload = ({
     paymentAmounts
   });
   const onAccount = normalizedPaymentMethod === 'credit' && Number(paymentAmounts?.Credit || 0) > 0;
-  if (onAccount && (!selectedUser?.id || Number(paymentAmounts.Credit) !== Number(totalAmount)
-    || ['Cash','UPI','Card','ReturnCredit'].some(k => Number(paymentAmounts[k] || 0) !== 0))) {
-    throw new Error('Select a customer and use credit for the full bill only.');
+  if (onAccount && (!selectedUser?.id || Number(paymentAmounts.Credit) > Number(totalAmount)
+    || Number(paymentAmounts.ReturnCredit || 0) !== 0)) {
+    throw new Error('Select a customer and check the credit amount.');
+  }
+  const collected=onAccount ? Math.round((Number(paymentAmounts.Cash||0)+Number(paymentAmounts.UPI||0)+Number(paymentAmounts.Card||0))*100)/100 : 0;
+  const settlementMethod=getPaymentMethod({Cash:paymentAmounts?.Cash,UPI:paymentAmounts?.UPI,Card:paymentAmounts?.Card});
+  const references={};
+  for(const [method,key] of [['upi','UPI'],['card','Card']]){
+    if(Number(paymentAmounts?.[key]||0)>0){
+      const value=String(paymentReferences[method]||'').trim();
+      if(!value || value.length>100 || [...value].some(c=>c.charCodeAt(0)<32 || c.charCodeAt(0)===127))throw new Error('Enter a valid '+method.toUpperCase()+' reference.');
+      references[method]=value;
+    }
   }
   if (normalizedPaymentMethod === 'credit' && !onAccount && !Number(paymentAmounts?.ReturnCredit || 0)) {
     throw new Error('Select a customer and verify credit before billing.');
@@ -197,11 +208,13 @@ export const buildAtomicCheckoutPayload = ({
     } : null,
     coupon_code: String(couponCode || '').trim().toUpperCase() || null,
     payment: {
-      amount: onAccount ? 0 : Number(totalAmount),
-      received: onAccount ? 0 : Number(paidAmount),
+      amount: onAccount ? collected : Number(totalAmount),
+      received: onAccount ? collected : Number(paidAmount),
       change: onAccount ? 0 : change,
-      tenders: onAccount ? {} : tenders,
+      tenders: onAccount ? (collected>0 ? {cash:Number(paymentAmounts.Cash||0),upi:Number(paymentAmounts.UPI||0),card:Number(paymentAmounts.Card||0)} : {}) : tenders,
       method: normalizedPaymentMethod,
+      ...(Object.keys(references).length>0 && {references}),
+      ...(onAccount && collected>0 && {settlement_method:settlementMethod}),
       reference_no: referenceNo,
       ...(credit > 0 && {return_credit_code:returnCreditCode.toLowerCase()})
     }

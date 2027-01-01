@@ -24,7 +24,13 @@ export async function loadDailyClosing(db, user, day, cancelled = () => false) {
         if (['cancelled','canceled','void','voided','returned','failed'].includes(status)) continue;
         const total = paise(row.total_amount);
         if (row.payment_status === 'credit' && row.payment_method === 'credit' && total != null && total > 0) {
-          result.customer_credit += total;
+          const received=['cash','upi','card'].map(k=>paise(row.tenders?.[k]));
+          if(received.every(n=>n!=null && n>=0) && received.reduce((a,b)=>a+b,0)<total){
+            ['cash','upi','card'].forEach((k,i)=>{result[k]+=received[i];});
+            result.customer_credit += total-received.reduce((a,b)=>a+b,0);
+          }else{
+            result.unmatched_bill_count++;result.unmatched_bill_amount+=total;
+          }
           continue;
         }
         const tenders = tenderKeys.map(key => paise(row.tenders?.[key]));

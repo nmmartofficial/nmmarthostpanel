@@ -5,7 +5,7 @@ import {canViewCounterLedger,ledgerWindow,loadCounterLedger} from '../counterSal
 
 const money=n=>n==null?'Unavailable':(n/100).toLocaleString('en-IN',{style:'currency',currency:'INR'});
 const button='rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold disabled:opacity-50';
-const views=[['bills','Bill-wise'],['hours','Hour-wise'],['days','Day-wise'],['months','Month / year'],['items','Item-wise'],['hsn','HSN / GST'],['payments','Payment-wise'],['discounts','Discounts'],['reconcile','Bill reconciliation']];
+const views=[['bills','Bill-wise'],['hours','Hour-wise'],['days','Day-wise'],['months','Month / year'],['items','Item-wise'],['brand','Brand-wise'],['category','Category-wise'],['subcategory','Subcategory-wise'],['hsn','HSN / GST'],['payments','Payment-wise'],['discounts','Discounts'],['reconcile','Bill reconciliation']];
 const dateTime=value=>new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
 
 function downloadJson(name,data) {
@@ -49,7 +49,9 @@ export default function CounterLedgerReport({db,currentUser}) {
         r.incomplete?'Review required':money(r.total),r.incomplete?'Incomplete':'Saved snapshots'])};
     if (view==='items') return {headers:['Item','Quantity','Line total'],rows:data.items.map(r=>
       [r.name,r.quantity,r.incomplete?'Unavailable':money(r.total)])};
-    if (view==='payments') return {headers:['Verified tender','Bills using tender','Collected amount'],
+    if (['brand','category','subcategory'].includes(view)) return {headers:['Current '+view,'Bills','Quantity','Billed line total'],
+      rows:(data.catalogGroups?.[view]||[]).map(r=>[r.name,r.bills,r.quantity,r.incomplete?'Unavailable':money(r.total)])};
+    if (view==='payments') return {headers:['Tender / receivable','Bills using tender','Amount'],
       rows:data.payments.map(r=>[r.key,r.bills,r.incomplete?'Unavailable':money(r.total)])};
     if (view==='discounts') return {headers:['Bill','Date (IST)','Discount'],
       rows:data.bills.filter(b=>b.discount==null || b.discount>0).map(b=>[b.number,b.day,money(b.discount)])};
@@ -121,6 +123,9 @@ export default function CounterLedgerReport({db,currentUser}) {
     {data && <>
       <p className="font-bold">{data.bills.length} paid bills · Total {data.bills.some(b=>b.total==null)?'Unavailable':money(data.bills.reduce((n,b)=>n+b.total,0))}</p>
       {view==='reconcile' && <p className="text-sm text-slate-600">Differences compare saved bill totals, GST and discounts with saved lines. Incomplete records need review. This report makes no corrections.</p>}
+      {['brand','category','subcategory'].includes(view) && <p role="status" className="text-sm text-slate-600">
+        {data.catalogGroups?'Groups use current Product Master classifications. Historical classifications may differ.':'Product Master classifications could not be loaded. Refresh or check access.'}
+      </p>}
       <input aria-label="Search report" placeholder="Search report" className={button} value={search} onChange={e=>{setSearch(e.target.value);setLimit(100);}}/>
       <div className="flex flex-wrap gap-2">{['csv','xlsx','pdf','json'].map(f=><button key={f} className={button} disabled={!filtered.length} onClick={()=>exportFile(f)}>Export {f.toUpperCase()}</button>)}
         <button className={button} onClick={()=>window.print()}>Print</button></div>

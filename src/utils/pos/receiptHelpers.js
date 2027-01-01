@@ -78,6 +78,17 @@ export const createPersistedPOSInvoice = (order, items) => {
   return { ...order, items: invoiceItems };
 };
 
+export async function attachPaymentReferences(db,invoice,tenantId,companyCode) {
+  if(!['upi','card','mixed','credit'].includes(invoice.payment_method) ||
+    !(Number(invoice.tenders?.upi||0)>0 || Number(invoice.tenders?.card||0)>0))return invoice;
+  try{
+    const {data:references,error}=await db.rpc('pos_checkout_references',{
+      p_tenant_id:tenantId,p_company_code:companyCode,p_order_id:invoice.id
+    });
+    return {...invoice,payment_references:references||{},payment_references_unavailable:Boolean(error)};
+  }catch{return {...invoice,payment_references_unavailable:true};}
+}
+
 export const fetchPersistedPOSInvoice = async (
   supabaseClient,
   { orderId, tenantId, companyCode }
@@ -92,7 +103,10 @@ export const fetchPersistedPOSInvoice = async (
   const { data:saved, error:snapshotError } = typeof supabaseClient.rpc === 'function'
     ? await supabaseClient.rpc('pos_saved_bill_invoice', {p_tenant_id:tenantId,p_company_code:companyCode,p_order_id:orderId})
     : {};
-  if (!snapshotError && saved) return createPersistedPOSInvoice(saved,saved.items);
+  if (!snapshotError && saved) {
+    const invoice=createPersistedPOSInvoice(saved,saved.items);
+    return attachPaymentReferences(supabaseClient,invoice,tenantId,companyCode);
+  }
   if (snapshotError && !['PGRST202','42883'].includes(snapshotError.code)) throw snapshotError;
 
   const orderResult = await supabaseClient

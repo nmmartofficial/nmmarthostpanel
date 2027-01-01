@@ -232,12 +232,13 @@ test('authoritative POS RPC persists order, item, and payment rows before return
 
 test('POS invoice is exposed only after backend checkout confirmation', () => {
   const posView = read('src/pages/POSView.jsx');
-  const checkoutStart = posView.indexOf("await supabase.rpc(onAccount?'pos_credit_checkout_once':'pos_checkout_once'");
+  const checkoutStart = posView.indexOf("await supabase.rpc(rpc,{p_payload:");
   const backendFailureCheck = posView.indexOf('if(error)throw error', checkoutStart);
   const receiptOpen = posView.indexOf('setShowReceiptDialog(true)', posView.indexOf('const completeSavedCheckout'));
   const persistedInvoiceLoad = posView.indexOf('await loadPersistedInvoice(orderId)', receiptOpen);
 
   assert.notEqual(checkoutStart, -1);
+  assert.match(posView, /hasDigital\?'pos_checkout_with_references_once':partial\?'pos_credit_partial_checkout_once':onAccount\?'pos_credit_checkout_once':'pos_checkout_once'/);
   assert.ok(backendFailureCheck > checkoutStart);
   assert.ok(posView.indexOf('await completeSavedCheckout(orderId,journal.key)',backendFailureCheck)>backendFailureCheck);
   assert.ok(receiptOpen>0);

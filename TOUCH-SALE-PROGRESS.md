@@ -1,0 +1,29 @@
+# Touch Sale development tracker
+
+Development branch only. No new live SQL or production transactions were run in this iteration.
+The older STEP documents retain their original checkpoints.
+
+| Steps | Current state | Notes |
+| --- | --- | --- |
+| 02–05 | Existing implementation | Touch layout, product selection, search and stock checks. Device acceptance remains. |
+| 06–10 | Existing / review | Customer registration, lookup, history and credit profile exist. Review unique account-number coverage. |
+| 11–15 | Existing / review | Fiscal numbering, cart, pricing, holds and saved bill search have separate candidates and checks. |
+| 16 | Partial | Draft discard is audited. Finalized invoice correction and credit-note workflow still needs implementation. |
+| 17 | Partial | Partial returns and refund queue exist. Exchange and customer-debt reversal need a dedicated workflow. |
+| 18 | Existing / review | Save, print, preview and saved-bill reprint exist. Physical printer acceptance remains. |
+| 19–22 | Candidate | Cash, UPI, card and split flows exist. Manual digital reference capture and scoped lookup require payment-references.sql. Provider verification is separate. |
+| 23 | Candidate | Full credit is available with the earlier credit setup. Partial credit requires partial-credit.sql after that setup. |
+| 24 | Panel implemented | Credit limits, outstanding balances, collection history, pagination and printable collection receipts. Recorded collection is not bank verification. |
+| 25–26 | Partial | Wallet, rewards, coupon and combo paths exist. Complete integration and business-rule review remain. |
+| 27–29 | Existing / review | Stock and tax checks exist. Damaged-stock and unsupported tax cases need final acceptance. |
+| 30 | Pending | Historical verified purchase-cost snapshots and COGS basis need implementation. Do not infer past costs from current prices. |
+| 31–32 | Partial | Shift and cash reconciliation exist. Cross-channel production verification is deferred. |
+| 33–36 | Panel implemented / candidate | Time, item, payment, credit and recovery reports. Brand, category and subcategory currently use current Product Master classifications. Historical classification snapshots remain pending. |
+| 37–38 | Partial | GST/HSN, discounts, returns and exports exist. Profit, offer and full dashboard coverage remain. |
+| 39–40 | Pending final review | Security, regression, staging end-to-end acceptance, backup and owner-authorized deployment remain. |
+
+## Candidate SQL order
+
+The earlier Touch Sale v2, saved-bill and credit setup are prerequisites.
+Review and rehearse partial-credit.sql followed by payment-references.sql on an isolated database.
+They are not automatically deployed. Do not use production sales as a test.

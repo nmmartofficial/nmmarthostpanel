@@ -144,6 +144,7 @@ function POSViewContent({
   // --- Payment, Checkout & Dialog States ---
   const [returnCredit, setReturnCredit] = useState(initialDraft?.returnCredit ?? null);
   const [paymentAmounts, setPaymentAmounts] = useState(() => initialDraft?.paymentAmounts || { Cash: 0, UPI: 0, Card: 0 });
+  const [paymentReferences,setPaymentReferences]=useState({upi:'',card:''});
   const [paymentError, setPaymentError] = useState('');
   const cashInputRef = useRef(null);
   const [checkoutStep, setCheckoutStep] = useState('idle');
@@ -390,6 +391,7 @@ function POSViewContent({
     setCustomerInfo({ name: '', mob: '', add: '' });
     setSelectedCartId(null);
     setPaymentAmounts({ Cash: 0, UPI: 0, Card: 0 });
+    setPaymentReferences({upi:'',card:''});
     setReturnCredit(null);
     setBillDiscount(0);
     setFlatDiscount(0);
@@ -806,6 +808,7 @@ function POSViewContent({
     // while the preserved draft could be about to reload.
     if (!mounted.current) return;
     clearConfirmedCheckout(currentUser,key);
+    setPaymentReferences({upi:'',card:''});
     setRecoveryTick(n=>n+1);
     setRecoveryMessage('');
     setLastSavedOrderId(orderId);
@@ -859,7 +862,7 @@ function POSViewContent({
     }
     const creditAmount=Number(paymentAmounts.ReturnCredit || 0);
     const onAccount=Number(paymentAmounts.Credit || 0)>0;
-    if(onAccount && (!selectedUser?.id || Number(paymentAmounts.Credit)!==Number(finalTotal)))
+    if(onAccount && (!selectedUser?.id || Number(paymentAmounts.Credit)>Number(finalTotal)))
       return toast.error('Select the customer and reselect udhaar for the current bill.');
     if (creditAmount>0 && (!returnCredit || String(returnCredit.customer)!==String(selectedUser?.id) || creditAmount>returnCredit.balance)) {
       return toast.error('Verify return credit for the selected customer before taking payment.');
@@ -896,6 +899,7 @@ function POSViewContent({
           paymentMethod: selectedPaymentMethod,
           paidAmount: paidTotal,
           paymentAmounts,
+          paymentReferences,
           returnCreditCode:returnCredit?.code,
           totalGst: totalGst,
           roundOff: roundOff,
@@ -926,7 +930,10 @@ function POSViewContent({
           else if(previous.status!=='unknown')throw new Error('Check the previous bill before resubmitting.');
         }
         if(!orderId){
-          const {data,error}=await supabase.rpc(onAccount?'pos_credit_checkout_once':'pos_checkout_once',{p_payload:{...checkoutPayload,transaction_id:journal.key}});
+          const partial=onAccount && Number(paymentAmounts.Credit)<Number(finalTotal);
+          const hasDigital=Number(paymentAmounts.UPI||0)>0 || Number(paymentAmounts.Card||0)>0;
+          const rpc=hasDigital?'pos_checkout_with_references_once':partial?'pos_credit_partial_checkout_once':onAccount?'pos_credit_checkout_once':'pos_checkout_once';
+          const {data,error}=await supabase.rpc(rpc,{p_payload:{...checkoutPayload,transaction_id:journal.key}});
           if(error)throw error;
           orderId=Number(data);
         }
@@ -948,7 +955,7 @@ function POSViewContent({
       toast.error(error.message);
       setCheckoutStep('idle');
     }
-  }, [changeReturn,returnCredit,allowNegativeStock, touchSaleV2Enabled,pendingCheckout,holdResumeRequest, products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, completeSavedCheckout]);
+  }, [changeReturn,returnCredit,allowNegativeStock, touchSaleV2Enabled,pendingCheckout,holdResumeRequest, products, inventoryError, loading, cart, customerInfo, isProcessing, isShiftLoading, shiftError, cashierShift, setShowShiftPanel, taxError, billingError, promotionResult.couponError, isPaymentValid, paymentValidationError, remainingAmount, selectedUser, subTotal, finalTotal, totalDiscount, deliveryChargeAmount, deliveryChargePercent, paidTotal, paymentAmounts, paymentReferences, totalGst, roundOff, currentUser, activePromotion, couponCode, billDiscount, flatDiscount, pointsDiscountVal, taxBreakdown, discountOverrideApprovalId, completeSavedCheckout]);
 
   const handleCompletePayment = useCallback(() => handleCheckout(getPaymentMethod(paymentAmounts)), [handleCheckout, paymentAmounts]);
 
@@ -1087,7 +1094,7 @@ function POSViewContent({
     selectedProduct, setSelectedProduct, showSearchDropdown, setShowSearchDropdown,
     selectedIndex, setSelectedIndex, selectedCartId, setSelectedCartId,
     lastAddedId, setLastAddedId,
-    returnCredit, setReturnCredit, paymentAmounts, setPaymentAmounts, paymentError, setPaymentError,
+    returnCredit, setReturnCredit, paymentAmounts, setPaymentAmounts, paymentReferences,setPaymentReferences,paymentError, setPaymentError,
     checkoutStep, setCheckoutStep, showReceiptDialog, setShowReceiptDialog,
     printStatus, setPrintStatus, showVoidDialog, setShowVoidDialog,
     voidForm, setVoidForm, isVoiding, setIsVoiding,
@@ -1148,7 +1155,7 @@ function POSViewContent({
     cart, customerInfo, searchTerm, activeCategory, billDiscount,
     deliveryChargePercent, flatDiscount, selectedProduct, showSearchDropdown,
     selectedIndex, selectedCartId, lastAddedId,
-    returnCredit, paymentAmounts, paymentError, paymentValidationError, checkoutStep, showReceiptDialog,
+    returnCredit, paymentAmounts,paymentReferences, paymentError, paymentValidationError, checkoutStep, showReceiptDialog,
     printStatus, showVoidDialog, voidForm, isVoiding,
     showDiscountPanel, discountInput, isTouchMode, showKeypad,
     keypadContext, showOverride, overrideAction, overrideData,
