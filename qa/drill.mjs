@@ -22,7 +22,7 @@ async function isolation(db) {
 }
 function sale(t) {
   return buildAtomicCheckoutPayload({cart:[{id:t,sale_rate:150,quantity:1,gst_percent:5}],
-    totalAmount:150,subtotal:150,paidAmount:170,paymentMethod:'mixed',paymentAmounts:{Cash:120,UPI:50},
+    totalAmount:150,subtotal:150,paidAmount:170,paymentMethod:'mixed',paymentAmounts:{Cash:120,UPI:50},paymentReferences:{upi:'fixture-upi-'+t},
     transactionId:'fixture_sale_0'+t,tenantId:t,companyCode:t===1?'A':'B',cashierAdminUserId:t===1?1:4});
 }
 const run = async (db,payload) => (await db.query('select public.place_order_once($1::jsonb) as id',[JSON.stringify(payload)])).rows[0].id;
