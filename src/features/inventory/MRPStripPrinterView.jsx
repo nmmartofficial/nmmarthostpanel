@@ -24,6 +24,7 @@ import { DB_SCHEMA } from '../../dbSchema';
 import { supabase } from '../../supabase';
 import MRPStripDesignSettings from './MRPStripDesignSettings';
 import MRPStripPrintTag from './MRPStripPrintTag';
+import {appendImportedMrpItems,MAX_BARCODE_IMPORT_BYTES,parseMrpBarcodeList,resolveMrpBarcodes} from '../../utils/mrpBarcodeImport.js';
 import {
   createPrintPages,
   createBlankDesignSettings,
@@ -124,6 +125,17 @@ const fetchScopedProduct = async (currentUser, filterColumn, filterValue) => {
 export default function MRPStripPrinterView({ currentUser, products = [], isAllowed }) {
   const [queue, setQueue] = useState(() => readPersistedMrpQueue(currentUser));
   const [barcode, setBarcode] = useState('');
+  const [importText, setImportText] = useState('');
+  const [importResult, setImportResult] = useState(null);
+  const [importBusy, setImportBusy] = useState(false);
+  const importRequest = useRef(0);
+  const importLock = useRef(false);
+  useEffect(() => {
+    importLock.current=false;
+    setImportBusy(false);
+    setImportResult(null);
+    return () => { importRequest.current++; };
+  }, [currentUser?.tenant_id,currentUser?.company_code,currentUser?.id]);
   const [showCameraScanner, setShowCameraScanner] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [nameSearch, setNameSearch] = useState('');
@@ -485,6 +497,43 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
     setLookupState({ type: 'success', message: `${normalized.name || 'Product'} added to the print queue.` });
     window.setTimeout(() => barcodeInputRef.current?.focus(), 0);
   }, []);
+
+  const importBarcodes = async (file = null) => {
+    if(importLock.current) return;
+    const run = ++importRequest.current;
+    importLock.current = true;
+    setImportBusy(true);
+    setImportResult(null);
+    try {
+      if(file && (!/\.(csv|txt)$/i.test(file.name) || file.size>MAX_BARCODE_IMPORT_BYTES)){
+        throw new Error('Choose a CSV or TXT file under 128 KB.');
+      }
+      const {tenantId,companyCode}=getTenantScope(currentUser);
+      const parsed=parseMrpBarcodeList(file?await file.text():importText);
+      const resolved=await resolveMrpBarcodes(parsed.barcodes,async batch=>{
+        if(run!==importRequest.current)throw new Error('Barcode import cancelled.');
+        const {data,error}=await supabase.from(DB_SCHEMA.PRODUCTS.table).select('*')
+          .eq('tenant_id',tenantId).eq('company_code',companyCode).in('barcode',batch).limit(1000);
+        if(error || !Array.isArray(data))throw new Error('Product lookup failed. No labels were added. Try again.');
+        return data.filter(row=>String(row.tenant_id)===String(tenantId)&&row.company_code===companyCode);
+      },isProductActive);
+      if(run!==importRequest.current)return;
+      const firstId=nextQueueIdRef.current;
+      nextQueueIdRef.current+=resolved.products.length;
+      if(resolved.products.length){
+        setQueue(previous=>appendImportedMrpItems(previous,resolved.products,firstId).queue);
+        setDesignPreviewProductId(String(resolved.products[0].productId));
+      }
+      setImportResult({...resolved,invalid:parsed.invalid,duplicates:parsed.duplicates});
+    } catch(error) {
+      if(run===importRequest.current)setImportResult({error:error?.message||'Barcode import failed.'});
+    } finally {
+      if(run===importRequest.current){
+        importLock.current=false;
+        setImportBusy(false);
+      }
+    }
+  };
 
   const processPendingBarcodes = useCallback(async () => {
     if (processingBarcodesRef.current) return;
@@ -904,6 +953,36 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
               )}
             </div>
           </div>
+
+          <section className="mb-3 rounded-xl border border-slate-200 bg-white p-3" aria-labelledby="mrp-import-heading">
+            <h2 id="mrp-import-heading" className="text-sm font-black text-slate-900">Import Barcodes</h2>
+            <p className="mt-1 text-xs text-slate-600">Upload a CSV with a Barcode column, or paste one barcode per line. Matching items use the current Item Master MRP and add one label per product. Existing queue quantities stay unchanged.</p>
+            <div className="mt-2 flex flex-wrap items-end gap-2">
+              <label className="flex-1 min-w-[14rem] text-xs font-bold text-slate-700">
+                Barcode list
+                <textarea aria-label="Barcode list" rows={3} maxLength={MAX_BARCODE_IMPORT_BYTES} value={importText} disabled={importBusy}
+                  onChange={event=>setImportText(event.target.value)}
+                  className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
+              </label>
+              <button type="button" onClick={()=>void importBarcodes()} disabled={importBusy||!importText.trim()}
+                className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-black text-white disabled:opacity-50">
+                {importBusy?'Looking up products…':'Import to print queue'}
+              </button>
+              <label className="max-w-full text-xs font-bold text-slate-700">Import CSV / TXT
+                <input type="file" accept=".csv,.txt,text/csv,text/plain" disabled={importBusy}
+                  aria-label="Import barcode CSV or text file" className="mt-1 block max-w-full text-xs"
+                  onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void importBarcodes(file);}}/>
+              </label>
+            </div>
+            {importResult?.error&&<p className="mt-2 text-sm text-red-700" role="alert">{importResult.error}</p>}
+            {importResult&&!importResult.error&&<div className="mt-2 rounded-lg bg-slate-50 p-2 text-xs text-slate-800">
+              <p role="status">{importResult.products.length} matched · {importResult.skipped.length+importResult.invalid.length} skipped · {importResult.duplicates} duplicate rows ignored. Nothing was printed.</p>
+              {!!(importResult.skipped.length||importResult.invalid.length)&&<details className="mt-1"><summary>Show skipped rows</summary>
+                <ul className="max-h-36 overflow-auto">{importResult.skipped.map(item=><li key={item.barcode}>{item.barcode}: {item.reason}</li>)}
+                  {importResult.invalid.map(line=><li key={'line-'+line}>Line {line}: invalid barcode. Keep barcodes as text, not scientific notation.</li>)}</ul>
+              </details>}
+            </div>}
+          </section>
 
           {lookupState.message && (
             <div
