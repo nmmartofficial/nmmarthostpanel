@@ -24,6 +24,7 @@ import { DB_SCHEMA } from '../../dbSchema';
 import { supabase } from '../../supabase';
 import MRPStripDesignSettings from './MRPStripDesignSettings';
 import MRPStripPrintTag from './MRPStripPrintTag';
+import {useMrpSharedQueue} from './useMrpSharedQueue.js';
 import {appendImportedMrpItems,MAX_BARCODE_IMPORT_BYTES,parseMrpBarcodeList,resolveMrpBarcodes} from '../../utils/mrpBarcodeImport.js';
 import {
   createPrintPages,
@@ -123,7 +124,9 @@ const fetchScopedProduct = async (currentUser, filterColumn, filterValue) => {
 };
 
 export default function MRPStripPrinterView({ currentUser, products = [], isAllowed }) {
-  const [queue, setQueue] = useState(() => readPersistedMrpQueue(currentUser));
+  const {queue,setQueue,revision,status:queueSync,message:queueSyncMessage}=useMrpSharedQueue(supabase,currentUser);
+  const [localDraft,setLocalDraft]=useState(()=>readPersistedMrpQueue(currentUser));
+  useEffect(()=>{setLocalDraft(readPersistedMrpQueue(currentUser));},[currentUser?.tenant_id,currentUser?.company_code,currentUser?.id]);
   const [barcode, setBarcode] = useState('');
   const [importText, setImportText] = useState('');
   const [importResult, setImportResult] = useState(null);
@@ -175,23 +178,9 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
   const designLoadRequestRef = useRef(0);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const storageKey = getMrpQueueStorageKey(currentUser);
-    try {
-      if (queue.length > 0) {
-        window.localStorage.setItem(storageKey, JSON.stringify(queue));
-      } else {
-        window.localStorage.removeItem(storageKey);
-      }
-      const restoredMaxId = queue.reduce((maximum, item) => {
-        const numericId = Number(item?.queueId);
-        return Number.isFinite(numericId) ? Math.max(maximum, numericId) : maximum;
-      }, 0);
-      nextQueueIdRef.current = Math.max(nextQueueIdRef.current, restoredMaxId + 1);
-    } catch (error) {
-      console.warn('[MRP Strip Printer] Could not persist print queue:', error);
-    }
-  }, [queue, currentUser?.tenant_id, currentUser?.company_code]);
+    const maximum = queue.reduce((n,item)=>Math.max(n,Number(item.queueId)||0),0);
+    nextQueueIdRef.current = Math.max(nextQueueIdRef.current,maximum+1);
+  },[queue]);
 
   const canManageDesign = DESIGN_MANAGER_ROLES.has(String(currentUser?.role || '').toLowerCase())
     && Boolean(isAllowed?.('Products'));
@@ -465,7 +454,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
     setDesignSaveStatus('');
   };
 
-  const addProductToQueue = useCallback((product) => {
+  const addProductToQueue = useCallback(async (product) => {
     const normalized = normalizePrintProduct(product);
     if (normalized.productId === null || normalized.productId === undefined) {
       setLookupState({ type: 'error', message: 'This product has no usable product ID and cannot be queued.' });
@@ -473,7 +462,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
     }
 
     setDesignPreviewProductId(String(normalized.productId));
-    setQueue((previous) => {
+    const saved=await setQueue((previous) => {
       const existing = previous.find((item) => String(item.productId) === String(normalized.productId));
       if (existing) {
         return previous.map((item) => item.queueId === existing.queueId
@@ -494,9 +483,10 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
         positionYmm: 0
       }];
     });
+    if(!saved){setLookupState({type:'error',message:'Shared queue save was not confirmed. Check the list and retry.'});return;}
     setLookupState({ type: 'success', message: `${normalized.name || 'Product'} added to the print queue.` });
     window.setTimeout(() => barcodeInputRef.current?.focus(), 0);
-  }, []);
+  }, [setQueue]);
 
   const importBarcodes = async (file = null) => {
     if(importLock.current) return;
@@ -521,7 +511,9 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
       const firstId=nextQueueIdRef.current;
       nextQueueIdRef.current+=resolved.products.length;
       if(resolved.products.length){
-        setQueue(previous=>appendImportedMrpItems(previous,resolved.products,firstId).queue);
+        const saved=await setQueue(previous=>appendImportedMrpItems(previous,resolved.products,firstId).queue.slice());
+        if(run!==importRequest.current)return;
+        if(!saved)throw Error('Shared queue save was not confirmed. Review the latest list and retry the import.');
         setDesignPreviewProductId(String(resolved.products[0].productId));
       }
       setImportResult({...resolved,invalid:parsed.invalid,duplicates:parsed.duplicates});
@@ -554,7 +546,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
           setFailedBarcode(code);
         } else {
           setFailedBarcode('');
-          addProductToQueue(result.product);
+          await addProductToQueue(result.product);
         }
       } catch (error) {
         console.error('[MRP Strip Printer] Barcode lookup failed:', error);
@@ -610,7 +602,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
           : 'This product is no longer available in the current store.' });
         return;
       }
-      addProductToQueue(result.product);
+      await addProductToQueue(result.product);
     } catch (error) {
       console.error('[MRP Strip Printer] Product selection failed:', error);
       setLookupState({ type: 'error', message: `Product lookup failed: ${error?.message || 'Check your connection and retry.'}` });
@@ -672,7 +664,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
     const fields = validatePrintProduct(item);
     return fields.name && fields.mrp && fields.salePrice;
   });
-  const canPreview = isDesignReady && isQueueComplete && (printLayout !== 'custom' || layoutInfo.fits);
+  const canPreview = queueSync!=='saving' && queueSync!=='error' && isDesignReady && isQueueComplete && (printLayout !== 'custom' || layoutInfo.fits);
   const printPages = useMemo(
     () => createPrintPages(queue, printLayout, designDraft.customGrid),
     [queue, printLayout, designDraft.customGrid]
@@ -738,7 +730,8 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
         const fields = validatePrintProduct(item);
         return !fields.name || !fields.mrp || !fields.salePrice;
       });
-      setQueue(refreshedQueue);
+      const saved=await setQueue(previous=>previous===queue?refreshedQueue:previous);
+      if(!saved){setProductRefreshError('Queue changed or could not be synchronized. No print was started.');return null;}
       if (incomplete) {
         setProductRefreshError(`${incomplete.name || 'A product'} is missing a name, MRP, or sale price after refresh. Edit it before printing.`);
         return null;
@@ -996,6 +989,19 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
             </div>
           )}
 
+          <div className="rounded-lg border border-slate-200 p-2 text-xs" role="status">
+            <strong>Shared store print queue</strong>{' '}
+            {queueSync==='ready'?'Synced across devices':queueSync==='saving'?'Saving…':queueSync==='loading'?'Connecting…':queueSyncMessage}
+            {revision===0&&localDraft.length>0&&<button type="button" className="ml-3 font-bold underline"
+              onClick={async()=>{
+                const draft=localDraft;
+                if(await setQueue(current=>current.length?current:draft,0)){
+                  try { window.localStorage.removeItem(getMrpQueueStorageKey(currentUser)); } catch { /* Shared save is already confirmed. */ }
+                  setLocalDraft([]);
+                }
+              }}>Move this device’s previous list to the shared queue</button>}
+          </div>
+
           <div className="mrp-queue-panel">
             <div className="mrp-queue-heading">
               <div className="flex items-center gap-2">
@@ -1015,7 +1021,7 @@ export default function MRPStripPrinterView({ currentUser, products = [], isAllo
                 <button
                   type="button"
                   onClick={() => {
-                    if (queue.length && window.confirm('Clear every product from the print queue?')) setQueue([]);
+                    if (queue.length && window.confirm('Clear this store’s print queue on all devices?')) setQueue([]);
                   }}
                   disabled={queue.length === 0}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-black text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
