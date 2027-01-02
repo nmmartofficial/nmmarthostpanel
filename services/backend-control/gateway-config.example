@@ -1,0 +1,15 @@
+# Copy to .env on the gateway host. Keep that file private and out of Git.
+# Leave routing disabled until synchronization and promotion are verified.
+GATEWAY_ENABLED=false
+PRIMARY_URL=https://mggkadgemqcyybsplkqc.supabase.co
+STANDBY_URL=https://api.nmmart.in
+PRIMARY_PUBLIC_KEY=
+STANDBY_PUBLIC_KEY=
+CONTROL_ADMIN_ORIGIN=https://admin.nmmart.in
+CONTROL_JWT_ISSUER=
+CONTROL_ADMIN_IDS=
+# Configure one server-side signing verification method.
+CONTROL_JWT_SECRET=
+CONTROL_JWKS_FILE=
+SWITCH_COORDINATOR_URL=
+COORDINATOR_TOKEN=
