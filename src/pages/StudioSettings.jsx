@@ -1,3 +1,4 @@
+import {selectedStudioConfig} from '../utils/studioPublishChanges.js';
 import './studioWorkspace.css';
 import SmartCommerceControls from './SmartCommerceControls';
 import BackendServers from './BackendServers';
@@ -258,6 +259,29 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
     setValue(hydrate(item,space.live));
     setStatus('Previewing revision '+item.revision+'; not published');
   }
+  async function publishSelected(ids){
+    const next=selectedStudioConfig(hydrate(space.live,space.live),v,ids);
+    if(!next)return false;
+    if(invalid||problem(next)||getStudioPublishIssues(next).some(issue=>issue.severity==='error')){
+      setStatus('Fix the configuration checks before publishing selected changes.');
+      return false;
+    }
+    if(!window.confirm('Publish only the selected changes for '+company+' and keep the rest as a shared draft?'))return false;
+    setBusy(true);
+    try{
+      const pending={...v};
+      if(!engagementReady){delete pending.engagement;delete next.engagement;}
+      if(!hoursReady){delete pending.store_hours;delete next.store_hours;}
+      const result=await supabase.rpc('studio_publish_selected',{p_tenant:tenant,p_company:company,
+        p_revision:space.live.revision,p_seq:space.seq,p_selected_config:next,p_remaining_draft:pending});
+      accept(result,'Selected changes published; remaining changes saved as draft.');
+      rememberStudioWorkspace(tenant,company,result.data);
+      return true;
+    }catch(error){
+      setStatus(studioSaveError(error));
+      return false;
+    }finally{setBusy(false);}
+  }
   async function save(action){
     if(action==='publish' && (invalid||reviewBlocker)){
       select(publishSection);
@@ -341,7 +365,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         {notificationCenter&&engagementReady&&<CustomerNotificationCenter key={tenant+':'+company} tenant={tenant} company={company}/>}
         {section===hoursSection&&!hoursReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Store hours are not connected to this backend yet.</p>}
         {v&&section===publishSection&&<>
-          <StudioPublishCheck config={v} issues={issues} dirty={dirty} revision={space.live.revision} draftExists={Boolean(space.draft)} live={hydrate(space.live,space.live)} history={space.history.map(row=>row.config).filter(Boolean)} onPreviewVersion={previewRevision} busy={busy} onOpenTool={select} />
+          <StudioPublishCheck config={v} issues={issues} dirty={dirty} revision={space.live.revision} draftExists={Boolean(space.draft)} live={hydrate(space.live,space.live)} history={space.history.map(row=>row.config).filter(Boolean)} onPreviewVersion={previewRevision} busy={busy} onPublishSelected={publishSelected} onOpenTool={select} />
           <StudioCustomerSync key={JSON.stringify([tenant,company,space.live.revision,reload])} tenant={tenant} company={company} published={space.live} />
         </>}
         {v && active && section!==publishSection && <div className="studio-tool-editor">

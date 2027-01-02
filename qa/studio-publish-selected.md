@@ -1,3 +1,5 @@
 # Selective publication pending the AppHost schema release
 
 The live compact mobile Publish Center is read/review UI over the existing whole-draft RPC. It does not split an existing draft into multiple network requests. To implement selection safely, deploy and verify a single transaction that uses the existing scoped RPC twice inside the database: publish the selected config and save the remainder using the returned live revision and draft sequence. In either step failure, rollback both. Frontend must refresh and compare the revision/sequence, show per-group previews, and preserve every unselected setting. Do not run release SQL while AppHost migration history/recovery is on hold. Do not enable a checkbox that implies partial publishing is live.
+
+The mobile checkbox UI and isolated backend are staged on this review branch. Do not merge the branch before the database function and permissions are verified in the target. Run the SQL contract and change-group tests; validate the complete flow with two simultaneous sessions on an isolated store.

@@ -58,3 +58,31 @@ export function listStudioChanges(live,draft){
   }
   return Object.entries(grouped).filter(([id])=>counts.has(id)).map(([id,info])=>({id,...info,fields:counts.get(id)}));
 }
+
+/** Produce the selected live snapshot; the current full draft is kept as the remainder. */
+export function selectedStudioConfig(live,draft,ids){
+  const selected=new Set(ids);
+  const groups=listStudioChanges(live,draft);
+  if(!groups.length||!selected.size||selected.size>=groups.length||
+     [...selected].some(id=>!groups.some(x=>x.id===id)||id==='other'))return null;
+  const result=structuredClone(live);
+  for(const root of keys(live,draft)){
+    if(metadata.has(root)||equal(live[root],draft[root]))continue;
+    const left=live[root], right=draft[root];
+    if(object(left)||object(right)){
+      const next=object(left)?structuredClone(left):{};
+      let changed=false;
+      for(const child of keys(left,right)){
+        if(equal(left?.[child],right?.[child])||!selected.has(group(root,child)))continue;
+        changed=true;
+        if(right&&Object.hasOwn(right,child))Object.defineProperty(next,child,{value:structuredClone(right[child]),enumerable:true,writable:true,configurable:true});
+        else delete next[child];
+      }
+      if(changed)Object.defineProperty(result,root,{value:next,enumerable:true,writable:true,configurable:true});
+    }else if(selected.has(group(root))){
+      if(Object.hasOwn(draft,root))Object.defineProperty(result,root,{value:structuredClone(right),enumerable:true,writable:true,configurable:true});
+      else delete result[root];
+    }
+  }
+  return result;
+}

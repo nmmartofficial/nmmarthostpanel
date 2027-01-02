@@ -5,12 +5,14 @@ import RealAppPreview from './RealAppPreview';
 import {getStudioPublishIssues} from '../utils/studioPublishCheck';
 import StudioPhotoCheck from './StudioPhotoCheck';
 
-export default function StudioPublishCheck({config,issues,dirty=false,revision,draftExists=false,onOpenTool,live,history=[],onPreviewVersion,busy=false}){
+export default function StudioPublishCheck({config,issues,dirty=false,revision,draftExists=false,onOpenTool,live,history=[],onPreviewVersion,busy=false,onPublishSelected}){
   const [showPreview,setShowPreview]=useState(false);
+  const [selected,setSelected]=useState([]);
   if(!config)return <p className="text-sm text-slate-600">No Studio configuration loaded.</p>;
   const checks=issues??getStudioPublishIssues(config);
   const status=dirty?'Unsaved edits':draftExists?'Saved draft':'Published settings';
   const changes=listStudioChanges(live,config);
+  const currentIds=selected.filter(id=>changes.some(x=>x.id===id));
   const blocking=checks.filter(x=>x.severity==='error').length;
   const toReview=checks.length-blocking;
   return <section className="space-y-4 studio-publish-center" data-show-preview={showPreview} aria-label="Preview and publish check">
@@ -25,13 +27,15 @@ export default function StudioPublishCheck({config,issues,dirty=false,revision,d
         </div>
         {changes.length===0 ? <p className="px-3 py-3 text-sm text-slate-600">No changes compared with the live version.</p> : <ul className="divide-y divide-slate-100">
           {changes.map(change=><li key={change.id} className="flex min-h-12 items-center gap-2 px-3 py-2">
+            {onPublishSelected&&change.id!=='other'&&<input type="checkbox" className="h-5 w-5 shrink-0 accent-blue-700" aria-label={'Select '+change.label} checked={currentIds.includes(change.id)} disabled={busy} onChange={e=>setSelected(e.target.checked?[...currentIds,change.id]:currentIds.filter(id=>id!==change.id))}/>}
             <div className="min-w-0 flex-1"><div className="font-semibold">{change.label}</div><div className="text-xs text-slate-600">{change.fields} {change.fields===1?'setting':'settings'} changed</div></div>
             {change.channel&&<span className="rounded-md bg-indigo-50 px-2 py-1 text-xs text-indigo-800">{change.channel}</span>}
             {change.tool&&<button type="button" aria-label={'Open '+change.label} onClick={()=>onOpenTool?.(change.tool)} className="min-h-10 rounded-lg px-2 text-blue-800"><ChevronRight size={17}/></button>}
           </li>)}
         </ul>}
       </div>
-      <p className="text-xs text-slate-600">Publish applies the whole Studio draft. Publishing only selected changes is not available yet.</p>
+      {onPublishSelected ? <button type="button" className="min-h-11 rounded-lg bg-blue-700 px-3 font-semibold text-white disabled:opacity-40" disabled={busy||!currentIds.length||currentIds.length>=changes.length}
+        onClick={async()=>{if(await onPublishSelected(currentIds))setSelected([]);}}>Publish {currentIds.length} selected {currentIds.length===1?'change':'changes'}</button>:<p className="text-xs text-slate-600">Publish applies the whole Studio draft. Publishing only selected changes is not available yet.</p>}
 
     </div>
     <div className="studio-publish-desktop-heading">
