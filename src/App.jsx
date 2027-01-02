@@ -1455,7 +1455,10 @@ export default function App({ company, isTenantMode, companySlug }) {
         .filter((resource) => includeProducts || resource !== DB_SCHEMA.PRODUCTS.table)
         .forEach((resource) => smartSync.invalidateResource(resource));
     };
-    const onWindowOffline = () => smartSync.setConnectionState(false);
+    const onWindowOffline = () => {
+      pendingInventoryReconciliationRef.current = true;
+      smartSync.setConnectionState(false);
+    };
     const onWindowOnline = () => {
       smartSync.setConnectionState(true);
       refreshResources({ includeProducts: needsProductCheck() });
