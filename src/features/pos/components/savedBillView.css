@@ -32,3 +32,22 @@
   .sale-view { padding: .25rem; gap: .25rem; }
   .sale-view-actions button { min-height: 32px; }
 }
+
+/* Legacy counter workspace: dense fixed toolbar; the two grids scroll independently. */
+.sale-view { background: #edf2f5; grid-template-rows:auto auto minmax(0,1.4fr) minmax(0,1fr) auto; }
+.sale-view-filters { display:flex; flex-wrap:wrap; align-items:center; gap:.25rem .6rem; border:1px solid #aabed1; background:#ebf0f4; }
+.sale-view-filters label { display:flex; align-items:center; gap:.3rem; font-size:.75rem; font-weight:650; }
+.sale-view-filters label:nth-child(3) { margin-inline-start:auto; }
+.sale-view .sale-view-filters input { min-height:26px; width:clamp(7rem,11vw,13rem); padding:0 .35rem; border:1px solid #9daebf; border-radius:.1rem; background:white; }
+.sale-view .sale-view-filters label:nth-child(2) input { width:clamp(7rem,17vw,17rem); }
+.sale-view .sale-view-filters button { min-height:26px; padding:0 .4rem; font-size:.7rem; }
+.sale-view-grid table { border-collapse:separate; border-spacing:0; }
+.sale-view-grid :is(td,th) { padding:.11rem .32rem; line-height:1.25; }
+.sale-view-grid td button { min-height:21px; }
+.sale-view-grid tr:nth-child(even):not([class*="bg-blue-100"]) { background:#f2f6f9; }
+.sale-view-details { display:flex; flex-direction:column; overflow:hidden; }
+.sale-view-details > div:first-child { padding:.2rem .4rem; }
+.sale-view-line-grid { flex:1; border:0; }
+.sale-view-actions { display:flex; justify-content:space-between; }
+.sale-view-actions button { flex:1 0 auto; border-radius:.12rem; }
+@media(max-width:850px) { .sale-view-filters label:nth-child(3) { margin-inline-start:0; } }

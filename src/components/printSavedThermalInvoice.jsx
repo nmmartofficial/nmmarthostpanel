@@ -52,3 +52,30 @@ export async function printSavedThermalInvoice(orderData, appConfig, pendingWind
     throw error;
   }
 }
+
+// These are read-only slips from the persisted bill, not new orders or invoices.
+export async function printSavedSaleSlip(invoice, kind) {
+  if (!['kot','order'].includes(kind) || !invoice?.order_number || !Array.isArray(invoice.items) || !invoice.items.length) {
+    throw new Error('Load the saved bill before printing a slip.');
+  }
+  const kitchen = kind === 'kot';
+  const title = kitchen ? 'Kitchen Order Ticket' : 'Order Slip';
+  const markup = renderToStaticMarkup(<main className="print-receipt">
+    <h2>{title}</h2><p>NM Mart · Bill {invoice.order_number}</p>
+    <p>{kitchen ? 'Kitchen copy · no prices' : 'Order copy · not a tax invoice'}</p>
+    <hr />
+    {invoice.items.map((item,index)=><div className="nm-thermal-summary break-inside-avoid" key={item.id ?? index}>
+      <span>{item.name}</span><strong>× {item.quantity}</strong>
+    </div>)}
+  </main>);
+  const popup = openThermalPrintWindow();
+  try {
+    popup.document.open();
+    popup.document.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>NM Mart sale slip</title><style>'+thermalStyle+'</style></head><body>'+markup+'</body></html>');
+    popup.document.close();
+    await printMeasuredThermalPage(popup,'.print-receipt');
+  } catch (error) {
+    popup.close();
+    throw error;
+  }
+}
