@@ -10,6 +10,8 @@ const headingAreas=['categories','brands','deals','bestsellers','new','budget','
 
 export default function HomeAppearanceControls({value,change,Media,uploadImage,tenant,company}){
   const editor=useRef(null);
+  const areaSelect=useRef(null);
+  const [themeNotice,setThemeNotice]=useState('');
   const a=value||{version:1};
   const [area,setArea]=useState('categories'),[id,setId]=useState(''),[query,setQuery]=useState('');
   const [results,setResults]=useState([]),[searchError,setSearchError]=useState('');
@@ -52,16 +54,22 @@ export default function HomeAppearanceControls({value,change,Media,uploadImage,t
         <div className="grid gap-2 sm:grid-cols-3">
           {Object.entries(homePalettes).map(([key,palette])=><button type="button" key={key}
             className="rounded-lg border bg-white p-2 text-left text-xs font-semibold hover:border-blue-500"
-            onClick={()=>change(applyHomePalette(a,key))}>
+            onClick={()=>{change(applyHomePalette(a,key));setThemeNotice(palette.name+' applied to draft. You can adjust any colour below.');}}>
             <span className="mb-2 flex gap-1" aria-hidden="true">
               {[palette.base.color,palette.sections.header.color,palette.sections.categories.color,palette.base.buttonColor].map((c,i)=>
                 <span key={i} className="h-5 flex-1 rounded border" style={{backgroundColor:c}}/>)}
             </span>{palette.name}
           </button>)}
         </div>
+        <button type="button" className="rounded-lg border bg-white px-3 py-2 text-xs font-semibold hover:border-blue-500"
+          onClick={()=>{setThemeNotice('Manual colours are ready. Current colours are unchanged.');areaSelect.current?.focus();}}>
+          Manual colours
+        </button>
+        <p className="text-xs text-slate-600">Choose an area below to set your own background, text, buttons or individual card colours.</p>
+        {themeNotice&&<p role="status" className="text-xs text-slate-700">{themeNotice}</p>}
         <p className="text-xs text-slate-600">Use Save draft or Publish in App Studio to keep your changes. Individual card colors still take priority.</p>
       </fieldset>
-      <label className="block text-xs font-bold">Area<select className={box} value={area} onChange={e=>pickArea(e.target.value)}>
+      <label className="block text-xs font-bold">Area<select ref={areaSelect} className={box} value={area} onChange={e=>pickArea(e.target.value)}>
         <option value="base">Shared defaults</option>{Object.entries(homeAreas).map(([k,v])=><option key={k} value={k}>{v}</option>)}
       </select></label>
       {['categories','brands'].includes(area)&&<fieldset className="space-y-2 rounded-xl border bg-slate-50 p-3">
