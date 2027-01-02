@@ -70,3 +70,29 @@
 
 .studio-publish-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;align-items:start}
 @media(min-width:1280px){.studio-publish-grid{grid-template-columns:minmax(300px, .9fr) minmax(0,1fr)}}
+
+/* One tool per row, with the editor and app preview sharing the remaining space. */
+.studio-tool-list{display:block;max-height:18rem;padding:.4rem}
+.studio-tool-column{display:contents}
+.studio-tool-group{padding:.55rem .5rem .3rem;white-space:normal;overflow:visible;text-overflow:clip}
+.studio-tool-list ul{display:grid;gap:.15rem;margin:0;padding:0;list-style:none}
+.studio-tool-button{min-height:2.15rem;padding:.35rem .55rem;line-height:1.2rem}
+.studio-tool-name{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.studio-app-preview{position:sticky;top:.5rem}
+@media(min-width:1024px) and (min-height:520px){
+ .studio-layout{grid-template-columns:clamp(13rem,18vw,18rem) minmax(0,1fr)}
+ .studio-tool-list{display:block;max-height:none;overflow:auto}
+ .studio-tool-button{min-height:2.15rem;padding:.35rem .55rem;font-size:.875rem;line-height:1.2rem}
+ .studio-tool-group{white-space:normal;overflow:visible;text-overflow:clip}
+ .studio-tool-editor{grid-template-columns:minmax(0,1fr) minmax(240px,38%)}
+ .studio-tool-editor>nav{grid-column:1/-1}
+ .studio-tool-editor>:is(.studio-tool-fields,fieldset){grid-column:1;min-width:0}
+ .studio-tool-editor>.studio-app-preview{grid-column:2;align-self:start}
+}
+@media(min-width:1024px) and (max-width:1190px){
+ .studio-tool-editor{grid-template-columns:minmax(0,1fr)}
+ .studio-tool-editor>.studio-app-preview{grid-column:1;position:static}
+}
+@media(max-width:1023px){
+ .studio-app-preview{position:static}
+}
