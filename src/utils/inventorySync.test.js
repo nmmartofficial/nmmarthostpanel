@@ -4,6 +4,7 @@ import {
   applyInventoryRealtimeChange,
   fetchAndReconcileInventoryRows,
   reconcileInventoryRows,
+  needsProductRecoveryCheck,
   syncCartInventory
 } from './inventorySync.js';
 
@@ -230,4 +231,12 @@ test('partial updates request fresh inventory without dropping cached fields', (
   }, { scope });
   assert.equal(result.requiresReconciliation, true);
   assert.equal(result.rows, rows);
+});
+
+test('healthy product events replace idle product polling while recovery still runs', () => {
+  assert.equal(needsProductRecoveryCheck({ realtimeStatus: 'SUBSCRIBED', reconciliationPending: false }), false);
+  assert.equal(needsProductRecoveryCheck({ realtimeStatus: 'SUBSCRIBED', reconciliationPending: true }), true);
+  for (const realtimeStatus of ['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED', null]) {
+    assert.equal(needsProductRecoveryCheck({ realtimeStatus, reconciliationPending: false }), true);
+  }
 });

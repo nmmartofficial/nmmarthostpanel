@@ -199,3 +199,8 @@ export async function fetchAndReconcileInventoryRows(previousRows, fetchRows) {
   if (typeof fetchRows !== 'function') throw new TypeError('An inventory fetch function is required.');
   return reconcileInventoryRows(previousRows, await fetchRows());
 }
+
+
+// A healthy channel delivers product changes; polling is only a recovery path.
+export const needsProductRecoveryCheck = ({ realtimeStatus, reconciliationPending }) =>
+  Boolean(reconciliationPending || realtimeStatus !== 'SUBSCRIBED');

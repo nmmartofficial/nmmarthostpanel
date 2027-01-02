@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createSmartSyncEngine } from './smartSync.js';
+import { createSmartSyncEngine, UNCHANGED_RESOURCE } from './smartSync.js';
 
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -170,4 +170,31 @@ test('serializes invalidations while a refresh is running', async () => {
   await delay(15);
   assert.equal(calls,2);
   engine.dispose();
+});
+
+test('an unchanged product check does not announce a resource update', async () => {
+  const previousWindow = globalThis.window;
+  const previousCustomEvent = globalThis.CustomEvent;
+  const events = [];
+  const engine = createSmartSyncEngine({ batchMs: 2 });
+  try {
+    globalThis.window = { dispatchEvent: event => events.push(event.detail) };
+    globalThis.CustomEvent = class extends Event {
+      constructor(type, options) { super(type); this.detail = options.detail; }
+    };
+    let reads = 0;
+    engine.registerResource('products', async () => { reads++; return UNCHANGED_RESOURCE; });
+    engine.registerResource('orders', async () => []);
+    engine.invalidateResource('products');
+    engine.invalidateResource('orders');
+    await delay(25);
+    assert.equal(reads, 1);
+    assert.deepEqual(events, [{ resources: ['orders'], data: { orders: [] } }]);
+  } finally {
+    engine.dispose();
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+    if (previousCustomEvent === undefined) delete globalThis.CustomEvent;
+    else globalThis.CustomEvent = previousCustomEvent;
+  }
 });

@@ -29,7 +29,7 @@ import { storeZone } from './utils/reporting';
 import { mayOpenTab } from './utils/workspaceAccess';
 import { getTabIdFromRouteSegment, getTabRouteSegment } from './utils/tabRoutes';
 import { dbSync } from './dbSync';
-import { canReadProductCosts, withoutProductCosts } from './utils/productCostPrivacy';
+import { canReadProductCosts, refreshChangedProductCosts, withoutProductCosts } from './utils/productCostPrivacy';
 import { DB_SCHEMA, roleForAdmin } from './dbSchema';
 import { handleERPAction, ERP_MODULES, ACTION_TYPES, parseERPCSV, exportToExcel } from './erpController';
 import { supabase, isSupabaseMock } from './supabase';
@@ -53,14 +53,14 @@ import { buildThemeDraftChanges } from './utils/nmSahayak';
 import {
   applyInventoryRealtimeChange,
   fetchAndReconcileInventoryRows,
-  reconcileInventoryRows
+  reconcileInventoryRows, needsProductRecoveryCheck
 } from './utils/inventorySync';
 import {
   readProductSnapshot,
   syncProductSnapshot,
   writeProductDelta
 } from './utils/productDeltaCache';
-import { smartSync } from './utils/smartSync';
+import { smartSync, UNCHANGED_RESOURCE } from './utils/smartSync';
 import { createSmartSyncSubscriptionManager, resolveSmartSyncScope } from './utils/smartSyncScope';
 import {
   buildNewOrderNotificationOptions,
@@ -630,6 +630,8 @@ export default function App({ company, isTenantMode, companySlug }) {
   const inventoryFetchPromiseRef = useRef(null);
   const inventoryRefreshPromiseRef = useRef(null);
   const pendingInventoryReconciliationRef = useRef(false);
+  const productRealtimeStatusRef = useRef(null);
+  const hydratedInventoryRef = useRef(null);
   const pendingProductFullRefreshRef = useRef(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [mobileExpandedGroup, setMobileExpandedGroup] = useState(null);
@@ -846,11 +848,12 @@ export default function App({ company, isTenantMode, companySlug }) {
   const commitInventoryRows = useCallback((rows) => {
     if (!storeKey || storeKey !== currentStore.current) throw new Error('Store selection changed');
     const reconciledRows = reconcileInventoryRows(productsRef.current, rows);
+    const changed = reconciledRows !== productsRef.current;
     productsRef.current = reconciledRows;
     productsScopeRef.current = smartSyncScope
       ? `${String(smartSyncScope.tenantId)}:${String(smartSyncScope.companyCode)}`
       : null;
-    setProducts(reconciledRows);
+    if (changed) setProducts(reconciledRows);
     setInventoryError('');
     return reconciledRows;
   }, [smartSyncScope, storeKey]);
@@ -865,6 +868,7 @@ export default function App({ company, isTenantMode, companySlug }) {
       throw new Error('Tenant and store scope are required to synchronize products.');
     }
     const request = Promise.resolve().then(async () => {
+      const forceFull = query?.forceFull === true || query?.fullRefresh === true;
       const cached = query?.forceFull === true
         ? null
         : await readProductSnapshot(smartSyncScope, { includeDeleted });
@@ -877,10 +881,20 @@ export default function App({ company, isTenantMode, companySlug }) {
           ? productsRef.current
           : [],
         includeDeleted,
-        forceFull: query?.forceFull === true || query?.fullRefresh === true,
+        forceFull,
         fetchFull: () => dbSync.fetchProducts({ includeDeleted }),
         fetchDelta: (updatedAfter) => dbSync.fetchProductsUpdatedSince(updatedAfter)
-      }).then(dbSync.fillProductCosts);
+      }).then(async (rows) => {
+        if (!storeKey || currentStore.current !== storeKey) throw new Error('Store selection changed');
+        if (!canReadProductCosts(authUser) || String(smartSyncScope.tenantId) !== '1'
+          || smartSyncScope.companyCode !== 'NMM001') return dbSync.fillProductCosts(rows);
+        const previous = hydratedInventoryRef.current;
+        const sameSession = previous?.storeKey === storeKey && previous?.role === authUser?.role;
+        const hydrated = await refreshChangedProductCosts(rows, !forceFull && sameSession ? previous.rows : [], dbSync.fillProductCosts);
+        if (currentStore.current !== storeKey) throw new Error('Store selection changed');
+        hydratedInventoryRef.current = { storeKey, role: authUser?.role, rows: hydrated };
+        return hydrated;
+      });
     });
     inventoryFetchPromiseRef.current = request;
     try {
@@ -891,7 +905,7 @@ export default function App({ company, isTenantMode, companySlug }) {
     } finally {
       if (inventoryFetchPromiseRef.current === request) inventoryFetchPromiseRef.current = null;
     }
-  }, [commitInventoryRows, smartSyncScope]);
+  }, [authUser, commitInventoryRows, smartSyncScope, storeKey]);
 
   useEffect(() => {
     if (!smartSyncScope) return;
@@ -922,8 +936,9 @@ export default function App({ company, isTenantMode, companySlug }) {
       case DB_SCHEMA.PRODUCTS.table: {
         if (inventoryRefreshPromiseRef.current) return inventoryRefreshPromiseRef.current;
         const refreshPromise = (async () => {
+          const includeDeleted = options.productsIncludeDeleted ?? productsIncludeDeletedRef.current;
           const query = {
-            ...(options.productsIncludeDeleted ? { includeDeleted: true } : {}),
+            ...(includeDeleted ? { includeDeleted: true } : {}),
             ...(options.fullProductRefresh || options.fullRefresh || pendingProductFullRefreshRef.current
               ? { forceFull: true }
               : {}),
@@ -934,10 +949,10 @@ export default function App({ company, isTenantMode, companySlug }) {
             productsRef.current,
             () => fetchInventoryRows(query)
           );
-          productsIncludeDeletedRef.current = Boolean(options.productsIncludeDeleted);
+          productsIncludeDeletedRef.current = Boolean(includeDeleted);
           rows = commitInventoryRows(rows);
           pendingProductFullRefreshRef.current = false;
-          setStats((previous) => ({ ...previous, products: rows.length }));
+          setStats((previous) => previous.products === rows.length ? previous : { ...previous, products: rows.length });
           if (pendingInventoryReconciliationRef.current
             && hasLoadedInitialDataRef.current && document.visibilityState === 'visible') {
             pendingInventoryReconciliationRef.current = false;
@@ -1430,7 +1445,11 @@ export default function App({ company, isTenantMode, companySlug }) {
     }
 
     const releaseRegistrations = [];
-    const staleWhileHidden = new Set();
+    let active = true;
+    const needsProductCheck = () => needsProductRecoveryCheck({
+      realtimeStatus: productRealtimeStatusRef.current,
+      reconciliationPending: pendingInventoryReconciliationRef.current
+    });
     const refreshResources = ({ includeProducts = true } = {}) => {
       [...activeSyncResources]
         .filter((resource) => includeProducts || resource !== DB_SCHEMA.PRODUCTS.table)
@@ -1439,12 +1458,11 @@ export default function App({ company, isTenantMode, companySlug }) {
     const onWindowOffline = () => smartSync.setConnectionState(false);
     const onWindowOnline = () => {
       smartSync.setConnectionState(true);
-      refreshResources();
+      refreshResources({ includeProducts: needsProductCheck() });
     };
     const onVisibilityChange = () => {
       if (document.visibilityState !== 'visible') return;
-      staleWhileHidden.clear();
-      refreshResources({ includeProducts: pendingInventoryReconciliationRef.current });
+      refreshResources({ includeProducts: needsProductCheck() });
     };
     const releaseEditPauses = () => {
       syncPauseRef.current.releases.forEach((release) => release());
@@ -1469,7 +1487,11 @@ export default function App({ company, isTenantMode, companySlug }) {
 
     releaseRegistrations.push(smartSync.subscribeStatus(setSmartSyncStatus));
     activeSyncResources.forEach((resource) => {
-      releaseRegistrations.push(smartSync.registerResource(resource, () => refreshSyncResource(resource)));
+      releaseRegistrations.push(smartSync.registerResource(resource, async () => {
+        const previousProducts = productsRef.current;
+        const rows = await refreshSyncResource(resource);
+        return resource === DB_SCHEMA.PRODUCTS.table && rows === previousProducts ? UNCHANGED_RESOURCE : rows;
+      }));
     });
     const watchableResources = [...activeSyncResources].filter((resource) => (
       REALTIME_TABLES.has(resource)
@@ -1483,7 +1505,8 @@ export default function App({ company, isTenantMode, companySlug }) {
         companyCode: scope.companyCode,
         onStatus: (status) => {
           onStatus(status);
-          if (resource !== DB_SCHEMA.PRODUCTS.table) return;
+          if (!active || resource !== DB_SCHEMA.PRODUCTS.table) return;
+          productRealtimeStatusRef.current = status;
           if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status)) {
             pendingInventoryReconciliationRef.current = true;
             pendingProductFullRefreshRef.current = true;
@@ -1498,7 +1521,6 @@ export default function App({ company, isTenantMode, companySlug }) {
       }),
       onChange: (resource, payload) => {
           if (document.visibilityState !== 'visible') {
-            staleWhileHidden.add(resource);
             if (resource === DB_SCHEMA.PRODUCTS.table) {
               pendingInventoryReconciliationRef.current = true;
               if (String(payload?.eventType || '').toUpperCase() === 'DELETE') {
@@ -1557,7 +1579,7 @@ export default function App({ company, isTenantMode, companySlug }) {
             }
             if (result.changed) {
               const rows = commitInventoryRows(result.rows);
-              setStats((previous) => ({ ...previous, products: rows.length }));
+              setStats((previous) => previous.products === rows.length ? previous : { ...previous, products: rows.length });
               smartSync.publishResourceUpdates({ [resource]: rows });
               if(withCosts && !isDelete) smartSync.invalidateResource(resource);
             }
@@ -1575,10 +1597,15 @@ export default function App({ company, isTenantMode, companySlug }) {
     document.addEventListener('focusin', onFocusIn, true);
     document.addEventListener('focusout', onFocusOut, true);
     const reconciliationTimer = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && navigator.onLine) refreshResources({ includeProducts: true });
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        refreshResources({ includeProducts: needsProductCheck() });
+      }
     }, 10 * 60 * 1000);
 
     return () => {
+      active = false;
+      if (productRealtimeStatusRef.current === 'SUBSCRIBED') pendingInventoryReconciliationRef.current = true;
+      productRealtimeStatusRef.current = null;
       window.clearInterval(reconciliationTimer);
       window.removeEventListener('offline', onWindowOffline);
       window.removeEventListener('online', onWindowOnline);
@@ -1611,6 +1638,7 @@ export default function App({ company, isTenantMode, companySlug }) {
     // Do not retain another store's snapshot when the next request fails.
     productsRef.current = [];
     productsScopeRef.current = null;
+    hydratedInventoryRef.current = null;
     hasLoadedInitialDataRef.current = false;
     counterDraftRef.current = null;
     setCounterCart(null);

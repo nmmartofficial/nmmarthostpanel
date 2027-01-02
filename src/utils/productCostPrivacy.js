@@ -1,3 +1,5 @@
+import { areInventoryRecordsEqual } from './inventorySync.js';
+
 const fields=['purchase_rate','purcrate','cost_price'];
 export const canReadProductCosts=user=>['admin','super_admin'].includes(String(user?.role||'').toLowerCase());
 export function withoutProductCosts(product) {
@@ -25,6 +27,26 @@ export async function fillProductCosts(db,products,{tenantId,companyCode,user}) 
     }
   }
   return products.map(p=>({...withoutProductCosts(p),...map.get(String(p.id))}));
+}
+// previousHydrated is session-local, already authorized, and never persisted.
+export async function refreshChangedProductCosts(products,previousHydrated,fillCosts) {
+  const byId=new Map(previousHydrated.map(row=>[String(row.id),row]));
+  const changed=[];
+  const merged=products.map(row=>{
+    const previous=byId.get(String(row.id));
+    if(previous && areInventoryRecordsEqual(withoutProductCosts(previous),withoutProductCosts(row))) return previous;
+    changed.push(row);
+    return null;
+  });
+  if(!changed.length) return merged.every((row,index)=>row===previousHydrated[index]) &&
+    merged.length===previousHydrated.length ? previousHydrated : merged;
+  const hydrated=await fillCosts(changed);
+  if(!Array.isArray(hydrated) || hydrated.length!==changed.length ||
+    hydrated.some((row,index)=>String(row.id)!==String(changed[index].id))) {
+    throw new Error('Invalid changed product cost response.');
+  }
+  let index=0;
+  return merged.map(row=>row ?? hydrated[index++]);
 }
 export const setProductCostWriteVersion=(query,table)=>table==='products' && typeof query.setHeader==='function'
   ? query.setHeader('X-Client-Info','nm-private-cost-v1') : query;

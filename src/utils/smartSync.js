@@ -1,3 +1,5 @@
+export const UNCHANGED_RESOURCE = Symbol('unchanged resource');
+
 const DEFAULT_BATCH_MS = 180;
 
 export const createSmartSyncEngine = ({ batchMs = DEFAULT_BATCH_MS } = {}) => {
@@ -82,8 +84,8 @@ export const createSmartSyncEngine = ({ batchMs = DEFAULT_BATCH_MS } = {}) => {
     } else {
       publishStatus({ state: 'synced', error: null, lastSyncedAt: Date.now() });
     }
-    const successfulResources = resourceResults.filter(({ refreshResults }) =>
-      !refreshResults.some((result) => result.status === 'rejected'));
+    const successfulResources = resourceResults.filter(({ refreshResults, data }) =>
+      data !== UNCHANGED_RESOURCE && !refreshResults.some((result) => result.status === 'rejected'));
     if (successfulResources.length) {
       emitInvalidation(
         successfulResources.map(({ resource }) => resource),
