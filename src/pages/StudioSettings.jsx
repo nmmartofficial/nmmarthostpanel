@@ -443,7 +443,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
               <p>{v.tools.maintenance?'Maintenance':'Open'} · {v.tools.checkout?'Orders enabled':'Orders paused'} · Minimum ₹{v.tools.minimum} · Delivery ₹{v.tools.fee}</p>
             </div>}
           </fieldset>
-          <RealAppPreview config={v} section={section}/>
+          {section!=='Home appearance'&&<RealAppPreview config={v} section={section}/>}
         </div>}
         </div>
         <div className="studio-details-footer">
