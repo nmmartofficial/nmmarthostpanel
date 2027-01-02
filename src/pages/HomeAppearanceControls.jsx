@@ -1,4 +1,5 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
+import HomeCardColours from './HomeCardColours';
 import {homeAreas,itemAreas,homePalettes,applyHomePalette} from '../utils/homeAppearance';
 import {supabase} from '../supabase';
 
@@ -8,6 +9,7 @@ const selections={fit:['cover','contain'],position:['center','top','bottom','lef
 const headingAreas=['categories','brands','deals','bestsellers','new','budget','recommended','recent','all','combo'];
 
 export default function HomeAppearanceControls({value,change,Media,uploadImage,tenant,company}){
+  const editor=useRef(null);
   const a=value||{version:1};
   const [area,setArea]=useState('categories'),[id,setId]=useState(''),[query,setQuery]=useState('');
   const [results,setResults]=useState([]),[searchError,setSearchError]=useState('');
@@ -75,6 +77,9 @@ export default function HomeAppearanceControls({value,change,Media,uploadImage,t
         <button type="button" className="rounded border bg-white px-3 py-1 text-xs" disabled={(a[area==='categories'?'categoryRows':'brandRows']||[]).length>=13}
           onClick={()=>{const key=area==='categories'?'categoryRows':'brandRows';change({...a,[key]:[...(a[key]||[]),'#e5f1ff']});}}>Add row colour</button>
       </fieldset>}
+      {itemAreas.includes(area)&&<HomeCardColours key={area} area={area} appearance={a} change={change}
+        tenant={tenant} company={company} onEdit={id=>{setId(id);setEntry(id);setQuery('');
+          requestAnimationFrame(()=>editor.current?.scrollIntoView({block:'nearest',behavior:'smooth'}));}}/>}
       {itemAreas.includes(area)&&<div className="space-y-2 rounded-lg border p-3">
         <label className="block text-xs">Find catalog card<input className={box} value={query} onChange={e=>setQuery(e.target.value)} placeholder="Type a name"/></label>
         {searchError&&<p role="status">{searchError}</p>}
@@ -86,7 +91,7 @@ export default function HomeAppearanceControls({value,change,Media,uploadImage,t
         <button type="button" className="ml-2 text-xs underline" onClick={()=>setId('')}>Edit section</button>
         {Object.keys(a.items?.[area]||{}).map(k=><button key={k} type="button" className="m-1 text-xs underline" onClick={()=>{setId(k);setEntry(k);}}>#{k}</button>)}
       </div>}
-      <strong className="text-sm">{id?'Card #'+id:area==='base'?'Shared defaults':homeAreas[area]}</strong>
+      <strong ref={editor} className="text-sm">{id?'Card #'+id:area==='base'?'Shared defaults':homeAreas[area]}</strong>
       {!id&&headingAreas.includes(area)&&<label className="block text-xs">Section heading
         <input className={box} maxLength={60} value={style.title||''} placeholder={homeAreas[area]}
           onChange={e=>set('title',e.target.value||undefined)}/></label>}
