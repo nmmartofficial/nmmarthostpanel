@@ -69,3 +69,5 @@
   .counter-items-import button { height: 100%; min-height: 0; font-size: .75rem; }
   .counter-items-actions p { flex: none; padding-block: .12rem; }
 }
+
+.counter-item-search-hint { color:#33556c; font-size:.65rem; min-height:.85rem; line-height:1; }

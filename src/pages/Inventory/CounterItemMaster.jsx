@@ -1,4 +1,5 @@
 import React from 'react';
+import CounterItemSearch from './CounterItemSearch.jsx';
 import { firstStoredNumber, itemMasterStoredValues } from './itemMasterDisplay.js';
 import { getCartUnitPrice } from '../../utils/pos/calculations.js';
 import './counterItemMaster.css';
@@ -7,7 +8,7 @@ const value = (x) => x === null || x === undefined || x === '' ? '—' : x;
 const columns = ['Item Name','Item Code','HSN Code','MRP','Item Rate','GST %','Disc %','Min Stk','POS Rate'];
 
 export default function CounterItemMaster({
-  products, selected, select, searchTerm, setSearchTerm, categories, category, setCategory,
+  products, selected, select, searchTerm, setSearchTerm, knownBarcodes, categories, category, setCategory,
   subcategories, subcategory, setSubcategory, photo, setPhoto, inactive, setInactive,
   create, edit, barcode, remove, restore, exportRows, importControl, exit, page, pages, setPage, total
 }) {
@@ -21,7 +22,7 @@ export default function CounterItemMaster({
     }}>
     <header className="counter-items-title"><h1>Item Master</h1><button type="button" onClick={exit} aria-label="Close Item Master">×</button></header>
     <div className="counter-items-filters">
-      <label>Search<input autoFocus placeholder="Name, item code or HSN" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} /></label>
+      <CounterItemSearch searchTerm={searchTerm} setSearchTerm={setSearchTerm} knownBarcodes={knownBarcodes} />
       <label>Main Category<select value={category} onChange={e=>setCategory(e.target.value)}><option value="">All</option>
         {categories.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}
       </select></label>

@@ -1,3 +1,4 @@
+import { matchesCounterItemSearch, normalizeItemBarcode } from './itemMasterBarcodeSearch.js';
 import { validSaleRate, appPrice, appDiscount } from './validSaleRate.js';
 import { itemMasterBrand, itemMasterCategory, itemMasterSubcategory, itemMasterStoredValues, itemMasterPurchaseValue } from './itemMasterDisplay.js';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
@@ -469,8 +470,12 @@ export default function ProductsView({ products = [], categories = [], brands = 
     return null;
   }, [brands]);
 
+  const knownCounterBarcodes = useMemo(() => compactCounter
+    ? new Set(products.map(product=>normalizeItemBarcode(product.barcode)).filter(Boolean))
+    : new Set(), [compactCounter,products]);
   const filteredProducts = useMemo(() => {
     let list = products;
+    const exactCounterBarcode = compactCounter && knownCounterBarcodes.has(normalizeItemBarcode(searchTerm));
     
     // Safety: Filter based on showTrash state
     if (showTrash) {
@@ -510,6 +515,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
         if ((photoStatus === 'yes') !== hasPhoto) return false;
       }
 
+      if (compactCounter) return matchesCounterItemSearch(p,searchTerm,exactCounterBarcode);
       return (
         name.includes(searchLower) ||
         bcode.includes(searchLower) ||
@@ -517,7 +523,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
         hsn.includes(searchLower)
       );
     });
-  }, [products, filter, searchTerm, showTrash, selectedCategoryId, selectedSubcategoryId, compactCounter, photoStatus]);
+  }, [products, filter, searchTerm, showTrash, selectedCategoryId, selectedSubcategoryId, compactCounter, photoStatus, knownCounterBarcodes]);
 
   const totalPages = Math.ceil(filteredProducts.length / rowsPerPage);
   const paginatedProducts = filteredProducts.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
@@ -1264,7 +1270,8 @@ export default function ProductsView({ products = [], categories = [], brands = 
     <div className={compactCounter ? "counter-items-root" : "flex flex-col space-y-4"}>
       {compactCounter ? <CounterItemMaster
         products={counterProducts} selected={selectedCounterProduct} select={setCounterSelectedId}
-        searchTerm={searchTerm} setSearchTerm={value=>{setSearchTerm(value);setCurrentPage(1);}}
+        searchTerm={searchTerm} knownBarcodes={knownCounterBarcodes}
+        setSearchTerm={value=>{setSearchTerm(value);setCounterSelectedId(null);setCurrentPage(1);}}
         categories={categories} category={selectedCategoryId}
         setCategory={value=>{setSelectedCategoryId(value);setSelectedSubcategoryId('');setCurrentPage(1);}}
         subcategories={selectedCategoryId ? availableSubcategories : subcategories} subcategory={selectedSubcategoryId}
