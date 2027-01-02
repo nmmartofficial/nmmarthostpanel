@@ -51,12 +51,12 @@ const rate = product => {
 };
 
 function RuleTable({kind,rules,onSelect,selected}) {
-  const heading=kind==='scheme'?['Amount']:kind==='happy'?['Name','Start Time','End Time']:kind==='mapping'?['Item Name','Barcode']:['Item Name','Barcode','Qty'];
+  const heading=kind==='scheme'?['Amount']:kind==='happy'?['Name','Start Time','End Time']:kind==='mapping'?['Item Name']:['Item Name','Barcode','Qty'];
   return <div className="counter-promo-table"><table aria-label={labels[kind]+' list'}>
     <thead><tr>{heading.map(x=><th scope="col" key={x}>{x}</th>)}</tr></thead>
     <tbody>{rules.map(({rule,product})=><tr key={rule.id}>
       <td><button type="button" aria-pressed={String(selected?.rule.id)===String(rule.id)} onClick={()=>onSelect({rule,product})}>{product.name || product.itname}</button></td>
-      <td>{product.barcode||'—'}</td>{kind!=='mapping' && <td>{rule.buy_qty}</td>}
+      {kind!=='mapping' && <><td>{product.barcode||'—'}</td><td>{rule.buy_qty}</td></>}
     </tr>)}</tbody>
   </table>{!rules.length && kind==='bogo' && <p>No matching saved same-item offers.</p>}</div>;
 }
@@ -74,9 +74,9 @@ export default function CounterPromotionMaster({kind,products=[],offers=[],curre
     return owns(rule) && normalize(rule.offer_type)==='bogo' && normalize(rule.applies_to_type)==='product' &&
       row && Number(rule.buy_qty)>0 && Number(rule.get_qty)>0 &&
       [row.name||row.itname,row.barcode].some(value=>normalize(value).includes(normalize(filter))) ? [{rule,product:row}] : [];
-  }) : kind==='mapping' ? catalog
-    .filter(row=>[row.name||row.itname,row.barcode].some(value=>normalize(value).includes(normalize(filter))))
-    .map(product=>({product,rule:{id:product.id}})) : [];
+  }) : [];
+  // A catalog item is not a saved mapping. Until the mapping store is
+  // connected, leave both grids empty; the catalog is for the New form only.
   const chosen=saved.find(entry=>String(entry.rule.id)===String(selected?.rule.id));
   const open=()=>{setItem(null);setFree(null);setEditor(true);};
   useEffect(()=>{if(kind==='bogo' && !editor) buyInput.current?.focus();},[kind,editor]);
@@ -86,7 +86,7 @@ export default function CounterPromotionMaster({kind,products=[],offers=[],curre
     <RuleTable kind={kind} rules={saved} onSelect={setSelected} selected={chosen} />
     <div className="counter-promo-table"><h3>Details</h3>
       <table aria-label="Scheme item details">
-        <thead><tr>{['Item Name','Barcode',...(kind==='bogo'?['Qty']:kind==='mapping'?['Qty','Rate','Dis.%']:['Rate'])].map(x=><th key={x} scope="col">{x}</th>)}</tr></thead>
+        <thead><tr>{['Item Name',...(kind==='mapping'?['Qty','Rate','Dis.%']:['Barcode',kind==='bogo'?'Qty':'Rate'])].map(x=><th key={x} scope="col">{x}</th>)}</tr></thead>
         <tbody>{chosen && <tr><td>{chosen.product.name||chosen.product.itname}</td><td>{chosen.product.barcode||'—'}</td><td>{kind==='mapping'?'—':chosen.rule.get_qty}</td>{kind==='mapping' && <><td>—</td><td>—</td></>}</tr>}</tbody>
       </table>
     </div>
@@ -106,7 +106,7 @@ export default function CounterPromotionMaster({kind,products=[],offers=[],curre
         <div className="counter-promo-form-row">
           <ProductLookup label={kind==='bogo'?'Buy Item':'Item'} catalog={catalog} value={item} onSelect={setItem}/>
           {(kind==='bogo'||kind==='scheme') && <label>Qty <input type="number" min="1" step="1" /></label>}
-          {kind!=='bogo' && <label>Rate (catalog) <output>{item?rate(item):'—'}</output></label>}
+          {(kind==='scheme'||kind==='happy') && <label>Rate (catalog) <output>{item?rate(item):'—'}</output></label>}
           {kind==='happy' && <label>Offer Rate <input type="number" min="0" step="0.01" /></label>}
         </div>
         {(kind==='bogo'||kind==='scheme') && <div className="counter-promo-form-row">
@@ -125,7 +125,7 @@ export default function CounterPromotionMaster({kind,products=[],offers=[],curre
         <div className="counter-promo-form-actions">
           {(kind==='bogo'||kind==='scheme') && <button type="button" onClick={()=>setFree(null)} disabled={!free}>Delete Row</button>}
           <button type="button" disabled>Save</button>
-          <button type="button" onClick={()=>setEditor(false)}>Close</button>
+          <button type="button" onClick={()=>setEditor(false)}>{kind==='mapping'?'Cancel':'Close'}</button>
         </div>
       </div>
     </CounterDialog>}
