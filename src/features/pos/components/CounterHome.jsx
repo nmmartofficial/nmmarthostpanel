@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { COUNTER_HOME_QUERY, counterWorkspacePath, getCounterHomeMenus } from '../counterHome.js';
+import { COUNTER_HOME_QUERY, COUNTER_SALE_VIEW_QUERY, counterWorkspacePath, getCounterHomeMenus, isCounterSaleView } from '../counterHome.js';
 import { getTabRouteSegment } from '../../../utils/tabRoutes.js';
 import './counterHome.css';
 
@@ -9,14 +9,15 @@ export default function CounterHome({ currentUser, isAllowed, activeTab, counter
   const location = useLocation();
   const navigate = useNavigate();
   const menus = getCounterHomeMenus(isAllowed);
+  const saleView = activeTab === 'POS' && isCounterSaleView(location.search);
   const open = ([, tab, savedBills]) => {
     if (!tab || !isAllowed(tab)) return;
     setOpenMenu(null);
-    if (tab === 'POS' && activeTab === 'POS' && !savedBills) return;
+    if (tab === 'POS' && activeTab === 'POS' && Boolean(savedBills) === saleView) return;
     const leavingFrame = tab === 'Dashboard' && activeTab !== 'POS';
     const show = () => navigate(
-      counterWorkspacePath(location.pathname, getTabRouteSegment(tab)) + (leavingFrame ? '' : COUNTER_HOME_QUERY),
-      { replace: true, state: savedBills ? { openSavedBills: true } : null }
+      counterWorkspacePath(location.pathname, getTabRouteSegment(tab)) + (leavingFrame ? '' : savedBills ? COUNTER_SALE_VIEW_QUERY : COUNTER_HOME_QUERY),
+      { replace: true }
     );
     if (activeTab === 'POS' && tab !== 'POS') counterNavigationRef.current?.(show);
     else show();
@@ -35,7 +36,7 @@ export default function CounterHome({ currentUser, isAllowed, activeTab, counter
           );
           if (direct) return (
             <button key={label} className={label === 'Touch Sale' ? 'counter-home-primary' : label === 'Exit' ? 'counter-home-exit' : ''}
-              type="button" aria-current={activeTab === entries[0][1] && label !== "Exit" ? "page" : undefined} onClick={() => open(entries[0])}>{label}</button>
+              type="button" aria-current={activeTab === entries[0][1] && label !== "Exit" && !saleView ? "page" : undefined} onClick={() => open(entries[0])}>{label}</button>
           );
           return (
             <div key={label} className={label === "Master" ? "counter-home-group counter-home-master-group" : "counter-home-group"}
@@ -48,7 +49,7 @@ export default function CounterHome({ currentUser, isAllowed, activeTab, counter
                 event.currentTarget.querySelector('button')?.focus();
                 setOpenMenu(null);
               }}>
-              <button type="button" aria-expanded={openMenu === label} onClick={() => setOpenMenu(openMenu === label ? null : label)}>
+              <button type="button" aria-current={label === "Sale View" && saleView ? "page" : undefined} aria-expanded={openMenu === label} onClick={() => setOpenMenu(openMenu === label ? null : label)}>
                 {label}
               </button>
               {openMenu === label && <ul aria-label={label + ' options'} className={label === "Master" ? "counter-home-master-grid" : undefined}>

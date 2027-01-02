@@ -1,13 +1,14 @@
 import './touchSaleWorkspace.css';
 import React, { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Barcode, ClipboardList, PackageSearch, Search, Settings2, ShoppingCart } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '../../../utils/helpers';
 import { usePOS } from '../../../context';
 import { useLastCounterBill } from '../hooks/useLastCounterBill';
 import { selectCounterOnlineOrders } from '../onlineOrderQueue';
 import CounterDialog from '../components/CounterDialog';
 import { exitCounter } from '../counterExit';
+import { COUNTER_HOME_QUERY, isCounterSaleView } from '../counterHome.js';
 import BarcodeInput from '../../../components/BarcodeInput';
 import ProductSearch from '../../../components/ProductSearch';
 import CenterPanel from '../components/CenterPanel';
@@ -59,6 +60,8 @@ interface POSLayoutProps {
 
 const POSLayout: React.FC<POSLayoutProps> = ({ counterNavigationRef }) => {
   const location = useLocation();
+  const navigate = useNavigate();
+  const saleView = isCounterSaleView(location.search);
   const [paymentTarget, setPaymentTarget] = useState<HTMLDivElement | null>(null);
   const [billActionsTarget, setBillActionsTarget] = useState<HTMLDivElement | null>(null);
   const [mobileItemsVisible, setMobileItemsVisible] = useState(false);
@@ -156,6 +159,15 @@ const POSLayout: React.FC<POSLayoutProps> = ({ counterNavigationRef }) => {
   };
   const canResolveRefunds=['admin','super_admin','manager'].includes(String(currentUser?.role||'').toLowerCase());
   const closeOverlay = () => { if (!exiting.current) setOverlay(null); };
+
+  if (saleView && !exitLocked && overlay !== 'exit') {
+    return (
+      <Suspense fallback={<p role="status" className="p-4">Loading saved bills…</p>}>
+        <SavedBillView inline onClose={() => navigate(location.pathname + COUNTER_HOME_QUERY, { replace: true })}
+          onReport={canOpenReports ? () => requestWorkspaceExit(() => setActiveTab('TouchSaleReports')) : undefined} />
+      </Suspense>
+    );
+  }
 
   return (
     <div

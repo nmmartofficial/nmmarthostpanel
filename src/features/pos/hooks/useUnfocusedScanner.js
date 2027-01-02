@@ -11,7 +11,7 @@ export function useUnfocusedScanner({ blocked, barcodeMap, submitBarcode }) {
       const target = event.target;
       if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
           event.isComposing || target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])') ||
-          document.querySelector('dialog[open], [aria-modal="true"], [data-pos-settings-overlay]')) {
+          document.querySelector('dialog[open], [aria-modal="true"], [data-pos-settings-overlay], [data-pos-sale-view]')) {
         buffer = ''; return;
       }
       const now = performance.now();

@@ -1,4 +1,7 @@
 export const COUNTER_HOME_QUERY = '?workspace=pos';
+export const COUNTER_SALE_VIEW_QUERY = COUNTER_HOME_QUERY + '&view=saved-bills';
+export const isCounterSaleView = (search) =>
+  isCounterHome(search) && new URLSearchParams(search).get('view') === 'saved-bills';
 
 export const isCounterHome = (search) =>
   new URLSearchParams(search).get('workspace') === 'pos';

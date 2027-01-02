@@ -1,3 +1,4 @@
+import './savedBillView.css';
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Copy, RefreshCw } from 'lucide-react';
 import { supabase } from '../../../supabase';
@@ -12,9 +13,9 @@ import { matchesSavedPrintReceipt } from '../../../utils/pos/receiptPrintPolicy.
 const ThermalReceipt = lazy(() => import('../../../components/ThermalReceipt'));
 const dt=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const money = n => n == null || !Number.isFinite(Number(n))?'—':Number(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
-const qty = n => n == null?'—':Number(n).toLocaleString('en-IN',{maximumFractionDigits:3});
+const qty = n => n == null || !Number.isFinite(Number(n))?'—':Number(n).toLocaleString('en-IN',{maximumFractionDigits:3});
 const btn='inline-flex min-h-10 items-center justify-center gap-2 rounded border border-slate-300 bg-white px-3 py-1.5 text-sm font-bold hover:bg-blue-50 disabled:opacity-45';
-export default function SavedBillView({onClose,saleEntry=false}) {
+export default function SavedBillView({onClose,saleEntry=false,inline=false,onReport}) {
   const { currentUser,appConfig }=usePOS();
   const today=dayKey(new Date());
   const [filters,setFilters]=useState({from:today,to:today,search:''});
@@ -39,7 +40,7 @@ export default function SavedBillView({onClose,saleEntry=false}) {
   const refresh = event => {
     event?.preventDefault();
     if(!validDates){setError('Choose a valid date range.');return;}
-    setQuery({...filters,run:query.run+1});
+    setQuery(current=>({...filters,run:current.run+1}));
   };
   const choose = async row => {
     const token=++detail.current;
@@ -91,8 +92,33 @@ export default function SavedBillView({onClose,saleEntry=false}) {
   if (returning && invoice) return <CounterReturn bill={invoice} user={currentUser} purpose={returning} onClose={()=>setReturning(false)} />;
   const canReturn = ['admin','super_admin','manager'].includes(String(currentUser?.role||'').toLowerCase());
   const blockedReturn = ['cancelled','canceled','void','voided','returned'].includes(String(invoice?.order_status||'').toLowerCase());
-  return <CounterDialog title={saleEntry ? "Sale Entry · Customer Bills" : "Bill View · Touch Sale"} wide fullscreen={saleEntry} closeLabel={saleEntry ? "Back to Touch Sale" : "Close"} onClose={onClose}>
-    <div className="space-y-3 p-3 sm:p-4">
+  const actions = <div className={inline ? 'sale-view-actions' : 'flex flex-wrap gap-1.5'} aria-label="Bill actions">
+    {inline && <button type="button" className={btn} disabled title="GST e-invoicing is not connected to counter bills">E-Invoice</button>}
+    {canReturn && [['correction',inline ? 'Edit' : 'Correct bill'],['return','Return items'],['exchange','Exchange items']].map(([purpose,label])=>
+      <button key={purpose} type="button" disabled={!invoice || blockedReturn}
+        title={purpose==='exchange'?'Exchange requires a customer on the original bill':purpose==='correction'?'Open the audited bill correction flow':undefined}
+        className={btn} onClick={()=>setReturning(purpose)}>{label}</button>)}
+    <button type="button" disabled={!invoice} className={btn} onClick={()=>void copy()}><Copy size={15}/> Copy bill no.</button>
+    <button type="button" disabled={!invoice} className={btn} onClick={()=>setPreview(value=>!value)}>{preview?'Hide preview':'Preview receipt'}</button>
+    <ReceiptPrintActions key={selected||'no-invoice'}
+      currentUser={currentUser} counter appConfig={appConfig}
+      invoice={matchesSavedPrintReceipt(invoice,selected) ? invoice : null}
+      disabled={detailLoading} browserBusy={browserBusy} onBrowserPrint={()=>void print()}
+      buttonClass={btn+' !border-blue-800 !bg-blue-800 !text-white'} browserButtonClass={btn} />
+    {inline && <>
+      <button type="button" className={btn} disabled={!onReport} onClick={onReport}>Report</button>
+      {[
+        ['KOT','Kitchen tickets are not connected to counter bills.'],
+        ['Delivered','Counter receipts are not delivery orders.'],
+        ['Order Print','Order slips are separate from saved counter receipts.'],
+        ['Feedback','Feedback is not connected to counter bills.'],
+        ['Delete','Final bills cannot be deleted here. Use the authorized correction or return flow.']
+      ].map(([label,reason])=><button key={label} type="button" className={btn} disabled title={reason}>{label}</button>)}
+      <button type="button" className={btn} onClick={onClose}>Exit</button>
+    </>}
+  </div>;
+  const view = <div data-pos-sale-view={inline ? '' : undefined} className={inline ? 'sale-view' : 'space-y-3 p-3 sm:p-4'}>
+      {inline && <h2 className="sale-view-title">Sale View</h2>}
       <form onSubmit={refresh} className="flex flex-wrap items-end gap-2 rounded-lg border bg-slate-50 p-3">
         <label className="text-xs font-bold">From (IST)<input className="block min-h-10 rounded border bg-white px-2" type="date" value={filters.from}
           onChange={e=>setFilters({...filters,from:e.target.value})} required /></label>
@@ -103,7 +129,7 @@ export default function SavedBillView({onClose,saleEntry=false}) {
         <button className={btn} type="submit"><RefreshCw size={15}/> Search / Refresh</button>
       </form>
       {error && <p role="alert" className="rounded bg-red-50 p-2 text-sm font-bold text-red-800">{error}</p>}
-      <div className="max-h-[32dvh] min-h-28 overflow-auto rounded-lg border">
+      <div className={inline ? "sale-view-grid sale-view-bills" : "max-h-[32dvh] min-h-28 overflow-auto rounded-lg border"}>
         <table className="w-full min-w-[780px] border-collapse text-left text-xs">
           <caption className="sr-only">Saved counter bills</caption>
           <thead className="sticky top-0 bg-blue-950 text-white"><tr>{['Bill No.','Date / time (IST)','Customer','Mobile','Cash','UPI','Card','Store credit','Wallet','Bill Amt','Status'].map(x=><th key={x} scope="col" className="whitespace-nowrap p-2">{x}</th>)}</tr></thead>
@@ -119,38 +145,27 @@ export default function SavedBillView({onClose,saleEntry=false}) {
         {hasMore && <button type="button" className={btn+' m-2'} disabled={loading} onClick={()=>void more()}>More bills</button>}
       </div>
 
-      <section aria-label="Selected bill details" className="rounded-lg border">
+      <section aria-label="Selected bill details" className={inline ? "sale-view-details" : "rounded-lg border"}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-slate-50 p-2">
           <div><h3 className="text-sm font-black text-blue-950">Bill details{invoice ? ' · '+invoice.order_number : ''}</h3>
             {!selected && <p className="text-xs text-slate-600">Select a saved bill to see its items and reprint it.</p>}</div>
-          <div className="flex flex-wrap gap-1.5">
-            {canReturn && [['return','Return items'],['correction','Correct bill'],['exchange','Exchange items']].map(([purpose,label])=>
-              <button key={purpose} type="button" disabled={!invoice || blockedReturn}
-                title={purpose==='exchange'?'Exchange requires a customer on the original bill':undefined}
-                className={btn} onClick={()=>setReturning(purpose)}>{label}</button>)}
-            <button type="button" disabled={!invoice} className={btn} onClick={()=>void copy()}><Copy size={15}/> Copy bill no.</button>
-            <button type="button" disabled={!invoice} className={btn} onClick={()=>setPreview(value=>!value)}>{preview?'Hide preview':'Preview receipt'}</button>
-            <ReceiptPrintActions key={selected||'no-invoice'}
-              currentUser={currentUser} counter appConfig={appConfig}
-              invoice={matchesSavedPrintReceipt(invoice,selected) ? invoice : null}
-              disabled={detailLoading} browserBusy={browserBusy} onBrowserPrint={()=>void print()}
-              buttonClass={btn+' !border-blue-800 !bg-blue-800 !text-white'} browserButtonClass={btn} />
-          </div>
+          {!inline && actions}
         </div>
         {notice && <p role="status" className="p-2 text-xs text-slate-700">{notice}</p>}
         {detailLoading && <p role="status" className="p-3 text-sm">Loading saved lines…</p>}
         {detailError && <p role="alert" className="p-3 text-sm font-semibold text-red-800">{detailError}</p>}
-        {invoice && <div className="max-h-[27dvh] overflow-auto"><table className="w-full min-w-[720px] border-collapse text-left text-xs">
-          <thead className="sticky top-0 bg-blue-50"><tr>{['#','Item','Barcode','Qty','MRP','Rate','Discount','GST %','GST Amt','Amount'].map(x=><th key={x} scope="col" className="whitespace-nowrap p-2">{x}</th>)}</tr></thead>
+        {invoice && <div className={inline ? "sale-view-grid" : "max-h-[27dvh] overflow-auto"}><table className="w-full min-w-[720px] border-collapse text-left text-xs">
+          <thead className="sticky top-0 bg-blue-50"><tr>{['#','Item','Barcode','Qty','MRP','Rate','Discount','GST %','GST Amt',...(inline ? ['CESS %','CESS Amt'] : []),'Amount'].map(x=><th key={x} scope="col" className="whitespace-nowrap p-2">{x}</th>)}</tr></thead>
           <tbody>{invoice.items.map((item,i)=><tr key={item.id} className="border-b">
             <td className="p-2">{i+1}</td><td className="p-2 font-bold">{item.name}</td><td className="p-2">{item.pos_barcode||'—'}</td><td className="p-2">{qty(item.quantity)}</td>
             <td className="p-2">{money(item.pos_mrp)}</td><td className="p-2">{money(item.rate)}</td><td className="p-2">{money(item.discount_amount)}</td>
-            <td className="p-2">{qty(item.gst_percent)}</td><td className="p-2">{money(item.gst_amount)}</td><td className="p-2 font-black">{money(item.total)}</td>
+            <td className="p-2">{qty(item.gst_percent)}</td><td className="p-2">{money(item.gst_amount)}</td>{inline && <><td className="p-2">{qty(item.cess_percent)}</td><td className="p-2">{money(item.cess_amount)}</td></>}<td className="p-2 font-black">{money(item.total)}</td>
           </tr>)}</tbody></table></div>}
         {preview && invoice && <Suspense fallback={<p className="p-3">Loading preview…</p>}>
-          <div className="flex justify-center bg-slate-100 p-3"><ThermalReceipt orderData={invoice} appConfig={appConfig} printable={false} /></div>
+          <div className={inline ? "sale-view-preview" : "flex justify-center bg-slate-100 p-3"}><ThermalReceipt orderData={invoice} appConfig={appConfig} printable={false} /></div>
         </Suspense>}
       </section>
-    </div>
-  </CounterDialog>;
+      {inline && actions}
+    </div>;
+  return inline ? view : <CounterDialog title={saleEntry ? "Sale Entry · Customer Bills" : "Bill View · Touch Sale"} wide fullscreen={saleEntry} closeLabel={saleEntry ? "Back to Touch Sale" : "Close"} onClose={onClose}>{view}</CounterDialog>;
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { APP_TAB_IDS } from '../../utils/tabRoutes.js';
-import { COUNTER_HOME_QUERY, counterWorkspacePath, getCounterHomeMenus, isCounterHome } from './counterHome.js';
+import { COUNTER_HOME_QUERY, COUNTER_SALE_VIEW_QUERY, counterWorkspacePath, getCounterHomeMenus, isCounterHome, isCounterSaleView } from './counterHome.js';
 
 test('POS Home is separate from normal dashboard and retains the current store route', () => {
   assert.equal(isCounterHome(COUNTER_HOME_QUERY), true);
@@ -34,4 +34,12 @@ test('Master preserves the 32 photo options in order without inventing missing w
   assert.deepEqual(master.filter(e => e[0] === 'Branch Master').map(e => e[1]), ['CompanyManagement','CompanyManagement']);
   assert.equal(master.find(e => e[0] === 'Buy X Get Y')[1], 'Offers');
   assert.equal(master.find(e => e[0] === 'Printer Setting')[1], null);
+});
+
+test('saved bills use a stable in-workspace URL separate from Touch Sale', () => {
+  assert.equal(isCounterHome(COUNTER_SALE_VIEW_QUERY), true);
+  assert.equal(isCounterSaleView(COUNTER_SALE_VIEW_QUERY), true);
+  assert.equal(isCounterSaleView(COUNTER_HOME_QUERY), false);
+  assert.equal(isCounterSaleView('?workspace=analytics&view=saved-bills'), false);
+  assert.equal(isCounterSaleView('?view=saved-bills'), false);
 });

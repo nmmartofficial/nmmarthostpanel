@@ -54,7 +54,7 @@ export const useKeyboardWorkflow = ({
   barcodeInputRef
 }) => {
   const handleGlobalKey = useCallback((e) => {
-    if (document.querySelector('dialog[data-pos-overlay][open], [data-pos-settings-overlay]')) return;
+    if (document.querySelector('dialog[data-pos-overlay][open], [data-pos-settings-overlay], [data-pos-sale-view]')) return;
     if (checkoutStep === 'processing' || isProcessing || holdResumeBlocked) return;
 
     if (showReceiptDialog) {
