@@ -1,4 +1,5 @@
 import AdminBell from './pages/AdminBell';
+import {clearStudioWorkspaceCache,loadStudioWorkspace} from './utils/studioWorkspaceCache';
 import ComboOffersManager from './pages/ComboOffersManager';
 import React, { useState, useEffect, useMemo, useRef, useCallback, memo, lazy, Suspense } from 'react';
 import { 
@@ -376,6 +377,18 @@ export default function App({ company, isTenantMode, companySlug }) {
     authLoading,
     logout
   } = useAuthContext();
+  useEffect(()=>{
+    clearStudioWorkspaceCache();
+    if(!isAuthenticated || authLoading || !authUser?.tenant_id || !authUser?.company_code ||
+      !['admin','super_admin'].includes(String(authUser.role).toLowerCase()))return;
+    // Start the scoped Studio read while the dashboard is already usable.
+    const timer=setTimeout(()=>{
+      // Warm the Tools screen code as well as its company-scoped settings.
+      import('./features/admin/AppConfigView').catch(()=>{});
+      loadStudioWorkspace(supabase,authUser.tenant_id,authUser.company_code).catch(()=>{});
+    },0);
+    return ()=>{clearTimeout(timer);clearStudioWorkspaceCache();};
+  },[isAuthenticated,authLoading,authUser?.id,authUser?.tenant_id,authUser?.company_code,authUser?.role]);
   const navigate = useNavigate();
   const location = useLocation();
   // Initialize login rate limiter

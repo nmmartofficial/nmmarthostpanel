@@ -21,6 +21,7 @@ import {DesignControls,designSections,designProblem} from './DesignManagement';
 import React, { useEffect, useState } from 'react';
 import { ShoppingBag, Leaf, Apple, ChevronRight } from 'lucide-react';
 import { supabase } from '../supabase';
+import {loadStudioWorkspace,rememberStudioWorkspace,forgetStudioWorkspace} from '../utils/studioWorkspaceCache';
 
 const radii = {Circle:'50%', Rounded:'24%', Square:'0%'};
 const shapeGroups = [
@@ -148,7 +149,7 @@ function validate({data,error}) {
 
 export default function StudioSettings({tenant,company,children,uploadImage}) {
   const [searchParams] = useSearchParams();
-  const [section,setSection]=useState(() => searchParams.get('studio') === 'flash-sale' ? 'Flash Sale' : sections[0]);
+  const [section,setSection]=useState(() => searchParams.get('studio') === 'flash-sale' ? 'Flash Sale' : 'Theme');
   const [displayFocus,setDisplayFocus]=useState(null);
   const select=name=>{
     const destination=studioToolDestination(name);
@@ -187,7 +188,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
       setBusy(true);
       setStatus('Loading studio…');
       try {
-        const result=await supabase.rpc('studio_workspace',{p_tenant:tenant,p_company:company});
+        const result=await loadStudioWorkspace(supabase,tenant,company);
         if(active)accept(result,'');
       } catch {
         if(active)setStatus('Studio unavailable. Check admin access and reload.');
@@ -212,6 +213,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
       const result=await supabase.rpc('studio_workspace',{p_tenant:tenant,p_company:company,
         p_action:action,p_seq:space.seq,p_revision:space.live.revision,p_config:action==='discard'?null:config});
       accept(result,{draft:'Draft saved',publish:'Published to Supabase',discard:'Draft discarded'}[action]);
+      rememberStudioWorkspace(tenant,company,result.data);
     }catch(error){
       setStatus(error.code==='P0001'?'Changed elsewhere. Reload before saving.':'Save unconfirmed. Reload to verify.');
     }finally{setBusy(false);}
@@ -234,7 +236,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
             <h5 className="studio-tool-group text-xs font-semibold text-slate-500">{label}</h5>
             <ul>
               {visibleStudioTools(tools).map(name=><li key={name}>
-                <button type="button" disabled={busy} aria-current={section===name?'true':undefined}
+                <button type="button" aria-current={section===name?'true':undefined}
                   title={name} onClick={()=>select(name)}
                   className={`studio-tool-button flex w-full items-center justify-between gap-1 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700 disabled:opacity-60 ${section===name?'bg-blue-700 font-semibold text-white focus-visible:outline-offset-2':'text-slate-800 hover:bg-slate-200'}`}>
                   <span className="studio-tool-name">{name}</span>{section===name&&<ChevronRight size={15} className="shrink-0" aria-hidden="true"/>}
@@ -253,6 +255,9 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         </div> : <h4 className="border-b border-slate-200 pb-2 text-base font-bold text-slate-900">{section}</h4>}
         </div>
         <div className="studio-details-body">
+        {!v&&<p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
+          {busy?'Opening tool settings…':status||'Tool settings are unavailable. Use Reload to retry.'}
+        </p>}
         <div className={section==='Home layout'?'studio-tool-editor':'hidden'}>
           <div className="studio-tool-fields min-w-0">
             {React.isValidElement(children)?React.cloneElement(children,{onPreviewLayout:setLayoutPreview}):children}
@@ -318,7 +323,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         </div>}
         <div className="flex flex-wrap gap-3 text-xs">
           <span role="status">{invalid||status}</span>
-          {(active||!v) && <button type="button" className="underline" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Discard local edits?'))setReload(reload+1);}}>Reload</button>}
+          {(active||!v) && <button type="button" className="underline" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Discard local edits?')){forgetStudioWorkspace(tenant,company);setReload(reload+1);}}}>Reload</button>}
         </div>
         </div>
       </section>
