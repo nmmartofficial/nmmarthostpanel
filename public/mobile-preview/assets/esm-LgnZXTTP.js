@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/web-BpdNBPJs.js","assets/previewApp-cs2pu9Tf.js","assets/rolldown-runtime-Dl_DZoUm.js","assets/jsx-runtime-CnP3-bMN.js","assets/mobile-preview-DJ3XqWsn.js","assets/previewApp-CxpMU3GP.css","assets/index.esm-BlAgsWxk.js"])))=>i.map(i=>d[i]);
+import{g as e}from"./previewApp-cs2pu9Tf.js";import{t}from"./mobile-preview-DJ3XqWsn.js";var n=e(`FirebaseCrashlytics`,{web:()=>t(()=>import(`./web-BpdNBPJs.js`).then(e=>new e.FirebaseCrashlyticsWeb),__vite__mapDeps([0,1,2,3,4,5,6]))});export{n as FirebaseCrashlytics};
