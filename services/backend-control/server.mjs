@@ -84,6 +84,15 @@ async function control(req,res,url) {
   }
   const user=actor(req);
   if(!user)return reply(res,401,{error:"Administrator session required"});
+  if(url.pathname==="/control/connect"&&req.method==="POST"){
+    const [primary,standby]=await Promise.all([health("primary"),health("standby")]);
+    const connected=primary==="reachable"&&standby==="reachable";
+    await audit({event:"server_connection_checked",user,primary,standby});
+    return reply(res,200,{connected,servers:{primary,standby},configuration,
+      endpoints:{primary:upstreams.primary?.origin||null,standby:upstreams.standby?.origin||null},
+      checkedAt:new Date().toISOString(),sync:await syncStatus(),configured:enabled,active:state.active,
+      pending:!!state.pending||switching,pendingTarget:state.pending?.to||null});
+  }
   if(url.pathname==="/control/status"&&req.method==="GET"){
     const [primary,standby]=await Promise.all([health("primary"),health("standby")]);
     return reply(res,200,{configured:enabled,active:state.active,pending:!!state.pending||switching,pendingTarget:state.pending?.to||null,

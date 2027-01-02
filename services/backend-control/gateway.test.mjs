@@ -40,6 +40,10 @@ test("gateway switches only after coordinator proof",async()=>{
       body:JSON.stringify({target:"standby",confirm:"standby",reason:"staging test"})});
     assert.deepEqual(await (await fetch(base+"/healthz")).json(),{ok:true});
     assert.equal((await fetch(base+"/control/status")).status,401);
+    assert.equal((await fetch(base+"/control/connect",{method:"POST"})).status,401);
+    const connection=await (await fetch(base+"/control/connect",{method:"POST",headers:{Authorization:auth,"Content-Type":"application/json"},body:"{}"})).json();
+    assert.equal(connection.connected,true);
+    assert.deepEqual(connection.servers,{primary:"reachable",standby:"reachable"});
     const status=await (await fetch(base+"/control/status",{headers:{Authorization:auth}})).json();
     assert.equal(status.configured,true);
     assert.equal(status.servers.primary,"reachable");

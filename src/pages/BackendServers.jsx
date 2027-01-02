@@ -36,6 +36,16 @@ export default function BackendServers(){
     catch(e){setStatus(null);setMessage(e.message||'Unable to check servers.');}
     finally{setBusy(false);}
   }
+  async function connectBoth(){
+    if(!base)return;
+    setBusy(true);setMessage('');
+    try{
+      const result=await request('/control/connect',{});
+      setStatus(result);
+      setMessage(result.connected?'Both server APIs are reachable. Sync and switching readiness are shown separately.':'Connection incomplete. Check each server status and gateway configuration.');
+    }catch(e){setStatus(null);setMessage(e.message||'Connection check failed.');}
+    finally{setBusy(false);}
+  }
   useEffect(()=>{void refresh();},[]);
   async function change(target){
     if(!status?.configured||!reason.trim()||!window.confirm('Request gateway switch to '+target+'? Traffic may pause while the coordinator checks readiness.'))return;
@@ -54,6 +64,11 @@ export default function BackendServers(){
       <p className="mt-1">Configure the gateway HTTPS address in the admin deployment and its server-side credentials. No live routing has been changed.</p>
       <p className="mt-1 text-xs">The server administrator must also configure the synchronization coordinator before switching.</p>
     </div>}
+    <button type="button" disabled={!base||busy} onClick={connectBoth}
+      className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+      {busy?'Checking connections…':'Connect both servers'}
+    </button>
+    <p className="text-xs text-slate-600">Checks the gateway’s configured Cloud and Self connections. Gateway credentials must be set on the server first. This action does not start sync or switch live traffic.</p>
     {servers.map(([name,label])=><div key={name} className="space-y-1 rounded-lg border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><strong>{label}</strong>
         <span className="text-xs">{labels[status?.servers?.[name]]||'Not checked'}</span></div>
