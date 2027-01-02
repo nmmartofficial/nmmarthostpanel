@@ -22,6 +22,7 @@ import React, { useEffect, useState } from 'react';
 import { ShoppingBag, Leaf, Apple, ChevronRight } from 'lucide-react';
 import { supabase } from '../supabase';
 import {loadStudioWorkspace,rememberStudioWorkspace,forgetStudioWorkspace} from '../utils/studioWorkspaceCache';
+import {studioSaveError} from '../utils/studioSaveError';
 
 const radii = {Circle:'50%', Rounded:'24%', Square:'0%'};
 const shapeGroups = [
@@ -215,7 +216,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
       accept(result,{draft:'Draft saved',publish:'Published to Supabase',discard:'Draft discarded'}[action]);
       rememberStudioWorkspace(tenant,company,result.data);
     }catch(error){
-      setStatus(error.code==='P0001'?'Changed elsewhere. Reload before saving.':'Save unconfirmed. Reload to verify.');
+      setStatus(studioSaveError(error));
     }finally{setBusy(false);}
   }
   return <section className="studio-workspace rounded-xl border bg-white text-sm text-slate-800">
