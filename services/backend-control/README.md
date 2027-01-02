@@ -76,3 +76,26 @@ configuration. `/healthz` checks process liveness only. Use the authenticated
 admin tool for upstream status. Leave `GATEWAY_ENABLED=false` until the separate
 replication coordinator and client migration have been verified. The container
 does not implement the coordinator or synchronize databases.
+
+## Catalog publishing contract
+
+The admin tool requests catalog changes to Cloud, Self, or both through a
+trusted coordinator. It does not directly write to either database. The
+coordinator must implement authenticated `POST /catalog/read` and
+`POST /catalog/write` before publishing can work. Read accepts `table` and
+`recordId` and returns `record` and an opaque `revision` covering both servers.
+For a new record return an empty record and an absence revision only after
+checking both servers.
+
+Write receives `table`, `recordId`, `destination`, `revision`, `patch`,
+`operationId`, and `actor`. Enforce per-table field allowlists, database
+constraints, administrator authorization, revision checks and a durable
+idempotency journal. Use stable IDs for new records. Never write to a fenced
+server or independently modify the standby of a one-way replication stream.
+Route changes through the authoritative writer and replication where appropriate.
+Reject unsafe single-server requests with HTTP 409. For `both`, return
+`status: committed`, the same `operationId`, and
+`verifiedDestinations: ["primary", "standby"]` only after both are verified.
+An interrupted operation must be resumable with the same ID. Do not expose
+payment, order, auth or balance tables through this generic publishing path.
+The coordinator is not included in this repository.

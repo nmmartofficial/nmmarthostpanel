@@ -1,0 +1,18 @@
+services:
+  replication:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      SYNC_STATE_DIR: /app/state
+      SYNC_POLICY_FILE: /app/policy.json
+    volumes:
+      - replication-state:/app/state
+      - ./policy.json:/app/policy.json:ro
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+volumes:
+  replication-state:
+    name: nm-replication-status

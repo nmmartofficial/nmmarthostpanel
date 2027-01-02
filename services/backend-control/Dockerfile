@@ -1,6 +1,6 @@
 FROM node:22-alpine
 WORKDIR /app
-COPY --chown=node:node server.mjs control.mjs ./
+COPY --chown=node:node server.mjs control.mjs catalog-write.mjs ./
 RUN mkdir -p /app/state && chown node:node /app/state
 ENV HOST=0.0.0.0 PORT=8080 CONTROL_STATE_DIR=/app/state GATEWAY_ENABLED=false
 USER node

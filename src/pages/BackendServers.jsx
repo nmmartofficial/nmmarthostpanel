@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {supabase} from '../supabase';
+import CatalogServerPublishing from './CatalogServerPublishing';
 
 function controlUrl(){
   try{
@@ -67,6 +68,8 @@ export default function BackendServers(){
     {status&&<>
       <p className="text-sm font-semibold">{status.configured?'Gateway routing':'Gateway routing disabled'} · {status.configured?(servers.find(([k])=>k===status.active)?.[1]||'Unknown'):'Not active'}</p>
       {status.checkedAt&&<p className="text-xs text-slate-600">Checked {new Date(status.checkedAt).toLocaleString()}</p>}
+      <p className="text-sm">Data sync · {status.sync ? `${status.sync.state} (${status.sync.mode})` : 'Not connected'}</p>
+      {status.sync?.finishedAt&&<p className="text-xs text-slate-600">Last cycle {new Date(status.sync.finishedAt).toLocaleString()}</p>}
       <ul className="space-y-1 text-xs">{checks.map(([key,label])=><li key={key}>
         {label} · {status.configuration?.[key]?'Configured':'Not configured'}</li>)}</ul>
       {status.pending&&<p role="alert" className="text-sm text-amber-800">A switch is pending. The coordinator must confirm recovery before traffic resumes.</p>}
@@ -76,5 +79,6 @@ export default function BackendServers(){
     </>}
     <p className="text-xs text-slate-600">This status describes the gateway. Direct app connections are unaffected until the app is configured to use it.</p>
     <p role="status" className="text-sm">{message}</p>
+    <CatalogServerPublishing request={request} available={!!base&&!!status?.configuration?.coordinator&&!status?.pending}/>
   </section>;
 }
