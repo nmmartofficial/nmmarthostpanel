@@ -885,7 +885,7 @@ export const dbSync = {
     return saved;
   },
 
-  update: async (tableName, id, payload) => {
+  update: async (tableName, id, payload, {notifyLowStock=true} = {}) => {
     if (isLocalPosTestMode && tableName === DB_SCHEMA.ORDERS?.table) {
       throw new Error('Local POS Test Mode - live writes are disabled.');
     }
@@ -945,7 +945,7 @@ export const dbSync = {
         throw new Error(`${tableName} update(id=${id}) matched no row in the current tenant or was not permitted by RLS`);
       }
       console.log(`%c[dbSync.update] ${tableName} id=${id} OK, returned ${data?.length || 0} row(s)`, 'color:#3b82f6');
-      if (tableName === DB_SCHEMA.PRODUCTS?.table && data?.[0]) {
+      if (notifyLowStock && tableName === DB_SCHEMA.PRODUCTS?.table && data?.[0]) {
         // Low stock check after product update
         try { void checkLowStockAndNotify(data[0].id); } catch (_) {}
       }

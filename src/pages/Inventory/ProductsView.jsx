@@ -23,6 +23,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { COUNTER_HOME_QUERY, counterWorkspacePath, isCounterHome } from '../../features/pos/counterHome.js';
 import CounterItemMaster from './CounterItemMaster.jsx';
 import CounterItemImportMenu from './CounterItemImportMenu.jsx';
+import { applyItemMetadataImport, prepareItemMetadataImport } from './itemMasterImportModes.js';
 
 // --- Validation Helpers
 const validatePercent = (value) => {
@@ -966,6 +967,18 @@ export default function ProductsView({ products = [], categories = [], brands = 
       resolve();
     },reject,"barcode",rows=>processProductImportData(rows,brands || []));
   });
+  const canImportItemMetadata = ['admin','super_admin','manager'].includes(String(currentUser?.role || '').toLowerCase());
+  const applyCounterMetadata = async updates => {
+    try {
+      const count = await applyItemMetadataImport(updates,(id,patch)=>
+        dbSync.update(DB_SCHEMA.PRODUCTS.table,id,patch,{notifyLowStock:false}));
+      toast.success(`${count} item(s) updated`);
+    } finally {
+      await fetchInitialData(true,true,{productsIncludeDeleted:showTrash}).catch(()=>{
+        toast.info('Refresh Item Master before importing again.');
+      });
+    }
+  };
   const exportCounterItems = async (byCode) => {
     const code = row => String(row.item_code ?? row.barcode ?? row.sku ?? '');
     const rows = byCode ? [...filteredProducts].sort((a,b)=>code(a).localeCompare(code(b),'en',{numeric:true})) : filteredProducts;
@@ -1267,7 +1280,9 @@ export default function ProductsView({ products = [], categories = [], brands = 
         create={openNewItem} edit={openItemEdit} barcode={setBarcodeToPrint}
         remove={softDeleteItem} restore={restoreItem} exportRows={exportCounterItems}
         importControl={<CounterItemImportMenu disabled={showTrash}
-          readRows={file=>parseERPCSV(file,TABLE_COLUMN_MAPPINGS.PRODUCTS)} importByBarcode={importCounterItemsByBarcode} />}
+          readRows={file=>parseERPCSV(file,TABLE_COLUMN_MAPPINGS.PRODUCTS)} importByBarcode={importCounterItemsByBarcode}
+          prepareMetadata={canImportItemMetadata ? (mode,rows)=>prepareItemMetadataImport(mode,rows,products,brands) : undefined}
+          applyMetadata={canImportItemMetadata ? applyCounterMetadata : undefined} />}
         exit={()=>navigate(counterWorkspacePath(location.pathname,'dashboard')+COUNTER_HOME_QUERY,{replace:true})}
       /> : <>
       {/* Header matching Screenshot 1 */}
