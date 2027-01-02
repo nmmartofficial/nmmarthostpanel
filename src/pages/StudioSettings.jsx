@@ -18,8 +18,8 @@ import shoppingDefaults from './studioShopping.json';
 import {ShoppingControls,shoppingSections,shoppingProblem} from './ShoppingExperience';
 import designDefaults from './studioDesign.json';
 import {DesignControls,designSections,designProblem} from './DesignManagement';
-import React, { useEffect, useState } from 'react';
-import { ShoppingBag, Leaf, Apple, ChevronRight } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ShoppingBag, Leaf, Apple, ChevronRight, ArrowLeft, Search, LayoutGrid, Eye } from 'lucide-react';
 import { supabase } from '../supabase';
 import {loadStudioWorkspace,rememberStudioWorkspace,forgetStudioWorkspace} from '../utils/studioWorkspaceCache';
 import {studioSaveError} from '../utils/studioSaveError';
@@ -100,6 +100,45 @@ const hoursSection='Store Hours & Holiday Manager';
 const publishSection='Preview & Publish Check';
 const sections=['Choose a tool','Theme','Header','Product cards','Home layout','Announcement','Popup',...Object.keys(groups),'Versions'];
 
+
+const toolColumns=[
+  [['Design management', designSections.filter(name=>name!=='Home artwork')], ['Store operations & publishing',[hoursSection,publishSection,'Backend servers']]],
+  [['Shopping experience', [...shoppingSections,'Smart Commerce Tools']], ['Customer experience', [...engagementSections,'Customer Notification Center']]],
+  [['App Studio', sections.slice(1)]],
+];
+const toolGroups=toolColumns.flat().map(([label,names])=>[label,visibleStudioTools(names)]);
+const mobileToolNames=toolGroups.flatMap(([,names])=>names);
+const mobileQuickTools=['Banner manager','Android display','Home layout','Announcement'];
+
+function MobileStudioTools({query,onQuery,onSelect}) {
+  const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const results=words.length ? toolGroups.flatMap(([group,names])=>names.filter(name=>
+    words.every(word=>(name+' '+group).toLowerCase().includes(word)))) : [];
+  const shortcuts=(names)=><ul>{names.map(name=><li key={name}><button type="button" onClick={()=>onSelect(name)}>
+    <span>{name}</span><ChevronRight size={17} aria-hidden="true"/>
+  </button></li>)}</ul>;
+  return <nav className="studio-mobile-directory" aria-label="Mobile Studio tools">
+    <div className="studio-mobile-intro">
+      <LayoutGrid size={21} aria-hidden="true"/>
+      <div><h4 tabIndex={-1}>Studio tools</h4><p>{mobileToolNames.length} tools for your customer storefront</p></div>
+    </div>
+    <label className="studio-mobile-search">
+      <Search size={19} aria-hidden="true"/>
+      <input type="search" aria-label="Find a Studio tool" placeholder="Find a tool" value={query} onChange={e=>onQuery(e.target.value)}/>
+    </label>
+    {words.length>0?<section aria-label="Search results">
+      <h5 role="status">{results.length ? results.length+' matching tools' : 'No matching tools'}</h5>
+      {shortcuts(results)}
+    </section>:<>
+      <section aria-label="Quick access"><h5>Quick access</h5>{shortcuts(mobileQuickTools)}</section>
+      <div className="studio-mobile-groups">{toolGroups.map(([label,names])=><details key={label}>
+        <summary><span>{label}</span><small>{names.length}</small><ChevronRight size={17} aria-hidden="true"/></summary>
+        {shortcuts(names)}
+      </details>)}</div>
+    </>}
+  </nav>;
+}
+
 function Options({section,t,shopping,edit}) {
   return <div className="space-y-3">
     <h4 className="font-bold">{section}</h4>
@@ -152,9 +191,25 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
   const [searchParams] = useSearchParams();
   const [section,setSection]=useState(() => searchParams.get('studio') === 'flash-sale' ? 'Flash Sale' : 'Theme');
   const [displayFocus,setDisplayFocus]=useState(null);
+  const [mobileEditing,setMobileEditing]=useState(()=>searchParams.get('studio')==='flash-sale');
+  const [mobileQuery,setMobileQuery]=useState('');
+  const [mobilePreview,setMobilePreview]=useState(false);
+  const mobileHeading=useRef(null);
+  const editorBody=useRef(null);
+  const mobileScroll=useRef(null);
+  useEffect(()=>{
+    if(searchParams.get('studio')!=='flash-sale'||!window.matchMedia('(max-width: 767px)').matches)return;
+    const frame=requestAnimationFrame(()=>mobileHeading.current?.closest('.studio-mobile-editor-header')?.scrollIntoView({block:'start'}));
+    return ()=>cancelAnimationFrame(frame);
+  },[searchParams]);
   const select=name=>{
     const destination=studioToolDestination(name);
     setDisplayFocus(destination.focus);setSection(destination.section);
+    setMobileEditing(true);setMobilePreview(false);
+    if(window.matchMedia('(max-width: 767px)').matches) requestAnimationFrame(()=>{
+      mobileHeading.current?.closest('.studio-mobile-editor-header')?.scrollIntoView({block:'start'});
+      mobileHeading.current?.focus({preventScroll:true});
+    });
   };
   const [layoutPreview,setLayoutPreview]=useState(null);
   const [space,setSpace]=useState(null);
@@ -219,20 +274,17 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
       setStatus(studioSaveError(error));
     }finally{setBusy(false);}
   }
-  return <section className="studio-workspace rounded-xl border bg-white text-sm text-slate-800">
+  return <section data-mobile-studio={mobileEditing?'editor':'tools'} data-mobile-preview={mobilePreview?'shown':'hidden'} className="studio-workspace rounded-xl border bg-white text-sm text-slate-800">
     <div className="studio-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-baseline gap-x-2"><h3 className="text-base font-bold">App Studio</h3><span className="text-xs text-slate-500">{company} · Store settings</span></div>
       {v && <span className="studio-revision rounded-full bg-slate-100 px-2 py-1 text-xs">Live v{space.live.revision}{space.draft?' · Shared draft':''}{dirty?' · Unsaved':''}</span>}
     </div>
-    <div className="studio-layout">
+    <div className="studio-layout" ref={mobileScroll}>
+      <MobileStudioTools query={mobileQuery} onQuery={setMobileQuery} onSelect={select}/>
       <nav aria-label="Studio tools" className="studio-tools rounded-xl border border-slate-200 bg-slate-50">
         <h4 className="shrink-0 border-b border-slate-200 px-3 py-1.5 font-bold text-slate-900">Tools</h4>
         <div className="studio-tool-list">
-          {[
-            [['Design management', designSections.filter(name=>name!=='Home artwork')], ['Store operations & publishing',[hoursSection,publishSection,'Backend servers']]],
-            [['Shopping experience', [...shoppingSections,'Smart Commerce Tools']], ['Customer experience', [...engagementSections,'Customer Notification Center']]],
-            [['App Studio', sections.slice(1)]],
-          ].map((column,index)=><div key={index} className="studio-tool-column">
+          {toolColumns.map((column,index)=><div key={index} className="studio-tool-column">
           {column.map(([label, tools])=><div key={label}>
             <h5 className="studio-tool-group text-xs font-semibold text-slate-500">{label}</h5>
             <ul>
@@ -249,13 +301,26 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         </div>
       </nav>
       <section aria-label="Selected tool details" className="studio-details rounded-xl border border-slate-200">
+        <div className="studio-mobile-editor-header">
+          <button type="button" onClick={()=>{
+            mobileScroll.current?.scrollTo({top:0});
+            mobileScroll.current?.querySelector('.studio-mobile-intro h4')?.focus({preventScroll:true});
+          }}><ArrowLeft size={18} aria-hidden="true"/> All tools</button>
+          <h4 ref={mobileHeading} tabIndex={-1}>{section}</h4>
+          {v && (section==='Home layout' || (active && section!==publishSection)) &&
+            <button type="button" className="studio-mobile-preview-toggle" aria-pressed={mobilePreview}
+              onClick={()=>{
+                setMobilePreview(!mobilePreview);
+                if(!mobilePreview) requestAnimationFrame(()=>editorBody.current?.querySelector('.studio-tool-editor:not(.hidden)>.studio-app-preview')?.scrollIntoView({block:'nearest'}));
+              }}><Eye size={17} aria-hidden="true"/>{mobilePreview?'Hide preview':'Preview'}</button>}
+        </div>
         <div className="studio-details-title">
         {section===sections[0] ? <div className="rounded-lg bg-slate-50 p-5">
           <h4 className="text-base font-bold">Choose a tool</h4>
           <p className="mt-1 text-slate-600">Select a tool from the list to open its settings here.</p>
         </div> : <h4 className="border-b border-slate-200 pb-2 text-base font-bold text-slate-900">{section}</h4>}
         </div>
-        <div className="studio-details-body">
+        <div className="studio-details-body" ref={editorBody}>
         {!v&&<p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
           {busy?'Opening tool settings…':status||'Tool settings are unavailable. Use Reload to retry.'}
         </p>}
