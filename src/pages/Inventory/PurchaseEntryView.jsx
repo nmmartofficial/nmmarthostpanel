@@ -10,7 +10,8 @@ import { dayKey } from '../../utils/reporting';
 import { purchaseLine, purchaseTotals, purchaseError, purchaseSaveMessage, scanProducts } from '../../utils/inventoryPurchase';
 
 export default function PurchaseEntryView({ products, accounts, purchases = [], fetchInitialData,
-  inventoryError, loading, reportZone, currentUser, purchaseDraftIds = [], setPurchaseDraftIds }) {
+  inventoryError, loading, reportZone, currentUser, purchaseDraftIds = [], setPurchaseDraftIds,
+  compactPOS=false, onClose, onBusyChange, onDirtyChange }) {
   const blank = () => ({
     invoice_number: '', supplier_id: '', invoice_date: dayKey(new Date(), reportZone),
     paid_amount: 0, notes: '', tax_type: 'Exclude'
@@ -31,6 +32,10 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
   const [showProductSearch, setShowProductSearch] = useState(false);
 
   const suppliers = useMemo(() => accounts.filter(a => String(a.account_type).toLowerCase() === 'supplier' && a.is_active !== false && !a.is_deleted), [accounts]);
+
+  useEffect(()=>{
+    onDirtyChange?.(Boolean(rows.length||formData.invoice_number||formData.supplier_id||formData.notes||Number(formData.paid_amount)));
+  },[rows,formData,onDirtyChange]);
 
   const filteredProducts = useMemo(() => {
     if (!searchTerm) return [];
@@ -55,6 +60,7 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
     event.preventDefault();
     const matches = scanProducts(active, searchTerm);
     if (matches.length === 1) addItem(matches[0]);
+    else if(compactPOS) setSaveError(matches.length?'Multiple products share this barcode. Select the item by name.':'No exact barcode match. Select a matching item by name.');
     else alert(matches.length ? 'Multiple products share this barcode. Select manually.' : 'No exact barcode match.');
   };
   const updateItem = (index, field, value) =>
@@ -71,6 +77,7 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
     if (error) return setSaveError(error);
     saving.current = true;
     setIsSubmitting(true);
+    onBusyChange?.(true);
     try {
       const paid = Number(formData.paid_amount);
       const purchaseRes = await handleERPAction(DB_SCHEMA.PURCHASES.table, ACTION_TYPES.ATOMIC_PURCHASE, {
@@ -123,8 +130,60 @@ export default function PurchaseEntryView({ products, accounts, purchases = [], 
     } finally {
       saving.current = false;
       setIsSubmitting(false);
+      onBusyChange?.(false);
     }
   };
+
+  if(compactPOS) {
+    const set=(name,v)=>setFormData(prev=>({...prev,[name]:v}));
+    const lineInput=(row,index,field,label,type='text',step)=> <input aria-label={label+' row '+(index+1)}
+      type={type} step={step} value={row[field]??''} onChange={e=>updateItem(index,field,e.target.value)}/>;
+    return <form className="counter-purchase-form" onSubmit={handleSubmit}>
+      <fieldset disabled={isSubmitting||Boolean(inventoryError)||loading}>
+        <div className="counter-purchase-header">
+          <label>Party <select required aria-label="Supplier" value={formData.supplier_id} onChange={e=>set('supplier_id',e.target.value)}>
+            <option value="">Select supplier</option>{suppliers.map(s=><option value={s.id} key={s.id}>{s.name}</option>)}
+          </select></label>
+          <label>Bill No. <input required maxLength={50} aria-label="Supplier invoice number" value={formData.invoice_number} onChange={e=>set('invoice_number',e.target.value)}/></label>
+          <label>Date <input required type="date" aria-label="Supplier invoice date" value={formData.invoice_date} onChange={e=>set('invoice_date',e.target.value)}/></label>
+          <label>Tax Type <input value="Exclude" readOnly title="Enter purchase rates before GST"/></label>
+        </div>
+        <div className="counter-purchase-lookup">
+          <label>Scan Code / Item Name <input aria-label="Scan Code or Item Name" value={searchTerm} onKeyDown={scan}
+            onFocus={()=>setShowProductSearch(true)} onChange={e=>{setSearchTerm(e.target.value);setShowProductSearch(true);}}/></label>
+          {showProductSearch&&searchTerm&&<ul aria-label="Matching items">{filteredProducts.slice(0,15).map(product=>
+            <li key={product.id}><button type="button" onClick={()=>addItem(product)}>{product.itname||product.name} · {product.barcode||'No barcode'}</button></li>)}
+            {!filteredProducts.length&&<li>No matching active item</li>}
+          </ul>}
+        </div>
+        <div className="counter-purchase-grid counter-purchase-new-grid"><table aria-label="New purchase items">
+          <thead><tr>{['Sr No.','Item Name','Item Code','Batch No','Exp','Qty','P. Rate','GST %','GST Amt','Net Amt','Delete Row'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
+          <tbody>{items.map((row,index)=><tr key={String(row.product_id)+':'+index}>
+            <td>{index+1}</td><td>{row.item_name}</td><td>{row.barcode||'—'}</td>
+            <td>{lineInput(row,index,'batch_number','Batch No')}</td><td>{lineInput(row,index,'expiry_date','Expiry','date')}</td>
+            <td>{lineInput(row,index,'quantity','Qty','number','0.001')}</td><td>{lineInput(row,index,'rate','Purchase rate','number','0.01')}</td>
+            <td>{lineInput(row,index,'gst_percent','GST %','number','0.01')}</td><td>{row.gst_amount.toFixed(2)}</td><td>{row.total.toFixed(2)}</td>
+            <td><button type="button" aria-label={'Delete row '+(index+1)} onClick={()=>removeItem(index)}>Delete</button></td>
+          </tr>)}</tbody></table>
+        </div>
+        <div className="counter-purchase-bottom">
+          <label>Remarks <textarea value={formData.notes} onChange={e=>set('notes',e.target.value)}/></label>
+          <label>Amount Paid <input type="number" step="0.01" value={formData.paid_amount} onChange={e=>set('paid_amount',e.target.value)}/></label>
+          <dl><div><dt>Subtotal</dt><dd>₹{totals.subtotal.toFixed(2)}</dd></div>
+            <div><dt>GST</dt><dd>₹{totals.totalGst.toFixed(2)}</dd></div>
+            <div><dt>Final Amount</dt><dd>₹{total.toFixed(2)}</dd></div>
+            <div><dt>Balance</dt><dd>₹{totals.balance.toFixed(2)}</dd></div></dl>
+        </div>
+      </fieldset>
+      {inventoryError&&<p role="alert">{inventoryError} Your draft is kept. <button type="button" disabled={loading}
+        onClick={()=>fetchInitialData(true,false,{fullRefresh:true})}>Retry inventory</button></p>}
+      {saveError&&<p role="alert">{saveError}</p>}{saveNotice&&<p role="status">{saveNotice}</p>}
+      <footer className="counter-purchase-actions">
+        <button type="submit" disabled={isSubmitting||loading||Boolean(inventoryError)||!items.length}>{isSubmitting?'Saving…':'Save'}</button>
+        <button type="button" disabled={isSubmitting} onClick={onClose}>Close</button>
+      </footer>
+    </form>;
+  }
 
   return (
     <div className="lg:h-[calc(100vh-12rem)] flex flex-col space-y-6">
