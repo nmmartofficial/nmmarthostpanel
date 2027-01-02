@@ -25,10 +25,17 @@ export function WebsiteCardPreview({cards}){
 export default function WebsiteCardDesign({d,patch}){
  const cards=d.websiteCards||{};
  const edit=(key,change)=>patch({websiteCards:{...cards,[key]:{...defaults,...cards[key],...change}}});
- const reset=(key)=>{const next={...cards};delete next[key];patch({websiteCards:next});};
+ const reset=(key)=>{const next={...cards};delete next[key];if(key==='product'&&cards.product?.pngMode===true)next.product={...defaults,pngMode:true};patch({websiteCards:next});};
  return <section className="space-y-3 border-t pt-4">
   <h5 className="font-bold">Website card controls</h5>
   <p className="text-xs text-slate-600">Change each card separately. Save draft to keep your settings, then Publish to apply them to the website. Android is not affected.</p>
+  <label className="flex min-h-12 items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3">
+    <input className="mt-1 h-5 w-5 shrink-0 accent-blue-700" type="checkbox" role="switch" aria-describedby="website-png-help"
+      checked={cards.product?.pngMode===true} onChange={event=>edit('product',{pngMode:event.target.checked})}/>
+    <span><strong className="block text-blue-950">PNG Mode · all website product cards</strong>
+      <span className="block text-xs text-slate-700" id="website-png-help">Publish to turn it on or off across the website. Clean white photo backgrounds can become transparent; other photos stay as they are. Original photos are not replaced. Android is not changed.</span>
+    </span>
+  </label>
   {kinds.map(([key,label])=>{
    const current={...defaults,...cards[key]};
    return <fieldset key={key} className="rounded-xl border p-3">
