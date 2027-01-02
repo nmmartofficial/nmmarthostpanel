@@ -20,7 +20,8 @@
 .counter-home-title h1 span { color: #ffb536; }
 .counter-home-subtitle { border-left: 1px solid #7e95c6; padding-left: 15px; font-size: .75rem; font-weight: 700; }
 .counter-home-nav {
-  z-index: 1;
+  /* Menus must outpaint sticky grid headers, but stay below module dialogs. */
+  z-index: 10;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
