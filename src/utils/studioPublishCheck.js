@@ -2,19 +2,18 @@ import {contactHref,indiaInstant,isSafeLink} from './studioEngagement.js';
 
 const text=v=>typeof v==='string'?v.trim():'';
 const items=v=>Array.isArray(v)?v:[];
-export function studioImageUrl(value){
-  if(typeof value!=='string'||!/^https:\/\//i.test(value)||/[\s\\]/.test(value))return null;
-  try{
-    const u=new URL(value);
-    return u.protocol==='https:'&&u.hostname&&!u.username&&!u.password?u.href:null;
-  }catch{return null;}
-}
+import {studioImageUrl} from './studioImageUrl.js';
+import {collectStudioPhotos} from './studioPhotoCheck.js';
+export {studioImageUrl};
 const bannerLink=v=>typeof v==='string'&&(/^\/(?!\/)[A-Za-z0-9_?=&/-]*$/.test(v)||Boolean(studioImageUrl(v)));
 
 export function getStudioPublishIssues(config){
   if(!config)return [];
   const issues=[];
-  const add=(severity,section,message)=>issues.push({severity,section,message});
+  const toolFor={'Announcement':'Announcement','Popup':'Popup','Festival theme':'Festival theme',
+    'Banner manager':'Banner manager','Splash screen':'Splash screen','Flash Sale':'Flash Sale',
+    'Marketing':'Marketing','Floating Button':'Floating Button','Custom Page Builder':'Custom Page Builder','Artwork':'Android display'};
+  const add=(severity,section,message)=>issues.push({severity,section,message,tool:toolFor[section]});
   const checkWindow=(section,start,end,required=false)=>{
     if(!required&&!start&&!end)return;
     if(!(indiaInstant(start)<indiaInstant(end)))add('error',section,'Choose a valid India-time start and a later end.');
@@ -50,6 +49,18 @@ export function getStudioPublishIssues(config){
         else if(!studioImageUrl(b.target))add('error','Custom Page Builder',name+' has an invalid HTTPS image address.');
       }
       if(b?.type==='Button'&&!isSafeLink(b.target))add('error','Custom Page Builder',name+' has an invalid button destination.');
+    }
+  }
+  for(const photo of collectStudioPhotos(config)){
+    if(!photo.valid)add('error','Artwork',photo.label+' has an invalid HTTPS image address.');
+  }
+  const appearance=d.homeAppearance||{}, android=d.androidDisplay||{};
+  for(const [key,s] of Object.entries(appearance.sections||{})){
+    const a=android.sections?.[key];
+    if(!a)continue;
+    if((text(s?.color)&&text(a.color))||(text(s?.image)&&text(a.background))){
+      issues.push({severity:'warning',section:'Home appearance',tool:'Home appearance',
+        message:key+' has both Home appearance and Android display styling. Home appearance takes priority for the matching field.'});
     }
   }
   return issues;

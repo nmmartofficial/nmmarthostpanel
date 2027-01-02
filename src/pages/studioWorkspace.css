@@ -67,3 +67,6 @@
 .studio-details-footer .studio-publish:hover:not(:disabled){background:#1c3788}
 .studio-details-footer .studio-secondary{background:#fff;color:#233b68;border-color:#cdd8eb}
 .studio-details-footer .studio-secondary:hover:not(:disabled){background:#edf2ff}
+
+.studio-publish-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;align-items:start}
+@media(min-width:1280px){.studio-publish-grid{grid-template-columns:minmax(300px, .9fr) minmax(0,1fr)}}

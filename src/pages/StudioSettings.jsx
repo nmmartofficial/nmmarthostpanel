@@ -6,20 +6,20 @@ import {studioToolDestination,visibleStudioTools} from '../utils/studioToolNavig
 import RealAppPreview from './RealAppPreview';
 import StudioCustomerSync from './StudioCustomerSync';
 import CustomerNotificationCenter from './CustomerNotificationCenter';
-import StudioStoreHours, {StoreHoursPreview} from './StudioStoreHours';
+import StudioStoreHours from './StudioStoreHours';
 import StudioPublishCheck from './StudioPublishCheck';
 import {storeHoursDefaults,storeHoursProblem} from '../utils/studioStoreHours';
 import {getStudioPublishIssues} from '../utils/studioPublishCheck';
 import engagementDefaults from './studioEngagement.json';
 import { useSearchParams } from 'react-router-dom';
-import {EngagementControls,EngagementPreview,engagementSections} from './StudioEngagement';
+import {EngagementControls,engagementSections} from './StudioEngagement';
 import {engagementProblem} from '../utils/studioEngagement';
 import shoppingDefaults from './studioShopping.json';
-import {ShoppingControls,ShoppingPreview,shoppingSections,shoppingProblem} from './ShoppingExperience';
+import {ShoppingControls,shoppingSections,shoppingProblem} from './ShoppingExperience';
 import designDefaults from './studioDesign.json';
-import {DesignControls,designSections,designProblem,inWindow,NavPreview,SplashPreview,BannerPreview} from './DesignManagement';
+import {DesignControls,designSections,designProblem} from './DesignManagement';
 import React, { useEffect, useState } from 'react';
-import { ShoppingBag, Search, Smartphone, Leaf, Apple, Milk, ChevronRight } from 'lucide-react';
+import { ShoppingBag, Leaf, Apple, ChevronRight } from 'lucide-react';
 import { supabase } from '../supabase';
 
 const radii = {Circle:'50%', Rounded:'24%', Square:'0%'};
@@ -32,14 +32,6 @@ const defaultShapes = {brand_shape:'Circle',category_shape:'Rounded',subcategory
 const defaults = {brand:'#076B58',accent:'#FFD982',font:'System',scale:100,mode:'Light'};
 const presets = [['Grove',defaults.brand,defaults.accent],['Ocean','#2045B8','#A7E9F8'],['Berry','#882456','#FFD3B6']];
 const fonts = {System:'system-ui',Serif:'Georgia, serif',Rounded:'ui-rounded, "Arial Rounded MT Bold", "Trebuchet MS", sans-serif'};
-function ink(hex) {
-  const [r,g,b] = hex.slice(1).match(/../g).map(pair=>{
-    const x=parseInt(pair,16)/255;
-    return x<=0.04045 ? x/12.92 : ((x+0.055)/1.055)**2.4;
-  });
-  return r*.2126+g*.7152+b*.0722 > .179 ? '#000' : '#fff';
-}
-
 function HomeControls({v,edit,section}) {
   const h=v.home;
   const update=(key,value)=>edit({home:{...h,[key]:value}});
@@ -96,18 +88,6 @@ function HomeControls({v,edit,section}) {
   </>;
 }
 
-function Announcement({v,accent}) {
-  const [paused,setPaused]=useState(false);
-  if(!v.enabled || !v.notice.trim()) return null;
-  const scroll=v.home.motion==='Scroll';
-  return <div className="flex items-center py-1 text-center" style={v.home.tone==='Emergency'?{background:'#b91c1c',color:'white'}:accent}>
-    <div className="flex-1 overflow-hidden">
-      <div className={scroll&&!paused?'studio-ticker':''} style={{animationDuration:v.home.speed+'s'}}>{v.notice}</div>
-    </div>
-    {scroll && <button type="button" className="px-2 text-xs" onClick={()=>setPaused(!paused)}>{paused?'Play':'Pause'}</button>}
-  </div>;
-}
-
 const groups={
  Marketing:{campaign:'Show campaign',banner:'Offer headline',coupon:'Coupon code',cta:'Action label'},
  Checkout:{checkout:'Accept orders',delivery:'Home delivery',pickup:'Store pickup',minimum:'Minimum order ₹',freeDeliveryThreshold:'Free delivery from ₹',fee:'Delivery fee below threshold ₹',cod:'Cash on delivery',online:'Online payment'},
@@ -142,22 +122,6 @@ function Options({section,t,shopping,edit}) {
   </div>;
 }
 
-function Summary({t,section,brand,shopping}) {
-  if(section==='Maintenance') return <div className="space-y-3 p-4">
-    <strong>{t.maintenance?'Under maintenance':'Store open'}</strong>
-    {t.maintenance && <p>{t.message}</p>}
-    {t.update?<div className="rounded-xl p-3" style={brand}>{t.updateText} · Build {t.build}+</div>:<p>No update required</p>}
-  </div>;
-  if(section==='Checkout') return <div className="p-4 space-y-3">
-    <strong>Checkout</strong>
-    <p>{[t.delivery&&'Delivery'].filter(Boolean).join(' / ')||'No fulfilment option'}</p>
-    <p>Minimum ₹{t.minimum}</p>{t.delivery && <><p>Delivery fee ₹{t.fee}</p><p>Free delivery from ₹{shopping.threshold}</p></>}
-    <p>{[t.cod&&'Cash on delivery',t.online&&'Online'].filter(Boolean).join(' / ')||'No payment method'}</p>
-    <div style={brand} className="rounded-lg text-center py-2">{t.checkout?'Place order':'Orders paused'}</div>
-  </div>;
-  return null;
-}
-
 function problem(v) {
   if(!v) return '';
   const t=v.tools;
@@ -172,101 +136,6 @@ function problem(v) {
   if((t.maintenance&&!t.message.trim())||(t.update&&(!t.build||!t.updateText.trim())))return 'Maintenance · Check messages and minimum build';
   return designProblem(v.design)||shoppingProblem(v.shopping)||engagementProblem(v.engagement)||storeHoursProblem(v.store_hours);
 }
-function Preview({value:v,section,previewLogo}) {
-  const h=v.home;
-  const [dismissed,setDismissed]=useState(false);
-  const [brandingView,setBrandingView]=useState('Icon');
-  const compact=h.spacing==='Compact';
-  const [now,tick]=useState(Date.now);
-  useEffect(()=>{
-    const timer=setInterval(()=>tick(Date.now()),15000);
-    return ()=>clearInterval(timer);
-  },[]);
-  const d=v.design;
-  const festive=section===designSections[0]||inWindow(d,'fest',now);
-  const slider=section===designSections[3]||inWindow(d,'banner',now);
-  const color=festive?d.primary:v.brand;
-  const highlight=festive?d.accent:v.accent;
-  const dark=v.mode==='Dark';
-  const brand={background:color,color:ink(color)};
-  const accent={background:highlight,color:ink(highlight)};
-  if(section==='App Logo & Branding')return <div className="rounded-2xl bg-slate-100 p-4 lg:sticky lg:top-2">
-    <p className="mb-3 text-center text-xs font-bold">Branding preview</p>
-    <div className="mb-3 flex justify-center gap-2">{['Icon','Splash','Header'].map(view=>
-      <button type="button" key={view} className={'rounded-lg border px-3 py-1 '+(brandingView===view?'bg-slate-800 text-white':'bg-white')}
-        onClick={()=>setBrandingView(view)}>{view}</button>)}</div>
-    <div className="mx-auto grid min-h-[250px] max-w-[250px] place-items-center overflow-hidden rounded-[24px] border-4 border-slate-800"
-      style={{background:brandingView==='Splash'?d.background:color}}>
-      {brandingView==='Icon'?(d.launcherIcon==='Cart'?
-        <svg viewBox="0 0 108 108" className="h-20 w-20 rounded-2xl bg-white" aria-label="Cart icon"><path fill="#0753BA" d="M29 34H38L43 42H79L73 63H43L36 40H29Z M44 70a5 5 0 1 0 10 0a5 5 0 1 0 -10 0 M64 70a5 5 0 1 0 10 0a5 5 0 1 0 -10 0"/><path fill="#FFAA19" d="M45 47H72L70 53H47Z M48 57H68L67 60H49Z"/></svg>:
-        <img src="/nm-192.png" alt="Default app icon" className="h-20 w-20 rounded-2xl object-contain"/>):
-        brandingView==='Splash'?(previewLogo||d.logo?<img src={previewLogo||d.logo} alt="Splash preview" className="h-48 w-full object-contain"/>:<strong>{h.title}</strong>):
-        <div className="flex w-full items-center gap-2 self-start p-3" style={brand}>
-          {d.androidDisplay?.header?.showLogo===false?(d.androidDisplay?.header?.showLabel===true&&<strong>{h.title}</strong>):d.androidDisplay?.header?.logo?<img src={d.androidDisplay.header.logo} alt="Header logo" className="object-contain"
-            style={{width:d.androidDisplay.header.logoSize||48,height:d.androidDisplay.header.logoSize||48,transform:'translate('+(d.androidDisplay.header.offsetX||0)+'px,'+(d.androidDisplay.header.offsetY||0)+'px)'}}/>:<strong>{h.title}</strong>}
-        </div>}
-    </div>
-    <p className="mt-2 text-center text-xs text-slate-600">Android may crop the icon to the launcher’s shape.</p>
-  </div>;
-  return <div className="bg-slate-100 rounded-2xl p-4 min-w-0 lg:sticky lg:top-2 self-start w-full">
-    <div className="flex justify-center gap-2 items-center text-xs font-bold mb-3"><Smartphone size={16}/>Live preview · Sample store</div>
-    {[0,3].map(i=>section===designSections[i]&&<p key={i} className="text-center mb-2 text-xs">
-      {inWindow(d,i?'banner':'fest',now)?'Active in this preview':(i?d.bannerOn:d.festOn)?'Outside schedule · Preview only':'Disabled · Preview only'}
-    </p>)}
-    {section===designSections[2]&&!d.splash&&<p className="text-xs text-center mb-2">Disabled · Preview only</p>}
-    <div className="relative mx-auto max-w-[268px] rounded-[28px] border-[6px] border-slate-900 shadow-xl overflow-hidden"
-      style={{fontFamily:fonts[v.font],fontSize:14*v.scale/100,background:dark?'#121b2a':'white',color:dark?'white':'#172034',overflowWrap:'anywhere'}}>
-      {section===designSections[2]?<SplashPreview d={d} ink={ink} title={h.title} previewLogo={previewLogo}/>:<>
-      {h.position==='Above' && <Announcement v={v} accent={accent}/>}
-      <div className="p-4" style={brand}>
-        <div className="flex justify-between font-bold items-center">{h.title} {h.cart && <ShoppingBag size={18}/>}</div>
-        {h.location && <small>Deliver to · Home</small>}
-        {h.search && section!==shoppingSections[2] && <div className="flex gap-2 mt-3 rounded-lg p-2 bg-white text-slate-600 items-center" style={{fontSize:'0.85em'}}><Search size={14}/>{h.placeholder}</div>}
-      </div>
-      {h.position==='Below' && <Announcement v={v} accent={accent}/>}
-      {shoppingSections.includes(section)?<ShoppingPreview section={section} v={v} brand={brand} accent={accent} ink={ink}/>:
-        ['Checkout','Maintenance'].includes(section)?<Summary section={section} t={v.tools} shopping={v.shopping} brand={brand}/>:<>
-      <div className="p-3">
-        {festive && <div className="font-bold text-center p-1 mb-2 rounded-lg" style={brand}>{d.festival}</div>}
-        {slider && <BannerPreview d={d} accent={accent}/>}
-        {v.tools.campaign?<div className="rounded-xl p-3" style={accent}>
-          <strong>{v.tools.banner}</strong><p>{v.tools.coupon}</p><span className="inline-block p-1 rounded mt-2" style={brand}>{v.tools.cta}</span>
-        </div>:slider?null:section==='Marketing'?<p>Campaign off</p>:
-        <div className="rounded-xl p-3 flex justify-between items-center" style={accent}><div><small>WEEKLY PICKS</small><div className="font-bold" style={{fontSize:'1.3em'}}>Fresh finds</div></div><Leaf size={33}/></div>}
-        <div className="grid mt-4" style={{gridTemplateColumns:"repeat("+d.columns+", minmax(0,1fr))",gap:d.gap}}>
-          {Array.from({length:section===designSections[4]?d.columns*2:3},(_,i)=>shapeGroups[i%3]).map(([key,label,Icon],i)=>
-            <div key={i} className="text-center" style={{fontSize:10}}>
-              <div data-preview={key} className="mx-auto grid place-items-center aspect-square mb-1"
-                style={{...brand,width:"100%",maxWidth:d.size,border:d.border+"px solid "+d.outline,boxShadow:d.shadow?"0 4px 7px #0003":"none",borderRadius:radii[v[key]]}}><Icon size="60%"/></div>
-              {label}
-            </div>)}
-        </div>
-        <div className="font-bold my-3">Popular today</div>
-        <div className="grid" style={{gridTemplateColumns:'repeat('+h.columns+',minmax(0,1fr))',gap:compact?4:8}}>
-          {[[Apple,'Apples','₹99'],[Milk,'Milk','₹32'],[Leaf,'Mint','₹15']].slice(0,h.columns===3?3:2).map(([Icon,title,price])=>
-            <div key={title} className="rounded-xl" style={{padding:compact?3:6,border:h.card==='Border'?'1px solid #94a3b8':'none',boxShadow:h.card==='Shadow'?'0 3px 10px #64748b55':'none'}}>
-              <Icon className="mx-auto my-2" size={24}/>{title}
-              {v.tools.wishlist && <span aria-label="Wishlist"> ♡</span>}
-              {v.tools.reviews && <small className="block">★ 4.8</small>}
-              {h.price && <strong className="block">{price}</strong>}
-              <div className="mt-2 rounded-lg text-center p-1" style={brand}>{h.button}</div>
-            </div>)}
-        </div>
-      </div>
-      </>}
-      <NavPreview d={d} brand={brand}/>
-      </>}
-      {(section==='Popup'||section==='Versions') && h.popup && !dismissed && <div className="absolute inset-0 bg-black/50 flex items-center p-3">
-        <div className="w-full max-h-full overflow-auto rounded-xl bg-white text-slate-900 p-3">
-          <strong>{h.headline}</strong><p className="my-2 whitespace-pre-wrap">{h.message}</p>
-          <button type="button" className="rounded-lg p-2 w-full" style={brand} onClick={()=>setDismissed(true)}>Dismiss</button>
-        </div>
-      </div>}
-    </div>
-    {(section==='Popup'||section==='Versions') && h.popup && dismissed && <button type="button" className="block mx-auto mt-3 underline" onClick={()=>setDismissed(false)}>Replay popup</button>}
-  </div>;
-}
-
 function validate({data,error}) {
   if (error || data?.version!==1 || !data.tools || !data.home || !Number.isSafeInteger(data.revision) ||
     ![data.brand,data.accent].every(x=>/^#[0-9a-f]{6}$/i.test(x)) ||
@@ -287,8 +156,6 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
   };
   const [layoutPreview,setLayoutPreview]=useState(null);
   const [space,setSpace]=useState(null);
-  const [previewLogo,setPreviewLogo]=useState("");
-  useEffect(()=>{setPreviewLogo("");},[section]);
   const [saved,setSaved]=useState(null);
   const [v,setValue]=useState(null);
   const [reload,setReload]=useState(0);
@@ -398,7 +265,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         {notificationCenter&&engagementReady&&<CustomerNotificationCenter key={tenant+':'+company} tenant={tenant} company={company}/>}
         {section===hoursSection&&!hoursReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Store hours are not connected to this backend yet.</p>}
         {v&&section===publishSection&&<>
-          <StudioPublishCheck config={v} issues={issues} dirty={dirty} revision={space.live.revision} draftExists={Boolean(space.draft)} />
+          <StudioPublishCheck config={v} issues={issues} dirty={dirty} revision={space.live.revision} draftExists={Boolean(space.draft)} onOpenTool={select} />
           <StudioCustomerSync key={JSON.stringify([tenant,company,space.live.revision,reload])} tenant={tenant} company={company} published={space.live} />
         </>}
         {v && active && section!==publishSection && <div className="studio-tool-editor">
@@ -423,7 +290,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
             </>}
             {section===hoursSection&&<StudioStoreHours value={v.store_hours} onChange={store_hours=>edit({store_hours})}/>}
             {shoppingSections.includes(section)&&<ShoppingControls section={section} v={v} edit={edit}/>}
-            {designSections.includes(section)&&<DesignControls key={section+JSON.stringify(displayFocus)} displayFocus={displayFocus} defaultShapes={<DefaultImageShapes value={v} onChange={edit}/>} onOpenTool={select} onLogoPreview={setPreviewLogo} section={section} d={v.design} edit={edit} tenant={tenant} company={company} uploadImage={uploadImage && (async (...args)=>{setBusy(true);try{return await uploadImage(...args);}finally{setBusy(false);}})}/>}
+            {designSections.includes(section)&&<DesignControls key={section+JSON.stringify(displayFocus)} displayFocus={displayFocus} defaultShapes={<DefaultImageShapes value={v} onChange={edit}/>} onOpenTool={select} section={section} d={v.design} edit={edit} tenant={tenant} company={company} uploadImage={uploadImage && (async (...args)=>{setBusy(true);try{return await uploadImage(...args);}finally{setBusy(false);}})}/>}
             {engagementSections.includes(section)&&<EngagementControls key={section} section={section} e={v.engagement} edit={edit} tenant={tenant} company={company}/>}
             <HomeControls v={v} edit={edit} section={section}/>
             {groups[section] && <Options section={section} t={v.tools} shopping={v.shopping} edit={edit}/>}
