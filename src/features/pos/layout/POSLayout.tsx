@@ -1,6 +1,7 @@
 import './touchSaleWorkspace.css';
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Barcode, ClipboardList, PackageSearch, Search, Settings2, ShoppingCart } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
 import { cn } from '../../../utils/helpers';
 import { usePOS } from '../../../context';
 import { useLastCounterBill } from '../hooks/useLastCounterBill';
@@ -53,10 +54,11 @@ const formatMoney = (value: number) => `₹${Number(value || 0).toLocaleString('
 })}`;
 
 const POSLayout: React.FC = () => {
+  const location = useLocation();
   const [paymentTarget, setPaymentTarget] = useState<HTMLDivElement | null>(null);
   const [billActionsTarget, setBillActionsTarget] = useState<HTMLDivElement | null>(null);
   const [mobileItemsVisible, setMobileItemsVisible] = useState(false);
-  const [overlay, setOverlay] = useState<'sale-entry' | 'reports' | 'exit' | 'import' | 'new-item' | 'rewards' | 'online-orders' | 'saved-bills' | 'refunds' | null>(null);
+  const [overlay, setOverlay] = useState<'sale-entry' | 'reports' | 'exit' | 'import' | 'new-item' | 'rewards' | 'online-orders' | 'saved-bills' | 'refunds' | null>(() => location.state?.openSavedBills === true ? 'sale-entry' : null);
   const [newItemBarcode, setNewItemBarcode] = useState('');
   const [exitBusy, setExitBusy] = useState(false);
   const [exitError, setExitError] = useState('');
@@ -365,7 +367,7 @@ const POSLayout: React.FC = () => {
           <CounterRefundQueue user={currentUser} onClose={closeOverlay} />
         </Suspense>
       )}
-      {(overlay === 'saved-bills' || overlay === 'sale-entry') && (
+      {(overlay === 'saved-bills' || overlay === 'sale-entry') && (!exitLocked || overlay === 'saved-bills') && (
         <Suspense fallback={<CounterDialog title="Bill View" onClose={closeOverlay}><p className="p-4">Loading saved bills…</p></CounterDialog>}>
           <SavedBillView onClose={closeOverlay} saleEntry={overlay === 'sale-entry'} />
         </Suspense>

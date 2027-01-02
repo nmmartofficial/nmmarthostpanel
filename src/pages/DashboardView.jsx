@@ -1,6 +1,9 @@
 import { stockAlerts } from '../utils/reporting';
 import React, { useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { useLocation, useNavigate } from 'react-router-dom';
+import CounterHome from '../features/pos/components/CounterHome';
+import { COUNTER_HOME_QUERY, isCounterHome } from '../features/pos/counterHome.js';
 import {
   Activity,
   AlertTriangle,
@@ -83,6 +86,8 @@ const SectionHeader = ({ icon: Icon, title, detail }) => (
 );
 
 export default function DashboardView(props) {
+  const location = useLocation();
+  const navigate = useNavigate();
   const {
     stats = {},
     orders = [],
@@ -200,6 +205,9 @@ export default function DashboardView(props) {
       .slice(0, 8);
   }, [safeInventoryLogs, safeOrders, safePurchases]);
 
+  if (isCounterHome(location.search) && isAllowed?.('POS')) {
+    return <CounterHome currentUser={currentUser} isAllowed={isAllowed} setActiveTab={setActiveTab} />;
+  }
   if (loading) {
     return <DashboardSkeleton />;
   }
@@ -240,9 +248,9 @@ export default function DashboardView(props) {
       <div className="space-y-4 pb-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold tracking-tight text-slate-950">Business overview</h1>
-          {isAllowed?.('POS') && <button type="button" onClick={() => setActiveTab('POS')}
+          {isAllowed?.('POS') && <button type="button" onClick={() => navigate(location.pathname + COUNTER_HOME_QUERY)}
             className="inline-flex min-h-12 items-center gap-3 rounded-xl bg-blue-800 px-5 text-base font-bold text-white shadow-sm hover:bg-blue-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800">
-            <ShoppingCart size={20} aria-hidden="true" /> Touch Sale
+            <ShoppingCart size={20} aria-hidden="true" /> POS Home
           </button>}
         </div>
         <section className="grid gap-6 rounded-2xl bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 p-5 text-white xl:grid-cols-[1fr_2fr] xl:p-7">

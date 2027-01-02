@@ -1,0 +1,66 @@
+import React, { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { counterWorkspacePath, getCounterHomeMenus } from '../counterHome.js';
+import './counterHome.css';
+
+export default function CounterHome({ currentUser, isAllowed, setActiveTab }) {
+  const [openMenu, setOpenMenu] = useState(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const menus = getCounterHomeMenus(isAllowed);
+  const open = ([, tab, savedBills]) => {
+    if (!isAllowed(tab)) return;
+    setOpenMenu(null);
+    if (tab === 'POS') {
+      navigate(counterWorkspacePath(location.pathname, 'sale-entry'), {
+        state: { fromCounterHome: true, openSavedBills: Boolean(savedBills) }
+      });
+    } else {
+      setActiveTab(tab);
+    }
+  };
+
+  return (
+    <section className="counter-home" aria-label="NM Mart POS Home">
+      <header className="counter-home-title">
+        <h1>NM <span>Mart</span></h1>
+        <span className="counter-home-subtitle">Retail POS · Kaushambi</span>
+      </header>
+      <nav className="counter-home-nav" aria-label="POS Home menu">
+        {menus.map(({ label, entries, direct, unavailable }) => {
+          if (unavailable) return (
+            <button key={label} type="button" disabled title="SMS is not connected" aria-label="SMS (not connected)">SMS</button>
+          );
+          if (direct) return (
+            <button key={label} className={label === 'Touch Sale' ? 'counter-home-primary' : label === 'Exit' ? 'counter-home-exit' : ''}
+              type="button" onClick={() => open(entries[0])}>{label}</button>
+          );
+          return (
+            <div key={label} className="counter-home-group"
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setOpenMenu(value => value === label ? null : value);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape' || openMenu !== label) return;
+                event.stopPropagation();
+                event.currentTarget.querySelector('button')?.focus();
+                setOpenMenu(null);
+              }}>
+              <button type="button" aria-expanded={openMenu === label} onClick={() => setOpenMenu(openMenu === label ? null : label)}>
+                {label}
+              </button>
+              {openMenu === label && <ul aria-label={label + ' options'}>
+                {entries.map((entry) => <li key={entry[1]}><button type="button" onClick={() => open(entry)}>{entry[0]}</button></li>)}
+              </ul>}
+            </div>
+          );
+        })}
+      </nav>
+      <div className="counter-home-workspace" aria-label="Empty POS workspace" onClick={() => setOpenMenu(null)} />
+      <footer className="counter-home-status">
+        <span><i aria-hidden="true" /> NM Mart · Kaushambi</span>
+        <span>{currentUser?.name || currentUser?.username || 'POS Home'}</span>
+      </footer>
+    </section>
+  );
+}

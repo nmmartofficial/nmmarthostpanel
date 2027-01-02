@@ -3,6 +3,8 @@ import { billingMessage } from '../utils/pos/calculations';
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, Suspense } from 'react';
 import { AlertOctagon, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { COUNTER_HOME_QUERY, counterWorkspacePath } from '../features/pos/counterHome.js';
 import {
   toFloat, getPaymentMethod, getCartUnitPrice, formatTime,
   filterProductsBySearch, filterProducts, buildBarcodeIndex
@@ -1289,9 +1291,13 @@ function POSViewContent({
 }
 
 export default function POSView(props) {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [counterClosed, setCounterClosed] = useState(false);
   const onExitCounter = () => {
-    if (props.isAllowed?.('Dashboard')) props.setActiveTab?.('Dashboard');
+    if (props.isAllowed?.('Dashboard') && location.state?.fromCounterHome === true) {
+      navigate(counterWorkspacePath(location.pathname, 'dashboard') + COUNTER_HOME_QUERY);
+    } else if (props.isAllowed?.('Dashboard')) props.setActiveTab?.('Dashboard');
     else setCounterClosed(true);
   };
   if (counterClosed) return (
