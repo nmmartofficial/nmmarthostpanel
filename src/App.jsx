@@ -168,6 +168,10 @@ const PAGE_SYNC_RESOURCES = {
   Notifications: [DB_SCHEMA.NOTIFICATIONS.table],
   AppConfig: [DB_SCHEMA.APP_CONFIG.table, DB_SCHEMA.HOME_CONFIG.table],
   Units: [DB_SCHEMA.UNITS.table],
+  BuyXGetY: [DB_SCHEMA.PRODUCTS.table, DB_SCHEMA.OFFERS.table],
+  SchemeAmount: [DB_SCHEMA.PRODUCTS.table],
+  HappyHours: [DB_SCHEMA.PRODUCTS.table],
+  ItemRateMapping: [DB_SCHEMA.PRODUCTS.table],
   Departments: [DB_SCHEMA.DEPARTMENTS.table],
   Accounts: [DB_SCHEMA.ACCOUNTS.table],
   HSNMaster: [DB_SCHEMA.HSN_MASTER.table]
@@ -249,6 +253,13 @@ const CompanyManagement = lazy(() => import('./pages/SuperAdmin/CompanyManagemen
 import DashboardView from './features/dashboard/DashboardView';
 import CounterHome from './features/pos/components/CounterHome';
 import { isCounterHome } from './features/pos/counterHome.js';
+const CounterSizeMaster = React.lazy(() => import('./features/pos/components/CounterMasterRoutes.jsx').then(m=>({default:m.CounterSizeMaster})));
+const CounterUnitMaster = React.lazy(() => import('./features/pos/components/CounterMasterRoutes.jsx').then(m=>({default:m.CounterUnitMaster})));
+const CounterRegisterMaster = React.lazy(() => import('./features/pos/components/CounterMasterRoutes.jsx').then(m=>({default:m.CounterRegisterMaster})));
+const CounterBranchMaster = React.lazy(() => import('./features/pos/components/CounterMasterRoutes.jsx').then(m=>({default:m.CounterBranchMaster})));
+const CounterCustomerTypeMaster = React.lazy(() => import('./features/pos/components/CounterMasterRoutes.jsx').then(m=>({default:m.CounterCustomerTypeMaster})));
+const CounterAccountDialog = React.lazy(() => import('./features/pos/components/CounterDialog.jsx'));
+const CounterPromotionMaster = React.lazy(() => import('./features/pos/components/CounterPromotionMaster.jsx'));
 import { useAuthContext } from './context';
 
 // --- Global Constants ---
@@ -2495,7 +2506,7 @@ export default function App({ company, isTenantMode, companySlug }) {
           >
             <Suspense fallback={<ModuleLoadingFallback title={`Loading ${activeTab}...`} />}>
               {renderTabContent(activeTab, {
-                  activeTab, setActiveTab, currentUser,
+                  activeTab, setActiveTab, currentUser, inCounterWorkspace,
                   counterNavigationRef: inCounterWorkspace ? counterNavigationRef : undefined,
                   isAllowed, isTenantMode, reportStatus, reportReady, reportZone, counterCart, setCounterCart, counterDraftRef, purchaseDraftIds, setPurchaseDraftIds,
                   stats, appConfig, appConfigRows, appConfigLoadError, banners, categories, subcategories, brands, products, orders, orderItems: orderItems || [], users, coupons, dataReady: hasLoadedInitialDataRef.current, loading, inventoryError,
@@ -8289,8 +8300,20 @@ function renderTabContent(activeTab, props) {
       <CatalogTaxReview products={props.products} currentUser={props.currentUser} dataReady={props.dataReady} loading={props.loading} inventoryError={props.inventoryError} />
       <HSNMasterView title="HSN Master" table={DB_SCHEMA.HSN_MASTER.table} data={props.hsnMaster} {...props} />
     </>;
-    case 'Units': return <UnitsView title="Unit Master" table={DB_SCHEMA.UNITS.table} data={props.units} {...props} />;
-    case 'Accounts': return <AccountsView title="Account Master" table={DB_SCHEMA.ACCOUNTS.table} data={props.accounts} {...props} />;
+    case 'SizeMaster': return props.inCounterWorkspace ? <CounterSizeMaster {...props} /> : <UnderDevelopmentView title="Item Size Master" />;
+    case 'CounterMaster': return props.inCounterWorkspace ? <CounterRegisterMaster {...props} /> : <UnderDevelopmentView title="Counter Master" />;
+    case 'BranchMaster': return props.inCounterWorkspace ? <CounterBranchMaster {...props} /> : <UnderDevelopmentView title="Branch Master" />;
+    case 'CustomerTypeMaster': return props.inCounterWorkspace ? <CounterCustomerTypeMaster {...props} /> : <UnderDevelopmentView title="Customer Type Master" />;
+    case 'ItemRateMapping': return props.inCounterWorkspace ? <CounterPromotionMaster kind="mapping" {...props} /> : <UnderDevelopmentView title="Item Rate Mapping" />;
+    case 'SchemeAmount': return props.inCounterWorkspace ? <CounterPromotionMaster kind="scheme" {...props} /> : <UnderDevelopmentView title="Scheme Master Amount" />;
+    case 'HappyHours': return props.inCounterWorkspace ? <CounterPromotionMaster kind="happy" {...props} /> : <UnderDevelopmentView title="Happy Hours" />;
+    case 'BuyXGetY': return props.inCounterWorkspace ? <CounterPromotionMaster kind="bogo" {...props} /> : <UnderDevelopmentView title="Buy X Get Y" />;
+    case 'Units': return props.inCounterWorkspace ? <CounterUnitMaster {...props} />
+      : <UnitsView title="Unit Master" table={DB_SCHEMA.UNITS.table} data={props.units} {...props} />;
+    case 'Accounts': {
+      const accounts=<AccountsView title="Account Master" table={DB_SCHEMA.ACCOUNTS.table} data={props.accounts} {...props} />;
+      return props.inCounterWorkspace ? <CounterAccountDialog title="Account Master" wide onClose={()=>props.setActiveTab('Dashboard')}>{accounts}</CounterAccountDialog> : accounts;
+    }
     case 'Purchase': return <PurchaseView title="Purchase History" data={props.purchases} accounts={props.accounts} currentUser={props.currentUser} onNewPurchase={() => props.setActiveTab('PurchaseEntry')} />;
     case 'Transaction': return <TransactionView key={JSON.stringify([props.currentUser?.tenant_id,props.currentUser?.company_code,props.currentUser?.id])} {...props} />;
 

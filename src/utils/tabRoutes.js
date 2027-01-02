@@ -1,6 +1,14 @@
 const TAB_ROUTE_OVERRIDES = {
   Products: 'item-master',
   Units: 'item-unit-master',
+  SizeMaster: 'item-size-master',
+  CounterMaster: 'counter-master',
+  BranchMaster: 'branch-master',
+  CustomerTypeMaster: 'customer-type-master',
+  ItemRateMapping: 'item-rate-mapping',
+  SchemeAmount: 'scheme-master-amount',
+  HappyHours: 'happy-hours',
+  BuyXGetY: 'buy-x-get-y',
   Categories: 'item-main-category',
   Subcategories: 'item-sub-category',
   Brands: 'brand',
@@ -31,7 +39,7 @@ const LEGACY_TAB_ROUTE_ALIASES = {
 
 export const APP_TAB_IDS = [
   'Dashboard',
-  'Products', 'Units', 'Categories', 'Subcategories', 'Brands', 'HSNMaster', 'MRPStripPrinter', 'GSTCalculator', 'DigitalBills',
+  'Products', 'Units', 'SizeMaster', 'CounterMaster', 'BranchMaster', 'CustomerTypeMaster', 'ItemRateMapping', 'SchemeAmount', 'HappyHours', 'BuyXGetY', 'Categories', 'Subcategories', 'Brands', 'HSNMaster', 'MRPStripPrinter', 'GSTCalculator', 'DigitalBills',
   'Departments', 'Accounts', 'UserMaster', 'Banners', 'Credits',
   'DeliveryBoys', 'DeliveryCustomers', 'Coupons', 'Offers', 'Pincodes',
   'Addresses', 'WalletMaster', 'Suppliers',

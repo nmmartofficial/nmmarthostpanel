@@ -31,8 +31,8 @@ test('Master preserves the 32 photo options in order without inventing missing w
     'Item Master', 'Size Master', 'Item Unit Master', 'Item Brand Master',
     'Item Sub Category Master', 'Item Main Category Master'
   ]);
-  assert.deepEqual(master.filter(e => e[0] === 'Branch Master').map(e => e[1]), ['CompanyManagement','CompanyManagement']);
-  assert.equal(master.find(e => e[0] === 'Buy X Get Y')[1], 'Offers');
+  assert.deepEqual(master.filter(e => e[0] === 'Branch Master').map(e => e[1]), ['BranchMaster','BranchMaster']);
+  assert.equal(master.find(e => e[0] === 'Buy X Get Y')[1], 'BuyXGetY');
   assert.equal(master.find(e => e[0] === 'Printer Setting')[1], null);
 });
 

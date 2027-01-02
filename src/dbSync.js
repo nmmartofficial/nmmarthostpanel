@@ -885,7 +885,7 @@ export const dbSync = {
     return saved;
   },
 
-  update: async (tableName, id, payload, {notifyLowStock=true} = {}) => {
+  update: async (tableName, id, payload, {notifyLowStock=true,expectedUpdatedAt} = {}) => {
     if (isLocalPosTestMode && tableName === DB_SCHEMA.ORDERS?.table) {
       throw new Error('Local POS Test Mode - live writes are disabled.');
     }
@@ -916,6 +916,11 @@ export const dbSync = {
 
       let updateRequest = supabase.from(tableName).update(finalPayload).eq(pkColumn, id);
       updateRequest = applyTenantFilter(updateRequest, tableName, schemaEntry, tenantId, companyCode);
+      if (expectedUpdatedAt !== undefined) {
+        updateRequest = expectedUpdatedAt === null
+          ? updateRequest.is('updated_at', null)
+          : updateRequest.eq('updated_at', expectedUpdatedAt);
+      }
 
       let data, error, status, statusText;
       try {
