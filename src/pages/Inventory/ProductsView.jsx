@@ -963,7 +963,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
     try { await fetchInitialData(true, false, { productsIncludeDeleted: next }); } catch { /* Existing list remains visible. */ }
   };
   const productImport = (buttonText) => <ExcelUpload
-    tableKey="PRODUCTS" buttonText={buttonText} uniqueField="barcode"
+    tableKey="PRODUCTS" buttonText={buttonText} uniqueField="barcode" showTemplateDownload={false}
     processData={(data) => processProductImportData(data, brands || [])}
     onSuccess={async (_data, msg) => {
       try { await fetchInitialData(true, compactCounter, { productsIncludeDeleted: showTrash }); }
