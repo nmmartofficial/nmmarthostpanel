@@ -1,0 +1,12 @@
+// Supply -PnmLauncherRes=<absolute path to generated res directory>.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.plugins.withId('com.android.application') {
+            def path = project.findProperty('nmLauncherRes')
+            if (!path || !new File(path).isDirectory()) {
+                throw new GradleException('Set -PnmLauncherRes to the generated launcher resource directory.')
+            }
+            project.android.sourceSets.release.res.srcDir(new File(path))
+        }
+    }
+}
