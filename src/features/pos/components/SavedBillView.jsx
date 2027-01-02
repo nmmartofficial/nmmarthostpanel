@@ -8,6 +8,7 @@ import { printSavedThermalInvoice, printSavedSaleSlip } from '../../../component
 import { readSavedBill,readSavedBills,safeBillViewError } from '../savedBills';
 import CounterDialog from './CounterDialog';
 import CounterReturn from './CounterReturn';
+import CounterBillFeedback from './CounterBillFeedback.jsx';
 import ReceiptPrintActions from '../../../components/ReceiptPrintActions';
 import { matchesSavedPrintReceipt } from '../../../utils/pos/receiptPrintPolicy.js';
 const ThermalReceipt = lazy(() => import('../../../components/ThermalReceipt'));
@@ -32,6 +33,7 @@ export default function SavedBillView({onClose,saleEntry=false,inline=false,onRe
   const [preview,setPreview]=useState(false);
   const [returning,setReturning]=useState(false);
   const [actionDialog,setActionDialog]=useState(null);
+  const [feedbackBusy,setFeedbackBusy]=useState(false);
   const [error,setError]=useState('');
   const [detailError,setDetailError]=useState('');
   const [notice,setNotice]=useState('');
@@ -98,6 +100,7 @@ export default function SavedBillView({onClose,saleEntry=false,inline=false,onRe
   const canReturn = ['admin','super_admin','manager'].includes(String(currentUser?.role||'').toLowerCase());
   const blockedReturn = ['cancelled','canceled','void','voided','returned'].includes(String(invoice?.order_status||'').toLowerCase());
   const activeBill=invoice?.id != null && String(invoice.id)===String(selected) && !detailLoading;
+  const canRecordFeedback=['admin','super_admin'].includes(String(currentUser?.role||'').toLowerCase());
   const printable=activeBill && matchesSavedPrintReceipt(invoice,selected);
   const visibleBills=inline ? bills.filter(row=>
     (!query.number || match(row.order_number,query.number)) &&
@@ -113,7 +116,7 @@ export default function SavedBillView({onClose,saleEntry=false,inline=false,onRe
     {inlineButton('KOT',()=>void print('kot'),!activeBill||browserBusy||blockedReturn,'Open a kitchen ticket from saved items; no prices or customer details')}
     {unavailableAction('Delivered','Saved counter bills are not delivery orders. Update delivery status in Orders.')}
     {inlineButton('Order Print',()=>void print('order'),!activeBill||browserBusy,'Open an order slip from the saved bill')}
-    {unavailableAction('Feedback','Customer feedback is not recorded on these counter bills.')}
+    {inlineButton('Feedback',()=>setActionDialog({title:'Bill feedback'}),!activeBill||!canRecordFeedback)}
     {inlineButton('Delete',()=>setActionDialog({title:'Cancel saved bill'}),!canReturn||!activeBill||blockedReturn,'Start an audited cancellation; never delete the original bill')}
     {inlineButton('Exit',onClose)}
   </div>;
@@ -183,7 +186,8 @@ export default function SavedBillView({onClose,saleEntry=false,inline=false,onRe
         </Suspense>}
       </section>
       {bottomActions}
-      {inline && actionDialog && <CounterDialog title={actionDialog.title} onClose={()=>setActionDialog(null)} wide={actionDialog.title==='Print receipt'}>
+      {inline && actionDialog && <CounterDialog title={actionDialog.title} onClose={()=>{if(!feedbackBusy)setActionDialog(null);}} wide={actionDialog.title==='Print receipt'}>
+        {actionDialog.title==='Bill feedback' && activeBill && canRecordFeedback && <CounterBillFeedback key={invoice.id} bill={invoice} currentUser={currentUser} onBusyChange={setFeedbackBusy}/>}
         <div className="space-y-3 p-4">
           {actionDialog.message && <p>{actionDialog.message}</p>}
           {actionDialog.title==='Edit bill' && activeBill && canReturn && !blockedReturn && <div className="flex flex-wrap gap-2">
