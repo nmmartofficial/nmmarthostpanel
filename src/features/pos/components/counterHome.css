@@ -119,27 +119,27 @@
 .counter-home-group ul button { display: flex; align-items: center; justify-content: space-between; gap: .85rem; }
 .counter-home-group ul button small { flex: none; color: #61728b; font-size: .65rem; font-weight: 600; }
 
-/* Master is a single menu: read each column from top to bottom. */
+/* Keep the Master dropdown as one compact column below its trigger. */
 .counter-home-nav { position: relative; }
 .counter-home-nav .counter-home-master-group { position: static; }
 .counter-home-nav .counter-home-master-grid {
-  --master-columns: 3;
-  --master-rows: 11;
-  --master-row-height: clamp(29px, calc((100dvh - 154px) / 11), 42px);
+  --master-menu-space: calc(100dvh - 144px);
+  --master-line-height: clamp(12px, calc((var(--master-menu-space) - 10px) / 32), 22px);
   position: absolute;
   inset: 100% auto auto .85rem;
-  display: grid;
-  grid-auto-flow: column;
-  grid-template-columns: repeat(var(--master-columns), minmax(0, 1fr));
-  grid-template-rows: repeat(var(--master-rows), var(--master-row-height));
-  column-gap: .5rem;
-  width: min(68rem, calc(100% - 1.7rem));
+  display: flex;
+  flex-direction: column;
+  width: min(22rem, calc(100% - 1.7rem));
   max-width: none;
-  max-height: none;
-  overflow: visible;
-  padding: .35rem;
+  max-height: var(--master-menu-space);
+  overflow: auto;
+  padding: .25rem;
 }
-.counter-home-master-grid li { min-width: 0; }
+.counter-home-master-grid li {
+  min-width: 0;
+  flex: none;
+  height: var(--master-line-height);
+}
 .counter-home-master-grid li.counter-home-menu-divider {
   margin: 0;
   padding: 0;
@@ -149,38 +149,25 @@
 .counter-home-nav .counter-home-master-grid button {
   height: 100%;
   min-height: 0;
-  padding: .15rem .5rem;
-  gap: .25rem;
-  font-size: clamp(.72rem, 1.12vw, .875rem);
-  line-height: 1.15;
-  overflow-wrap: anywhere;
+  padding: 0 .34rem;
+  gap: .3rem;
+  font-size: clamp(.625rem, calc(var(--master-line-height) - 3px), .8125rem);
+  line-height: 1;
+  white-space: nowrap;
 }
 .counter-home-master-grid button small { white-space: nowrap; }
 
-@media (min-width: 900px) and (max-height: 620px) {
+@media (max-width: 650px) {
   .counter-home-nav .counter-home-master-grid {
-    --master-columns: 4;
-    --master-rows: 8;
-    --master-row-height: clamp(28px, calc((100dvh - 154px) / 8), 42px);
+    --master-menu-space: calc(100dvh - 238px);
+    inset-inline-start: .4rem;
+    width: min(22rem, calc(100% - .8rem));
   }
-}
-@media (max-width: 780px) {
-  /* The disabled state remains visually and semantically clear in a narrow column. */
   .counter-home-master-grid button small {
     position: absolute;
     width: 1px;
     height: 1px;
     clip-path: inset(50%);
     overflow: hidden;
-  }
-}
-@media (max-width: 650px) {
-  .counter-home-nav .counter-home-master-grid {
-    --master-columns: 2;
-    --master-rows: 16;
-    --master-row-height: clamp(24px, calc((100dvh - 236px) / 16), 35px);
-    left: .4rem;
-    width: calc(100% - .8rem);
-    column-gap: .25rem;
   }
 }
