@@ -5,13 +5,17 @@ import BrandShelvesManager from './BrandShelvesManager';
 import brandShelvesDefaults from './brandShelvesDefaults.json';
 import WebsiteCardDesign from './WebsiteCardDesign';
 import {AndroidDisplayDesign,androidDisplayProblem} from './AndroidDisplayDesign';
+import HomeAppearanceControls from './HomeAppearanceControls';
+import {homeAppearanceProblem} from '../utils/homeAppearance';
 
-export const designSections=['Festival theme','Bottom navigation','Splash screen','Banner manager','Advanced images','Brands Page','Android display','Home artwork','App Logo & Branding'];
+export const designSections=['Festival theme','Bottom navigation','Splash screen','Banner manager','Advanced images','Brands Page','Android display','Home artwork','App Logo & Branding','Home appearance'];
 const icons={Home,Grid,Heart,Bag:ShoppingBag,Star,Cart:ShoppingCart,User,Tag};
 const palettes={Diwali:['#842146','#FFD36E'],Holi:['#6825A3','#80F5CF'],'Independence Day':['#126644','#FFB35C']};
 const imageOK=url=>!url||/^https:\/\/[a-zA-Z0-9.-]+(\/\S*)?$/.test(url);
 const input='block w-full min-w-0 mt-1 border rounded-lg p-2 text-sm bg-white';
 export function designProblem(d){
+  const appearanceProblem=homeAppearanceProblem(d.homeAppearance);
+  if(appearanceProblem)return appearanceProblem;
   const androidProblem=androidDisplayProblem(d.androidDisplay);
   if(androidProblem)return androidProblem;
   if(d.brandShelves && ['featured','discover','all'].some(k=>!d.brandShelves[k+'Title']?.trim() || !imageOK(d.brandShelves[k+'Image'])))return 'Brands Page · Check section titles and HTTPS images';
@@ -149,6 +153,8 @@ export function DesignControls({section,d,edit,uploadImage:canUpload,tenant,comp
       {schedule('banner')}
     </>}
     {section==='Home artwork'&&<AndroidDisplayDesign homeOnly tenant={tenant} company={company} value={d.androidDisplay} patch={androidDisplay=>patch({androidDisplay})} Media={Media} uploadImage={uploadImage}/>}
+    {section==='Home appearance'&&<HomeAppearanceControls value={d.homeAppearance}
+      change={homeAppearance=>patch({homeAppearance})} Media={Media} uploadImage={uploadImage} tenant={tenant} company={company}/>}
     {section==='Android display'&&<AndroidDisplayDesign tenant={tenant} company={company} value={d.androidDisplay} patch={androidDisplay=>patch({androidDisplay})} Media={Media} uploadImage={uploadImage}/>}
     {section==='Brands Page'&&<BrandShelvesManager tenant={tenant} company={company} value={d.brandShelves}
       edit={change=>patch({brandShelves:{...brandShelvesDefaults,...d.brandShelves,...change}})} Media={Media} uploadImage={uploadImage}/>}
