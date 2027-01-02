@@ -69,9 +69,9 @@ function FindCard({kind,tenant,company,onSelect}){
   </div>;
 }
 
-export function AndroidDisplayDesign({value,patch,Media,uploadImage,tenant,company,homeOnly=false}){
-  const [section,setSection]=useState(homeOnly?'home':'categories'),[kind,setKind]=useState('category');
-  const [tab,setTab]=useState('sections'),[id,setId]=useState(''),[entry,setEntry]=useState('');
+export function AndroidDisplayDesign({value,patch,Media,uploadImage,tenant,company,homeOnly=false,initialFocus=null,defaultShapes,onOpenTool}){
+  const [section,setSection]=useState(initialFocus?.section||(homeOnly?'home':'categories')),[kind,setKind]=useState('category');
+  const [tab,setTab]=useState(initialFocus?.tab||'sections'),[id,setId]=useState(''),[entry,setEntry]=useState('');
   const d=value||{version:1};
   const s=d.sections?.[section]||{}, c=d.cards?.[kind]||{}, h=d.header||{}, n=d.navigation||{};
   const write=(key,v)=>patch({...d,version:1,[key]:v});
@@ -84,6 +84,9 @@ export function AndroidDisplayDesign({value,patch,Media,uploadImage,tenant,compa
         <button key={key} type="button" className="rounded-lg border px-3 py-2 text-xs aria-pressed:bg-slate-100" aria-pressed={tab===key} onClick={()=>setTab(key)}>{label}</button>)}
     </div>
     {tab==='sections'&&<>
+      <div className="flex flex-wrap gap-2">
+        {[["Home appearance","Home colors & images"]].map(([name,label])=><button key={name} type="button" className="rounded border px-2 py-1 text-xs" onClick={()=>onOpenTool?.(name)}>{label}</button>)}
+      </div>
       <label className="block text-xs">App section<select className={box} value={section} onChange={e=>setSection(e.target.value)}>
         {Object.entries(androidSections).filter(([key])=>!homeOnly||key!=='subcategories').map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
       {!noLimit.includes(section)&&<Choice label="Total cards to show" value={s.limit||''} pick={v=>shelf('limit',Number(v))} items={Array.from({length:50},(_,i)=>i+1)}/>}
@@ -94,6 +97,7 @@ export function AndroidDisplayDesign({value,patch,Media,uploadImage,tenant,compa
       <button type="button" className="text-xs underline" onClick={()=>{const next={...d.sections};delete next[section];write('sections',next);}}>Reset this section</button>
     </>}
     {tab==='cards'&&<>
+      {defaultShapes}
       <label className="block text-xs">Card type<select className={box} value={kind} onChange={e=>{setKind(e.target.value);setId('');setEntry('');}}>
         {Object.entries(cardLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
       <Choice label="Card photo shape" value={c.shape} pick={v=>card('shape',v)} items={shapes}/>
