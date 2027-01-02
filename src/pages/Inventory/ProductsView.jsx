@@ -229,15 +229,6 @@ export default function ProductsView({ products = [], categories = [], brands = 
   const compactCounter = !createOnly && isCounterHome(location.search);
   const [counterSelectedId, setCounterSelectedId] = useState(null);
   const [photoStatus, setPhotoStatus] = useState('');
-  const getCounterPageSize = () => typeof window === 'undefined' ? 12 : Math.max(4, Math.min(28,
-    Math.floor((window.innerHeight - (window.innerWidth <= 650 ? 420 : 315)) / 27)));
-  const [counterPageSize, setCounterPageSize] = useState(getCounterPageSize);
-  useEffect(() => {
-    if (!compactCounter) return undefined;
-    const update = () => setCounterPageSize(getCounterPageSize());
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, [compactCounter]);
   const showCosts=canReadProductCosts(currentUser);
   const [isBulkMode, setIsBulkMode] = useState(() => {
     try {
@@ -528,11 +519,8 @@ export default function ProductsView({ products = [], categories = [], brands = 
 
   const totalPages = Math.ceil(filteredProducts.length / rowsPerPage);
   const paginatedProducts = filteredProducts.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
-  const counterPages = Math.ceil(filteredProducts.length / counterPageSize);
-  const counterPage = Math.min(currentPage, Math.max(1,counterPages));
-  const counterProducts = compactCounter
-    ? filteredProducts.slice((counterPage - 1) * counterPageSize, counterPage * counterPageSize) : [];
-  const selectedCounterProduct = counterProducts.find(product => String(product.id) === String(counterSelectedId));
+  const selectedCounterProduct = compactCounter
+    ? filteredProducts.find(product => String(product.id) === String(counterSelectedId)) : null;
 
   // Generate barcodes when label or quantity changes
   useEffect(() => {
@@ -1267,7 +1255,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
   return (
     <div className={compactCounter ? "counter-items-root" : "flex flex-col space-y-4"}>
       {compactCounter ? <CounterItemMaster
-        products={counterProducts} selected={selectedCounterProduct} select={setCounterSelectedId}
+        products={filteredProducts} selected={selectedCounterProduct} select={setCounterSelectedId}
         searchTerm={searchTerm} knownBarcodes={knownCounterBarcodes}
         setSearchTerm={value=>{setSearchTerm(value);setCounterSelectedId(null);setCurrentPage(1);}}
         categories={categories} category={selectedCategoryId}
@@ -1281,7 +1269,6 @@ export default function ProductsView({ products = [], categories = [], brands = 
         importControl={<CounterItemImportMenu disabled={showTrash}
           readRows={file=>parseERPCSV(file,TABLE_COLUMN_MAPPINGS.PRODUCTS)} importByBarcode={importCounterItemsByBarcode} />}
         exit={()=>navigate(counterWorkspacePath(location.pathname,'dashboard')+COUNTER_HOME_QUERY,{replace:true})}
-        page={counterPage} pages={counterPages} setPage={setCurrentPage} total={filteredProducts.length}
       /> : <>
       {/* Header matching Screenshot 1 */}
       <div className="flex flex-col gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex-shrink-0">

@@ -39,12 +39,10 @@
   font-weight: 750;
   white-space: nowrap;
 }
-.counter-home-nav button:hover:not(:disabled),
-.counter-home-nav button[aria-expanded=true] { border-color: #c4d4f6; background: #e2ecff; }
+.counter-home-nav button:hover:not(:disabled):not([data-menu-selected=true]) { border-color:#d4dce7; background:#eef2f6; }
 .counter-home-nav button:disabled { color: #526985; cursor: not-allowed; }
 .counter-home-nav button:focus-visible { outline: 2px solid #164db5; outline-offset: 2px; }
-.counter-home-nav button.counter-home-primary { background: #184ab5; color: #fff; }
-.counter-home-nav button.counter-home-primary:hover { background: #123c8c; }
+.counter-home-nav button[data-menu-selected=true] { background:#184ab5; border-color:#184ab5; color:#fff; }
 .counter-home-nav button.counter-home-exit { margin-left: auto; color: #a82636; }
 .counter-home-group { position: relative; }
 .counter-home-group ul {

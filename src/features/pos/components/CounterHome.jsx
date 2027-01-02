@@ -34,9 +34,13 @@ export default function CounterHome({ currentUser, isAllowed, activeTab, counter
           if (unavailable) return (
             <button key={label} type="button" disabled title="SMS is not connected" aria-label="SMS (not connected)">SMS</button>
           );
+          const current = label !== 'Exit' && entries.some(([,tab,savedBills]) =>
+            Boolean(tab) && tab === activeTab && (tab !== 'POS' || Boolean(savedBills) === saleView));
+          const highlighted = openMenu ? openMenu === label : current;
           if (direct) return (
-            <button key={label} className={label === 'Touch Sale' ? 'counter-home-primary' : label === 'Exit' ? 'counter-home-exit' : ''}
-              type="button" aria-current={activeTab === entries[0][1] && label !== "Exit" && !saleView ? "page" : undefined} onClick={() => open(entries[0])}>{label}</button>
+            <button key={label} className={label === 'Exit' ? 'counter-home-exit' : undefined}
+              type="button" aria-current={current ? "page" : undefined} data-menu-selected={highlighted || undefined}
+              onClick={() => open(entries[0])}>{label}</button>
           );
           return (
             <div key={label} className={label === "Master" ? "counter-home-group counter-home-master-group" : "counter-home-group"}
@@ -49,7 +53,7 @@ export default function CounterHome({ currentUser, isAllowed, activeTab, counter
                 event.currentTarget.querySelector('button')?.focus();
                 setOpenMenu(null);
               }}>
-              <button type="button" aria-current={label === "Sale View" && saleView ? "page" : undefined} aria-expanded={openMenu === label} onClick={() => setOpenMenu(openMenu === label ? null : label)}>
+              <button type="button" aria-current={current ? "page" : undefined} data-menu-selected={highlighted || undefined} aria-expanded={openMenu === label} onClick={() => setOpenMenu(openMenu === label ? null : label)}>
                 {label}
               </button>
               {openMenu === label && <ul aria-label={label + ' options'} className={label === "Master" ? "counter-home-master-grid" : undefined}>

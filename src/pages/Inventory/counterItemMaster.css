@@ -101,3 +101,10 @@
   .counter-item-import-menu { right:.55rem; bottom:.65rem; }
   .counter-item-import-modes { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+/* Item list owns vertical scroll; one predictable row height keeps the scroll window exact. */
+.counter-items-grid { overflow-anchor: none; }
+.counter-items-grid:focus-visible { outline:2px solid #1c5eb7; outline-offset:-2px; }
+.counter-items-grid tbody tr:not(.counter-items-spacer) { height:var(--counter-item-row-height); }
+.counter-items-grid tbody td:not(.counter-items-empty) { padding-block:0; }
+.counter-items-grid tbody tr.counter-items-spacer td { border:0; padding:0; background:white; }

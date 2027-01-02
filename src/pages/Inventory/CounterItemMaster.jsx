@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ITEM_MASTER_ROW_HEIGHT, itemMasterScrollWindow } from './itemMasterScrollWindow.js';
 import CounterItemSearch from './CounterItemSearch.jsx';
 import { firstStoredNumber, itemMasterStoredValues } from './itemMasterDisplay.js';
 import { getCartUnitPrice } from '../../utils/pos/calculations.js';
@@ -10,8 +11,28 @@ const columns = ['Item Name','Item Code','HSN Code','MRP','Item Rate','GST %','D
 export default function CounterItemMaster({
   products, selected, select, searchTerm, setSearchTerm, knownBarcodes, categories, category, setCategory,
   subcategories, subcategory, setSubcategory, photo, setPhoto, inactive, setInactive,
-  create, edit, barcode, remove, restore, exportRows, importControl, exit, page, pages, setPage, total
+  create, edit, barcode, remove, restore, exportRows, importControl, exit
 }) {
+  const grid = useRef(null);
+  const [scrollTop,setScrollTop] = useState(0);
+  const [height,setHeight] = useState(500);
+  const total=products.length;
+  const slice=itemMasterScrollWindow(total,scrollTop,height);
+  useEffect(()=>{
+    const node=grid.current;
+    const measure=()=>setHeight(node.clientHeight);
+    const observer=new ResizeObserver(measure);
+    measure();
+    observer.observe(node);
+    return ()=>observer.disconnect();
+  },[]);
+  useEffect(()=>{
+    grid.current.scrollTop=0;
+    setScrollTop(0);
+  },[searchTerm,category,subcategory,photo,inactive]);
+  const spacer=height=>height>0 && <tr className="counter-items-spacer" aria-hidden="true">
+    <td colSpan={columns.length} style={{height}} />
+  </tr>;
   return <section className="counter-item-master" aria-label="Item Master"
     onKeyDown={(event)=>{
       if (!event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
@@ -37,22 +58,25 @@ export default function CounterItemMaster({
       </select></label>
     </div>
     <div className="counter-items-body">
-      <div className="counter-items-grid">
-        <table aria-label="Item Master list">
-          <thead><tr>{columns.map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
+      <div className="counter-items-grid" ref={grid} tabIndex={0} role="region" aria-label="Scrollable item list"
+        onScroll={event=>setScrollTop(event.currentTarget.scrollTop)}>
+        <table aria-label="Item Master list" aria-rowcount={total+1} style={{'--counter-item-row-height': `${ITEM_MASTER_ROW_HEIGHT}px`}}>
+          <thead><tr aria-rowindex={1}>{columns.map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
           <tbody>
-            {products.map(product=>{
+            {spacer(slice.before)}
+            {products.slice(slice.start,slice.end).map((product,index)=>{
               const {name,hsn,gst,discount}=itemMasterStoredValues(product);
               const itemCode=product.item_code ?? product.barcode ?? product.sku;
               const cells=[itemCode,hsn,firstStoredNumber(product.mrp),firstStoredNumber(product.sale_rate, product.onlinerate),
                 gst,discount,firstStoredNumber(product.low_stock_threshold,product.min_stock),getCartUnitPrice(product)];
               const active=String(selected?.id)===String(product.id);
-              return <tr key={product.id} className={active?'counter-items-selected':undefined} onClick={()=>select(product.id)}
+              return <tr key={product.id} aria-rowindex={slice.start+index+2} className={active?'counter-items-selected':undefined} onClick={()=>select(product.id)}
                 onDoubleClick={()=>{if (!inactive) edit(product);}}>
                 <td><button type="button" aria-pressed={active} onClick={()=>select(product.id)} title={name}>{name}</button></td>
                 {cells.map((cell,index)=><td key={columns[index+1]} title={String(value(cell))}>{value(cell)}</td>)}
               </tr>;
             })}
+            {spacer(slice.after)}
             {!products.length && <tr><td colSpan={columns.length} className="counter-items-empty">No matching items</td></tr>}
           </tbody>
         </table>
@@ -73,11 +97,7 @@ export default function CounterItemMaster({
     </div>
     <footer className="counter-items-footer">
       <span>New Alt+N · Edit Alt+E · Delete Alt+D · Exit Alt+X</span>
-      <div>
-        <button type="button" disabled={page<=1} onClick={()=>setPage(page-1)}>Previous</button>
-        <span>Page {page} / {Math.max(1,pages)}</span>
-        <button type="button" disabled={page>=pages} onClick={()=>setPage(page+1)}>Next</button>
-      </div>
+      <span>{total.toLocaleString('en-IN')} items · Scroll to see more</span>
     </footer>
   </section>;
 }
