@@ -113,7 +113,7 @@ const mobileQuickTools=['Banner manager','Android display','Home layout','Announ
 function MobileStudioTools({query,onQuery,onSelect,activeTool}) {
   const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const results=words.length ? toolGroups.flatMap(([group,names])=>names.filter(name=>
-    words.every(word=>(name+' '+group).toLowerCase().includes(word)))) : [];
+    words.every(word=>(name+' '+group+(name===publishSection?' Publish Center':'')).toLowerCase().includes(word)))) : [];
   const shortcuts=(names)=><ul>{names.map(name=><li key={name}><button type="button" aria-current={activeTool===name?'true':undefined} onClick={()=>onSelect(name)}>
     <span>{name}</span><ChevronRight size={17} aria-hidden="true"/>
   </button></li>)}</ul>;
@@ -124,7 +124,12 @@ function MobileStudioTools({query,onQuery,onSelect,activeTool}) {
     </div>
     <label className="studio-mobile-search">
       <Search size={14} aria-hidden="true"/>
-      <input type="search" aria-label="Find a Studio tool" placeholder="Search" value={query} onChange={e=>onQuery(e.target.value)}/>
+      <input type="search" aria-label="Find a Studio tool" placeholder="Search" value={query} onChange={e=>onQuery(e.target.value)} onKeyDown={e=>{
+        if(e.key==='Enter' && !e.nativeEvent.isComposing && results.length===1){
+          e.preventDefault();
+          onSelect(results[0]);
+        }
+      }}/>
     </label>
     {words.length>0?<section aria-label="Search results">
       <h5 role="status">{results.length ? results.length+' matching tools' : 'No matching tools'}</h5>
