@@ -60,3 +60,7 @@
   .sale-view-actions button:nth-child(6) { margin-inline-start:.65rem; }
 }
 @media(max-width:850px) { .sale-view-filters label:nth-child(3) { margin-inline-start:0; } }
+
+.sale-view-extra-filters { flex:1 0 100%; display:flex; flex-wrap:wrap; gap:.25rem .6rem; align-items:center; }
+.sale-view .sale-view-extra-filters label { margin-inline-start:0; }
+.sale-view-extra-filters select { min-height:26px; min-width:5rem; padding:0 .35rem; border:1px solid #9daebf; border-radius:.1rem; background:white; }

@@ -6,6 +6,7 @@ import { usePOS } from '../../../context';
 import { dayKey } from '../../../utils/reporting';
 import { printSavedThermalInvoice, printSavedSaleSlip } from '../../../components/printSavedThermalInvoice';
 import { readSavedBill,readSavedBills,safeBillViewError } from '../savedBills';
+import { readFilteredSavedBillPage } from '../savedBillFilters.js';
 import CounterDialog from './CounterDialog';
 import CounterReturn from './CounterReturn';
 import ReceiptPrintActions from '../../../components/ReceiptPrintActions';
@@ -13,15 +14,13 @@ import { matchesSavedPrintReceipt } from '../../../utils/pos/receiptPrintPolicy.
 const ThermalReceipt = lazy(() => import('../../../components/ThermalReceipt'));
 const dt=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const dateOnly=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric'});
-const text = value => String(value ?? '').trim();
-const match = (value, key) => text(value).toLowerCase().includes(text(key).toLowerCase());
 const money = n => n == null || !Number.isFinite(Number(n))?'—':Number(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const qty = n => n == null || !Number.isFinite(Number(n))?'—':Number(n).toLocaleString('en-IN',{maximumFractionDigits:3});
 const btn='inline-flex min-h-10 items-center justify-center gap-2 rounded border border-slate-300 bg-white px-3 py-1.5 text-sm font-bold hover:bg-blue-50 disabled:opacity-45';
 export default function SavedBillView({onClose,saleEntry=false,inline=false,onReport}) {
   const { currentUser,appConfig }=usePOS();
   const today=dayKey(new Date());
-  const [filters,setFilters]=useState({from:today,to:today,search:'',number:''});
+  const [filters,setFilters]=useState({from:today,to:today,search:'',number:'',party:'',cash:'',bank:''});
   const [query,setQuery]=useState({...filters,run:0});
   const [bills,setBills]=useState([]);
   const [selected,setSelected]=useState(null);
@@ -29,6 +28,7 @@ export default function SavedBillView({onClose,saleEntry=false,inline=false,onRe
   const [loading,setLoading]=useState(true);
   const [detailLoading,setDetailLoading]=useState(false);
   const [hasMore,setHasMore]=useState(false);
+  const [cursor,setCursor]=useState(null);
   const [preview,setPreview]=useState(false);
   const [returning,setReturning]=useState(false);
   const [actionDialog,setActionDialog]=useState(null);
@@ -61,20 +61,21 @@ export default function SavedBillView({onClose,saleEntry=false,inline=false,onRe
   useEffect(()=>{
     const token=++request.current;
     ++detail.current;
-    setBills([]);setSelected(null);setInvoice(null);setDetailLoading(false);setDetailError('');setError('');setPreview(false);setNotice('');setLoading(true);
-    readSavedBills(supabase,{tenant_id:tenant,company_code:company,id:staff},{...query,search:query.number.trim() || query.search.trim()}).then(
-      data=>{if(token===request.current){setBills(data.bills);setHasMore(data.hasMore);setLoading(false);}},
+    setBills([]);setHasMore(false);setCursor(null);setSelected(null);setInvoice(null);setDetailLoading(false);setDetailError('');setError('');setPreview(false);setNotice('');setLoading(true);
+    const scope={tenant_id:tenant,company_code:company,id:staff};
+    readFilteredSavedBillPage(page=>readSavedBills(supabase,scope,page),query,{isCurrent:()=>token===request.current}).then(
+      data=>{if(token===request.current){setBills(data.bills);setHasMore(data.hasMore);setCursor(data.cursor);setLoading(false);}},
       failure=>{if(token===request.current){setError(safeBillViewError(failure));setHasMore(false);setLoading(false);}}
     );
     return ()=>{++request.current;++detail.current;};
   },[query,tenant,company,staff]);
   const more = async () => {
-    if(loading || !hasMore || !bills.length)return;
+    if(loading || !hasMore || cursor==null)return;
     const token=++request.current;
     setLoading(true);setError('');
     try {
-      const data=await readSavedBills(supabase,scoped,{...query,search:query.number.trim() || query.search.trim(),before:bills.at(-1).id});
-      if(token===request.current){setBills(list=>[...list,...data.bills]);setHasMore(data.hasMore);}
+      const data=await readFilteredSavedBillPage(page=>readSavedBills(supabase,scoped,page),query,{before:cursor,isCurrent:()=>token===request.current});
+      if(token===request.current){setBills(list=>[...list,...data.bills]);setHasMore(data.hasMore);setCursor(data.cursor);}
     } catch(failure){if(token===request.current)setError(safeBillViewError(failure));}
     finally{if(token===request.current)setLoading(false);}
   };
@@ -99,9 +100,6 @@ export default function SavedBillView({onClose,saleEntry=false,inline=false,onRe
   const blockedReturn = ['cancelled','canceled','void','voided','returned'].includes(String(invoice?.order_status||'').toLowerCase());
   const activeBill=invoice?.id != null && String(invoice.id)===String(selected) && !detailLoading;
   const printable=activeBill && matchesSavedPrintReceipt(invoice,selected);
-  const visibleBills=inline ? bills.filter(row=>
-    (!query.number || match(row.order_number,query.number)) &&
-    (!text(query.number) || !text(query.search) || match(row.customer_name,query.search) || match(row.customer_mobile,query.search))) : bills;
   const inlineButton=(label,onClick,disabled=false,title)=> <button type="button" className={btn} disabled={disabled} title={title} onClick={onClick}>{label}</button>;
   const unavailableAction=(label,reason)=>inlineButton(label,()=>setActionDialog({title:label,message:reason}));
   const bottomActions=inline && <div className="sale-view-actions" aria-label="Bill actions">
@@ -144,13 +142,24 @@ export default function SavedBillView({onClose,saleEntry=false,inline=false,onRe
         {!inline && <label className="min-w-[12rem] flex-1 text-xs font-bold">Bill no., name or mobile<input className="block min-h-10 w-full rounded border bg-white px-2" value={filters.search} maxLength={80}
           onChange={e=>setFilters({...filters,search:e.target.value})} placeholder="Search saved counter bills" /></label>}
         <button className={btn} type="submit"><RefreshCw size={15}/> Search / Refresh</button>
+        {inline && <div className="sale-view-extra-filters">
+          <label>Party <input value={filters.party} maxLength={80} placeholder="All parties" onChange={e=>setFilters({...filters,party:e.target.value})}/></label>
+          <label>Cash <select value={filters.cash} onChange={e=>setFilters({...filters,cash:e.target.value})}>
+            <option value="">All</option><option value="yes">Cash received</option><option value="no">No cash</option>
+          </select></label>
+          <label>Bank <select value={filters.bank} onChange={e=>setFilters({...filters,bank:e.target.value})}>
+            <option value="">All</option><option value="any">UPI or Card</option><option value="upi">UPI</option>
+            <option value="card">Card</option><option value="none">No UPI or Card</option>
+          </select></label>
+          <label>F.ST. <select disabled title="F.ST. is not mapped to a saved bill field"><option>All</option></select></label>
+        </div>}
       </form>
       {error && <p role="alert" className="rounded bg-red-50 p-2 text-sm font-bold text-red-800">{error}</p>}
       <div className={inline ? "sale-view-grid sale-view-bills" : "max-h-[32dvh] min-h-28 overflow-auto rounded-lg border"}>
         <table className="w-full min-w-[780px] border-collapse text-left text-xs">
           <caption className="sr-only">Saved counter bills</caption>
           <thead className="sticky top-0 bg-blue-950 text-white"><tr>{(inline ? ['Bill No.','Bill Date','Name','Mobile','Cash Amt','UPI Amt','Card Amt','Store Credit','Wallet','Bill Amt','Status'] : ['Bill No.','Date / time (IST)','Customer','Mobile','Cash','UPI','Card','Store credit','Wallet','Bill Amt','Status']).map(x=><th key={x} scope="col" className="whitespace-nowrap p-2">{x}</th>)}</tr></thead>
-          <tbody>{visibleBills.map(row=><tr key={row.id} onClick={()=>void choose(row)} className={selected===row.id?'cursor-pointer border-b bg-blue-100':'cursor-pointer border-b hover:bg-blue-50'}>
+          <tbody>{bills.map(row=><tr key={row.id} onClick={()=>void choose(row)} className={selected===row.id?'cursor-pointer border-b bg-blue-100':'cursor-pointer border-b hover:bg-blue-50'}>
             <td className="px-2"><button type="button" aria-pressed={selected===row.id} className="min-h-10 whitespace-nowrap px-1 font-black text-blue-900" onClick={e=>{e.stopPropagation();void choose(row);}}>{row.order_number}</button></td>
             <td className="whitespace-nowrap p-2">{(inline ? dateOnly : dt).format(new Date(row.created_at))}</td><td className="p-2">{row.customer_name||'Walk-in'}</td>
             <td className="p-2">{row.customer_mobile||'—'}</td><td className="p-2 tabular-nums">{money(row.tenders?.cash)}</td><td className="p-2 tabular-nums">{money(row.tenders?.upi)}</td>
@@ -158,7 +167,7 @@ export default function SavedBillView({onClose,saleEntry=false,inline=false,onRe
           </tr>)}</tbody>
         </table>
         {loading && <p role="status" className="p-3 text-sm">Loading saved bills…</p>}
-        {!loading && !error && !visibleBills.length && <p className="p-3 text-sm text-slate-600">{hasMore ? 'No matches on these rows. Select More bills to continue.' : 'No matching saved counter bills.'}</p>}
+        {!loading && !error && !bills.length && <p className="p-3 text-sm text-slate-600">{hasMore ? 'No matching bills scanned yet. Select More bills to keep searching.' : 'No matching saved counter bills.'}</p>}
         {hasMore && <button type="button" className={btn+' m-2'} disabled={loading} onClick={()=>void more()}>More bills</button>}
       </div>
 
