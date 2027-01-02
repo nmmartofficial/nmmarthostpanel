@@ -4,7 +4,7 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallba
 import { AlertOctagon, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { COUNTER_HOME_QUERY, counterWorkspacePath } from '../features/pos/counterHome.js';
+import { COUNTER_HOME_QUERY, counterWorkspacePath, isCounterHome } from '../features/pos/counterHome.js';
 import {
   toFloat, getPaymentMethod, getCartUnitPrice, formatTime,
   filterProductsBySearch, filterProducts, buildBarcodeIndex
@@ -87,7 +87,7 @@ function POSViewContent({
   loading = false,
   inventoryError = '',
   reportStatus,
-  isAllowed, onExitCounter
+  isAllowed, onExitCounter, counterNavigationRef
 }) {
   // --- Performance Diagnostics ---
   const renderCount = useRef(0);
@@ -1244,7 +1244,7 @@ function POSViewContent({
             LOCAL POS TEST MODE - LIVE CHECKOUT DISABLED
           </div>
         )}
-        <div inert={pendingCheckout&&!isProcessing&&!showReceiptDialog?'':undefined}><POSLayout />
+        <div inert={pendingCheckout&&!isProcessing&&!showReceiptDialog?'':undefined}><POSLayout counterNavigationRef={counterNavigationRef} />
         </div>
         {waitingHandoff && !wantsHandoffReview && !exitLocked && <button type="button"
           onClick={()=>setDismissedHandoff(null)} className="fixed bottom-10 right-4 z-[120] rounded-lg border border-blue-200 bg-blue-900 px-4 py-3 font-bold text-white shadow">
@@ -1295,8 +1295,8 @@ export default function POSView(props) {
   const navigate = useNavigate();
   const [counterClosed, setCounterClosed] = useState(false);
   const onExitCounter = () => {
-    if (props.isAllowed?.('Dashboard') && location.state?.fromCounterHome === true) {
-      navigate(counterWorkspacePath(location.pathname, 'dashboard') + COUNTER_HOME_QUERY);
+    if (props.isAllowed?.('Dashboard') && isCounterHome(location.search)) {
+      navigate(counterWorkspacePath(location.pathname, 'dashboard') + COUNTER_HOME_QUERY, { replace: true });
     } else if (props.isAllowed?.('Dashboard')) props.setActiveTab?.('Dashboard');
     else setCounterClosed(true);
   };

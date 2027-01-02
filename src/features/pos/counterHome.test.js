@@ -23,3 +23,15 @@ test('home menus include only existing routes authorized for the current user', 
   assert.deepEqual(getCounterHomeMenus(tab => tab === 'POS' || tab === 'Dashboard').flatMap(x => x.entries.map(e => e[1])),
     ['POS', 'POS', 'Dashboard']);
 });
+
+test('Master preserves the 32 photo options in order without inventing missing workflows', () => {
+  const master = getCounterHomeMenus(tab => APP_TAB_IDS.includes(tab)).find(x => x.label === 'Master').entries;
+  assert.equal(master.length, 32);
+  assert.deepEqual(master.slice(0, 6).map(e => e[0]), [
+    'Item Master', 'Size Master', 'Item Unit Master', 'Item Brand Master',
+    'Item Sub Category Master', 'Item Main Category Master'
+  ]);
+  assert.deepEqual(master.filter(e => e[0] === 'Branch Master').map(e => e[1]), ['CompanyManagement','CompanyManagement']);
+  assert.equal(master.find(e => e[0] === 'Buy X Get Y')[1], 'Offers');
+  assert.equal(master.find(e => e[0] === 'Printer Setting')[1], null);
+});

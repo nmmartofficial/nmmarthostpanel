@@ -2,8 +2,7 @@ import { stockAlerts } from '../utils/reporting';
 import React, { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { useLocation, useNavigate } from 'react-router-dom';
-import CounterHome from '../features/pos/components/CounterHome';
-import { COUNTER_HOME_QUERY, isCounterHome } from '../features/pos/counterHome.js';
+import { COUNTER_HOME_QUERY } from '../features/pos/counterHome.js';
 import {
   Activity,
   AlertTriangle,
@@ -205,9 +204,6 @@ export default function DashboardView(props) {
       .slice(0, 8);
   }, [safeInventoryLogs, safeOrders, safePurchases]);
 
-  if (isCounterHome(location.search) && isAllowed?.('POS')) {
-    return <CounterHome currentUser={currentUser} isAllowed={isAllowed} setActiveTab={setActiveTab} />;
-  }
   if (loading) {
     return <DashboardSkeleton />;
   }

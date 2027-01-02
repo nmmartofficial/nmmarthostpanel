@@ -1,5 +1,5 @@
 import './touchSaleWorkspace.css';
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Barcode, ClipboardList, PackageSearch, Search, Settings2, ShoppingCart } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { cn } from '../../../utils/helpers';
@@ -53,16 +53,22 @@ const formatMoney = (value: number) => `₹${Number(value || 0).toLocaleString('
   maximumFractionDigits: 2
 })}`;
 
-const POSLayout: React.FC = () => {
+interface POSLayoutProps {
+  counterNavigationRef?: React.Ref<(afterExit: () => void) => void>;
+}
+
+const POSLayout: React.FC<POSLayoutProps> = ({ counterNavigationRef }) => {
   const location = useLocation();
   const [paymentTarget, setPaymentTarget] = useState<HTMLDivElement | null>(null);
   const [billActionsTarget, setBillActionsTarget] = useState<HTMLDivElement | null>(null);
   const [mobileItemsVisible, setMobileItemsVisible] = useState(false);
-  const [overlay, setOverlay] = useState<'sale-entry' | 'reports' | 'exit' | 'import' | 'new-item' | 'rewards' | 'online-orders' | 'saved-bills' | 'refunds' | null>(() => location.state?.openSavedBills === true ? 'sale-entry' : null);
+  const [overlay, setOverlay] = useState<'sale-entry' | 'reports' | 'exit' | 'import' | 'new-item' | 'rewards' | 'online-orders' | 'saved-bills' | 'refunds' | null>(null);
   const [newItemBarcode, setNewItemBarcode] = useState('');
   const [exitBusy, setExitBusy] = useState(false);
   const [exitError, setExitError] = useState('');
   const exiting = useRef(false);
+  const exitDestination = useRef<(() => void) | null>(null);
+  const handledBillRequest = useRef<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [previewSettings, setPreviewSettings] = useState<ReturnType<typeof normalizePOSLayoutSettings> | null>(null);
   const [clockNow, setClockNow] = useState(() => new Date());
@@ -121,19 +127,27 @@ const POSLayout: React.FC = () => {
     const intervalId = window.setInterval(() => setClockNow(new Date()), 30_000);
     return () => window.clearInterval(intervalId);
   }, []);
-  const requestExit = () => {
+  useEffect(() => {
+    if (exitLocked || location.state?.openSavedBills !== true || handledBillRequest.current === location.key) return;
+    handledBillRequest.current = location.key;
+    setOverlay('sale-entry');
+  }, [exitLocked, location.key, location.state]);
+  const requestWorkspaceExit = (afterExit: () => void) => {
     if (exitLocked || exiting.current) return;
+    exitDestination.current = afterExit;
     setExitError('');
     if (cart.length > 0) setOverlay('exit');
-    else void exitCounter({ choice: 'empty', locked: false, itemCount: 0, exit: onExitCounter, hold: handleHoldBill });
+    else void exitCounter({ choice: 'empty', locked: false, itemCount: 0, exit: afterExit, hold: handleHoldBill });
   };
+  useImperativeHandle(counterNavigationRef, () => requestWorkspaceExit);
+  const requestExit = () => requestWorkspaceExit(onExitCounter);
   const confirmExit = async (choice: 'hold' | 'discard') => {
     if (exiting.current || exitLocked) return;
     exiting.current = true;
     setExitBusy(true);
     setExitError('');
     const result = await exitCounter({ choice, locked: exitLocked, itemCount: cart.length,
-      hold: handleHoldBill, exit: onExitCounter });
+      hold: handleHoldBill, exit: exitDestination.current ?? onExitCounter });
     if (result !== 'exited') {
       setExitError('The bill could not be saved. Your items are still here. Try Hold & exit again.');
       setExitBusy(false);

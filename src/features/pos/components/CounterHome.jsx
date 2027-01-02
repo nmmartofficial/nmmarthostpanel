@@ -1,23 +1,25 @@
 import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { counterWorkspacePath, getCounterHomeMenus } from '../counterHome.js';
+import { COUNTER_HOME_QUERY, counterWorkspacePath, getCounterHomeMenus } from '../counterHome.js';
+import { getTabRouteSegment } from '../../../utils/tabRoutes.js';
 import './counterHome.css';
 
-export default function CounterHome({ currentUser, isAllowed, setActiveTab }) {
+export default function CounterHome({ currentUser, isAllowed, activeTab, counterNavigationRef, children }) {
   const [openMenu, setOpenMenu] = useState(null);
   const location = useLocation();
   const navigate = useNavigate();
   const menus = getCounterHomeMenus(isAllowed);
   const open = ([, tab, savedBills]) => {
-    if (!isAllowed(tab)) return;
+    if (!tab || !isAllowed(tab)) return;
     setOpenMenu(null);
-    if (tab === 'POS') {
-      navigate(counterWorkspacePath(location.pathname, 'sale-entry'), {
-        state: { fromCounterHome: true, openSavedBills: Boolean(savedBills) }
-      });
-    } else {
-      setActiveTab(tab);
-    }
+    if (tab === 'POS' && activeTab === 'POS' && !savedBills) return;
+    const leavingFrame = tab === 'Dashboard' && activeTab !== 'POS';
+    const show = () => navigate(
+      counterWorkspacePath(location.pathname, getTabRouteSegment(tab)) + (leavingFrame ? '' : COUNTER_HOME_QUERY),
+      { replace: true, state: savedBills ? { openSavedBills: true } : null }
+    );
+    if (activeTab === 'POS' && tab !== 'POS') counterNavigationRef.current?.(show);
+    else show();
   };
 
   return (
@@ -33,7 +35,7 @@ export default function CounterHome({ currentUser, isAllowed, setActiveTab }) {
           );
           if (direct) return (
             <button key={label} className={label === 'Touch Sale' ? 'counter-home-primary' : label === 'Exit' ? 'counter-home-exit' : ''}
-              type="button" onClick={() => open(entries[0])}>{label}</button>
+              type="button" aria-current={activeTab === entries[0][1] && label !== "Exit" ? "page" : undefined} onClick={() => open(entries[0])}>{label}</button>
           );
           return (
             <div key={label} className="counter-home-group"
@@ -50,13 +52,19 @@ export default function CounterHome({ currentUser, isAllowed, setActiveTab }) {
                 {label}
               </button>
               {openMenu === label && <ul aria-label={label + ' options'}>
-                {entries.map((entry) => <li key={entry[1]}><button type="button" onClick={() => open(entry)}>{entry[0]}</button></li>)}
+                {entries.map((entry, index) => <li key={entry[0] + index} className={entry[3] ? 'counter-home-menu-divider' : undefined}>
+                  <button type="button" disabled={!entry[1]} title={!entry[1] ? 'Module not connected' : undefined}
+                    onClick={() => open(entry)}>{entry[0]}{!entry[1] && <small>Not connected</small>}</button>
+                </li>)}
               </ul>}
             </div>
           );
         })}
       </nav>
-      <div className="counter-home-workspace" aria-label="Empty POS workspace" onClick={() => setOpenMenu(null)} />
+      <div className={activeTab === 'POS' ? "counter-home-workspace counter-home-billing" : "counter-home-workspace"}
+        aria-label={children ? "POS workspace" : "Empty POS workspace"} onClick={() => setOpenMenu(null)}>
+        {children && <div className="counter-home-module">{children}</div>}
+      </div>
       <footer className="counter-home-status">
         <span><i aria-hidden="true" /> NM Mart · Kaushambi</span>
         <span>{currentUser?.name || currentUser?.username || 'POS Home'}</span>

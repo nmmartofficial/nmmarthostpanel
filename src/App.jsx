@@ -247,6 +247,8 @@ const LoyaltyManagementView = lazy(() => import('./pages/LoyaltyManagementView')
 const CompanyManagement = lazy(() => import('./pages/SuperAdmin/CompanyManagement'));
 
 import DashboardView from './features/dashboard/DashboardView';
+import CounterHome from './features/pos/components/CounterHome';
+import { isCounterHome } from './features/pos/counterHome.js';
 import { useAuthContext } from './context';
 
 // --- Global Constants ---
@@ -391,6 +393,9 @@ export default function App({ company, isTenantMode, companySlug }) {
   const activeTab = getTabIdFromRouteSegment(location.pathname.split('/').filter(Boolean).at(-1));
   const isAllowed = useCallback(tab => mayOpenTab(authUser?.role, tab, isTenantMode),
     [authUser?.role, isTenantMode]);
+  const inCounterWorkspace = isCounterHome(location.search) && isAllowed('POS') && isAllowed('Dashboard');
+  const counterNavigationRef = useRef(null);
+  const WorkspaceFrame = inCounterWorkspace ? CounterHome : React.Fragment;
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [customerMode, setCustomerMode] = useState(false);
   const [showProfileOverlay, setShowProfileOverlay] = useState(false);
@@ -415,9 +420,12 @@ export default function App({ company, isTenantMode, companySlug }) {
     const tabId = typeof nextTab === 'function' ? nextTab(activeTab) : nextTab;
     if (!isAllowed(tabId)) return;
     const basePath = isTenantMode && companySlug ? `/${companySlug}` : '';
-    const query = tabId === 'AppConfig' && entry === 'flash-sale' ? '?studio=flash-sale' : '';
-    navigate(`${basePath}/${getTabRouteSegment(tabId)}${query}`);
-  }, [activeTab, companySlug, isTenantMode, navigate, isAllowed]);
+    const params = new URLSearchParams();
+    if (inCounterWorkspace) params.set('workspace', 'pos');
+    if (tabId === 'AppConfig' && entry === 'flash-sale') params.set('studio', 'flash-sale');
+    const query = params.size ? '?' + params.toString() : '';
+    navigate(`${basePath}/${getTabRouteSegment(tabId)}${query}`, { replace: inCounterWorkspace });
+  }, [activeTab, companySlug, inCounterWorkspace, isTenantMode, navigate, isAllowed]);
 
   useEffect(() => {
     const unlockNotificationAudio = async () => {
@@ -2474,19 +2482,21 @@ export default function App({ company, isTenantMode, companySlug }) {
         </div>
         )}
 
-        {/* Tab Content Rendering */}
-        <AnimatePresence mode="wait">
+        {/* The POS menu stays mounted while authorized modules change below it. */}
+        <WorkspaceFrame {...(inCounterWorkspace ? { currentUser, isAllowed, activeTab, counterNavigationRef } : {})}>
+        {!(inCounterWorkspace && activeTab === 'Dashboard') && <AnimatePresence mode="wait">
           <motion.div
             key={activeTab}
             initial={{ opacity: 0, y: 5 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -5 }}
-            transition={{ duration: 0.1 }}
+            transition={{ duration: inCounterWorkspace ? 0 : 0.1 }}
             className="flex-1 flex flex-col min-h-0"
           >
             <Suspense fallback={<ModuleLoadingFallback title={`Loading ${activeTab}...`} />}>
               {renderTabContent(activeTab, {
                   activeTab, setActiveTab, currentUser,
+                  counterNavigationRef: inCounterWorkspace ? counterNavigationRef : undefined,
                   isAllowed, isTenantMode, reportStatus, reportReady, reportZone, counterCart, setCounterCart, counterDraftRef, purchaseDraftIds, setPurchaseDraftIds,
                   stats, appConfig, appConfigRows, appConfigLoadError, banners, categories, subcategories, brands, products, orders, orderItems: orderItems || [], users, coupons, dataReady: hasLoadedInitialDataRef.current, loading, inventoryError,
                   offers, pincodes, homeConfig, walletTx, wallets, addresses, cart, wishlist, adminUsers, credits, deliveryBoys, deliveryCustomers,
@@ -2500,7 +2510,8 @@ export default function App({ company, isTenantMode, companySlug }) {
                 })}
             </Suspense>
           </motion.div>
-        </AnimatePresence>
+        </AnimatePresence>}
+        </WorkspaceFrame>
       </main>
 
       {/* --- Footer Status Bar --- */}

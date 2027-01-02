@@ -9,8 +9,38 @@ export const counterWorkspacePath = (pathname, segment) =>
 // Reuse named Admin routes. Nothing here writes a bill, sends a message, or grants access.
 const menu = [
   ['Master', [
-    ['Item Master', 'Products'], ['Item Main Category', 'Categories'],
-    ['Item Sub Category', 'Subcategories'], ['Brand', 'Brands'], ['Account Master', 'Accounts']
+    ['Item Master', 'Products'],
+    ['Size Master', null],
+    ['Item Unit Master', 'Units'],
+    ['Item Brand Master', 'Brands'],
+    ['Item Sub Category Master', 'Subcategories'],
+    ['Item Main Category Master', 'Categories'],
+    ['Scheme Master Amount', 'Offers'],
+    ['Counter Master', null],
+    ['Happy Hours', null],
+    ['Buy X Get Y', 'Offers'],
+    ['Branch Master', 'CompanyManagement', false, true],
+    ['Account Master', 'Accounts'],
+    ['Account Group', null],
+    ['Customer Type Master', null],
+    ['Item Rate Mapping', null],
+    ['Item Offer Discount', 'Offers'],
+    ['Item Scheme Master', 'Offers'],
+    ['CARD Scheme Master', null],
+    ['Manage Discount Brand/Party Wise', null],
+    ['Bill Type Master', null, false, true],
+    ['City Master', null, false, true],
+    ['State Master', null],
+    ['User Opening Master', null, false, true],
+    ['User Master', 'UserMaster'],
+    ['Branch Master', 'CompanyManagement'],
+    ['Department Master', 'Departments', false, true],
+    ['Series Master', null],
+    ['Sales Man Master', null],
+    ['Discount Master', 'Offers'],
+    ['Delivery Customer', 'DeliveryCustomers'],
+    ['Delivery Boy Master', 'DeliveryBoys'],
+    ['Printer Setting', null]
   ]],
   ['Sale View', [
     ['Saved Customer Bills', 'POS', true], ['Orders', 'Orders'], ['Digital Bills', 'DigitalBills']
@@ -34,7 +64,8 @@ export function getCounterHomeMenus(isAllowed) {
   if (typeof isAllowed !== 'function') return [];
   return menu.flatMap(([label, entries, direct]) => {
     if (label === 'SMS') return [{ label, unavailable: true, entries: [] }];
-    const allowed = entries.filter(([, tab]) => isAllowed(tab));
+    const canSeeMasterReference = label === 'Master' && (isAllowed('Products') || isAllowed('Accounts'));
+    const allowed = entries.filter(([, tab]) => tab ? isAllowed(tab) : canSeeMasterReference);
     return allowed.length ? [{ label, direct: Boolean(direct), entries: allowed }] : [];
   });
 }
