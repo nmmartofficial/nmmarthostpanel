@@ -148,3 +148,16 @@
  .studio-details-footer button{min-height:40px}
  .studio-details-footer [role="status"]{overflow-wrap:anywhere}
 }
+
+/* Compact phone release review. Keep the existing desktop review layout. */
+.studio-compact-publish{display:none}
+@media(max-width:767px){
+ .studio-compact-publish{display:grid;gap:.55rem}
+ .studio-publish-desktop-heading{display:none}
+ .studio-publish-center:not([data-show-preview="true"]) .studio-publish-grid>.studio-app-preview{display:none}
+ .studio-publish-center .studio-publish-grid{gap:.65rem}
+ .studio-compact-publish summary{list-style:none}
+ .studio-compact-publish summary::-webkit-details-marker{display:none}
+ .studio-compact-publish summary::after{content:"+";margin-left:auto;color:#2549ab}
+ .studio-compact-publish details[open] summary::after{content:"−"}
+}

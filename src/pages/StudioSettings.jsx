@@ -253,6 +253,11 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
     load();
     return ()=>{active=false;};
   },[tenant,company,reload]);
+  function previewRevision(item){
+    if(dirty&&!window.confirm('Replace unsaved edits with this preview?'))return;
+    setValue(hydrate(item,space.live));
+    setStatus('Previewing revision '+item.revision+'; not published');
+  }
   async function save(action){
     if(action==='publish' && (invalid||reviewBlocker)){
       select(publishSection);
@@ -306,7 +311,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
             mobileScroll.current?.scrollTo({top:0});
             mobileScroll.current?.querySelector('.studio-mobile-intro h4')?.focus({preventScroll:true});
           }}><ArrowLeft size={18} aria-hidden="true"/> All tools</button>
-          <h4 ref={mobileHeading} tabIndex={-1}>{section}</h4>
+          <h4 ref={mobileHeading} tabIndex={-1}>{section===publishSection?'Publish Center':section}</h4>
           {v && (section==='Home layout' || (active && section!==publishSection)) &&
             <button type="button" className="studio-mobile-preview-toggle" aria-pressed={mobilePreview}
               onClick={()=>{
@@ -336,7 +341,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         {notificationCenter&&engagementReady&&<CustomerNotificationCenter key={tenant+':'+company} tenant={tenant} company={company}/>}
         {section===hoursSection&&!hoursReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Store hours are not connected to this backend yet.</p>}
         {v&&section===publishSection&&<>
-          <StudioPublishCheck config={v} issues={issues} dirty={dirty} revision={space.live.revision} draftExists={Boolean(space.draft)} onOpenTool={select} />
+          <StudioPublishCheck config={v} issues={issues} dirty={dirty} revision={space.live.revision} draftExists={Boolean(space.draft)} live={hydrate(space.live,space.live)} history={space.history.map(row=>row.config).filter(Boolean)} onPreviewVersion={previewRevision} busy={busy} onOpenTool={select} />
           <StudioCustomerSync key={JSON.stringify([tenant,company,space.live.revision,reload])} tenant={tenant} company={company} published={space.live} />
         </>}
         {v && active && section!==publishSection && <div className="studio-tool-editor">
@@ -369,10 +374,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
               <h4 className="font-bold">Version history</h4>
               <p>Preview a snapshot, then Publish to restore it as a new revision. Home layout saves separately.</p>
               {[space.live,...space.history.map(row=>row.config)].map(item=>
-                <button type="button" key={item.revision} className="w-full text-left border rounded-xl p-3" onClick={()=>{
-                  if(dirty&&!window.confirm('Replace unsaved edits with this preview?'))return;
-                  setValue(hydrate(item,space.live));setStatus('Previewing revision '+item.revision);
-                }}>Preview revision {item.revision} {item===space.live?'· Live':''} · {item.home.title}</button>)}
+                <button type="button" key={item.revision} className="w-full text-left border rounded-xl p-3" onClick={()=>previewRevision(item)}>Preview revision {item.revision} {item===space.live?'· Live':''} · {item.home.title}</button>)}
               <p className="text-xs">Last 30 previous releases. Switch tools to inspect individual settings.</p>
               <p>{v.tools.maintenance?'Maintenance':'Open'} · {v.tools.checkout?'Orders enabled':'Orders paused'} · Minimum ₹{v.tools.minimum} · Delivery ₹{v.tools.fee}</p>
             </div>}
@@ -384,7 +386,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         {active && v && <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="studio-secondary rounded-lg px-4 py-2 border disabled:opacity-50" disabled={busy||!dirty||!!invalid} onClick={()=>save('draft')}>Save draft</button>
           {section!==publishSection && <button type="button" className="studio-secondary rounded-lg px-4 py-2 border" disabled={busy} onClick={()=>select(publishSection)}>Review publish</button>}
-          <button type="button" className="studio-publish rounded-lg px-4 py-2 bg-slate-900 text-white disabled:opacity-50" disabled={busy||(!dirty&&!space.draft)||!!invalid||!!reviewBlocker} onClick={()=>save('publish')}>Publish</button>
+          <button type="button" className="studio-publish rounded-lg px-4 py-2 bg-slate-900 text-white disabled:opacity-50" disabled={busy||(!dirty&&!space.draft)||!!invalid||!!reviewBlocker} onClick={()=>save('publish')}>{section===publishSection?'Publish all changes':'Publish'}</button>
           {space.draft && <button type="button" className="underline" disabled={busy} onClick={()=>save('discard')}>Discard draft</button>}
         </div>}
         <div className="flex flex-wrap gap-3 text-xs">
