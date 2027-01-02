@@ -128,7 +128,9 @@ export default function AppConfigView({
     }
   };
 
-  if (!dataReady || appConfigLoadError) {
+  // Studio has its own scoped workspace request and can open independently
+  // of the larger company configuration load.
+  if ((!dataReady || appConfigLoadError) && !showStudio) {
     return (
       <div className="max-w-3xl rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900" role="status">
         {appConfigLoadError
