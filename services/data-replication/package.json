@@ -1,0 +1,7 @@
+{
+  "name": "nm-mart-data-replication",
+  "private": true,
+  "type": "module",
+  "scripts": {"start": "node scheduler.mjs", "check": "node worker.mjs", "test": "node --test *.test.mjs"},
+  "dependencies": {"pg": "8.23.0"}
+}

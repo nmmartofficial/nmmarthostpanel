@@ -1,0 +1,10 @@
+services:
+  backend-control:
+    environment:
+      SYNC_STATUS_FILE: /sync-status/status.json
+    volumes:
+      - replication-status:/sync-status:ro
+volumes:
+  replication-status:
+    external: true
+    name: nm-replication-status

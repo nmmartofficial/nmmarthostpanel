@@ -1,0 +1,13 @@
+# Copy to .env privately on the backend host. Never commit credentials.
+SOURCE_DATABASE_URL=
+TARGET_DATABASE_URL=
+SYNC_SCHEMAS=public,nm_settlement,nm_credit,nm_order_history,nm_shortage
+SYNC_APPLY=false
+SYNC_INTERVAL_SECONDS=900
+SYNC_STORAGE_ENABLED=false
+SOURCE_STORAGE_URL=
+TARGET_STORAGE_URL=
+SOURCE_STORAGE_KEY=
+TARGET_STORAGE_KEY=
+SYNC_STORAGE_BUCKETS=
+SYNC_MAX_FILE_BYTES=52428800
