@@ -38,7 +38,7 @@ export default function CounterHome({ currentUser, isAllowed, activeTab, counter
               type="button" aria-current={activeTab === entries[0][1] && label !== "Exit" ? "page" : undefined} onClick={() => open(entries[0])}>{label}</button>
           );
           return (
-            <div key={label} className="counter-home-group"
+            <div key={label} className={label === "Master" ? "counter-home-group counter-home-master-group" : "counter-home-group"}
               onBlur={(event) => {
                 if (!event.currentTarget.contains(event.relatedTarget)) setOpenMenu(value => value === label ? null : value);
               }}
@@ -51,7 +51,7 @@ export default function CounterHome({ currentUser, isAllowed, activeTab, counter
               <button type="button" aria-expanded={openMenu === label} onClick={() => setOpenMenu(openMenu === label ? null : label)}>
                 {label}
               </button>
-              {openMenu === label && <ul aria-label={label + ' options'}>
+              {openMenu === label && <ul aria-label={label + ' options'} className={label === "Master" ? "counter-home-master-grid" : undefined}>
                 {entries.map((entry, index) => <li key={entry[0] + index} className={entry[3] ? 'counter-home-menu-divider' : undefined}>
                   <button type="button" disabled={!entry[1]} title={!entry[1] ? 'Module not connected' : undefined}
                     onClick={() => open(entry)}>{entry[0]}{!entry[1] && <small>Not connected</small>}</button>

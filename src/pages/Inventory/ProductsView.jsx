@@ -18,6 +18,9 @@ import BulkProductEntry from './BulkProductEntry';
 import CounterDialog from '../../features/pos/components/CounterDialog';
 import {canReadProductCosts} from '../../utils/productCostPrivacy';
 import { ProductPicture, ProductPhotoPreview } from './ProductPhotoPreview.jsx';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { COUNTER_HOME_QUERY, counterWorkspacePath, isCounterHome } from '../../features/pos/counterHome.js';
+import CounterItemMaster from './CounterItemMaster.jsx';
 
 // --- Validation Helpers
 const validatePercent = (value) => {
@@ -219,6 +222,20 @@ const newProductDraft = (unit, barcode = '') => ({
 });
 
 export default function ProductsView({ products = [], categories = [], brands = [], subcategories = [], units = [], filter, uploadImage, fetchInitialData, setLoading, createOnly = false, initialBarcode = '', onCloseCreate, canCreate = false, currentUser }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const compactCounter = !createOnly && isCounterHome(location.search);
+  const [counterSelectedId, setCounterSelectedId] = useState(null);
+  const [photoStatus, setPhotoStatus] = useState('');
+  const getCounterPageSize = () => typeof window === 'undefined' ? 12 : Math.max(4, Math.min(28,
+    Math.floor((window.innerHeight - (window.innerWidth <= 650 ? 420 : 315)) / 27)));
+  const [counterPageSize, setCounterPageSize] = useState(getCounterPageSize);
+  useEffect(() => {
+    if (!compactCounter) return undefined;
+    const update = () => setCounterPageSize(getCounterPageSize());
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [compactCounter]);
   const showCosts=canReadProductCosts(currentUser);
   const [isBulkMode, setIsBulkMode] = useState(() => {
     try {
@@ -485,19 +502,30 @@ export default function ProductsView({ products = [], categories = [], brands = 
     return list.filter(p => {
       const searchLower = (searchTerm || '').toLowerCase();
       const name = (p.itname || p.name || '').toLowerCase();
-      const bcode = (p.barcode || '').toLowerCase();
-      const hsn = (p.hsncode || p.hsn_code || '').toLowerCase();
+      const bcode = String(p.barcode || '').toLowerCase();
+      const hsn = String(p.hsncode || p.hsn_code || '').toLowerCase();
+      const code = String(p.item_code ?? p.sku ?? '').toLowerCase();
+      if (compactCounter && photoStatus) {
+        const hasPhoto = [p.picture, p.image_url, p.imagename].some(source=>Boolean(resolveProductImageUrl(source)));
+        if ((photoStatus === 'yes') !== hasPhoto) return false;
+      }
 
       return (
         name.includes(searchLower) ||
         bcode.includes(searchLower) ||
+        code.includes(searchLower) ||
         hsn.includes(searchLower)
       );
     });
-  }, [products, filter, searchTerm, showTrash, selectedCategoryId, selectedSubcategoryId]);
+  }, [products, filter, searchTerm, showTrash, selectedCategoryId, selectedSubcategoryId, compactCounter, photoStatus]);
 
   const totalPages = Math.ceil(filteredProducts.length / rowsPerPage);
   const paginatedProducts = filteredProducts.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
+  const counterPages = Math.ceil(filteredProducts.length / counterPageSize);
+  const counterPage = Math.min(currentPage, Math.max(1,counterPages));
+  const counterProducts = compactCounter
+    ? filteredProducts.slice((counterPage - 1) * counterPageSize, counterPage * counterPageSize) : [];
+  const selectedCounterProduct = counterProducts.find(product => String(product.id) === String(counterSelectedId));
 
   // Generate barcodes when label or quantity changes
   useEffect(() => {
@@ -854,6 +882,113 @@ export default function ProductsView({ products = [], categories = [], brands = 
     }
   };
 
+  const openNewItem = () => {
+    setEditingProduct(null);
+    setFormData(newProductDraft(activeUnitOptions[0]?.value || (units.length === 0 ? 'Nos' : '')));
+    setShowForm(true);
+  };
+  const openItemEdit = (product) => {
+
+    setEditingProduct(product);
+    // Pre-fill form data with proper category/subcategory/brand fields
+    let prefilledData = {
+      ...product,
+      stock: getCurrentStock(product),
+      opstock: getCurrentStock(product),
+      category: product.itc || product.category_name || product.category || '',
+      subcategory: product.subcategory_name || product.subcategory || '',
+      brand: resolveBrandName(product) === '—' ? '' : resolveBrandName(product),
+      unit: product.unitcode || product.unit_name || 'Nos'
+    };
+
+    const matchingCategory = resolveCategoryId(prefilledData);
+    if (matchingCategory) {
+      prefilledData.category_id = matchingCategory.id;
+      prefilledData.category_name = matchingCategory.name;
+      prefilledData.category = matchingCategory.name;
+      prefilledData.itc = matchingCategory.name;
+    }
+
+    const matchingSubCategory = resolveSubcategoryId(prefilledData);
+    if (matchingSubCategory) {
+      prefilledData.subcategory_id = matchingSubCategory.id;
+      prefilledData.subcategory_name = matchingSubCategory.name;
+      prefilledData.subcategory = matchingSubCategory.name;
+    }
+
+    const matchingBrand = resolveBrandId(prefilledData);
+    if (matchingBrand) {
+      prefilledData.brand_id = matchingBrand.id;
+      prefilledData.brand_name = matchingBrand.name;
+      prefilledData.brandcode = matchingBrand.name;
+      prefilledData.brand = matchingBrand.name;
+    }
+
+    // Ensure internal state consistency
+    prefilledData = resolveFormSubcategory(prefilledData);
+
+    setFormData(prefilledData);
+    setShowForm(true);
+  };
+  const softDeleteItem = async (product) => {
+    const productName = itemMasterStoredValues(product).name;
+    if (!window.confirm(`Delete ${productName}? (yaha se delete = Supabase me soft delete, Recycle Bin se restore kar sakte ho)`)) return;
+    try {
+      const res = await handleERPAction(DB_SCHEMA.PRODUCTS.table, ACTION_TYPES.DELETE, { id: product.id });
+      if (!res.success) throw new Error(res.error || 'Unknown delete error');
+      // Force = true, silent=false, includeDeleted as per current showTrash
+      await fetchInitialData(true, false, { productsIncludeDeleted: showTrash });
+      toast?.success ? toast.success(`${productName} moved to Recycle Bin`) : null;
+    } catch (e) {
+      console.error('Product delete failed:', e);
+      alert(`Delete failed: ${e.message}`);
+    }
+  };
+  const restoreItem = async (product) => {
+    const productName = itemMasterStoredValues(product).name;
+    if (!window.confirm(`Restore ${productName}?`)) return;
+    try {
+      await dbSync.update(DB_SCHEMA.PRODUCTS.table, product.id, { is_active: true });
+      // Force re-fetch with includeDeleted because we're in Trash view
+      await fetchInitialData(true, false, { productsIncludeDeleted: true });
+      toast?.success ? toast.success(`${productName} restored!`) : null;
+    } catch (e) {
+      console.error('Restore failed:', e);
+      alert(`Restore failed: ${e.message}`);
+    }
+  };
+  const setProductStatusView = async (next) => {
+    setShowTrash(next);
+    if (compactCounter) { setCurrentPage(1); setCounterSelectedId(null); }
+    try { await fetchInitialData(true, false, { productsIncludeDeleted: next }); } catch { /* Existing list remains visible. */ }
+  };
+  const productImport = (buttonText) => <ExcelUpload
+    tableKey="PRODUCTS" buttonText={buttonText} uniqueField="barcode"
+    processData={(data) => processProductImportData(data, brands || [])}
+    onSuccess={async (_data, msg) => {
+      try { await fetchInitialData(true, compactCounter, { productsIncludeDeleted: showTrash }); }
+      catch (error) {
+        console.warn('post-import refresh failed:', error);
+        if (!compactCounter) window.location.reload();
+      }
+      toast.success(msg || "Import complete");
+    }}
+  />;
+  const exportCounterItems = async (byCode) => {
+    const code = row => String(row.item_code ?? row.barcode ?? row.sku ?? '');
+    const rows = byCode ? [...filteredProducts].sort((a,b)=>code(a).localeCompare(code(b),'en',{numeric:true})) : filteredProducts;
+    const data=rows.map(product=>{
+      const display=itemMasterStoredValues(product);
+      return { 'Item Name': display.name, 'Item Code': code(product), 'Barcode': String(product.barcode ?? ''),
+        'HSN Code': display.hsn, 'MRP': product.mrp ?? null, 'Item Rate': product.sale_rate ?? product.onlinerate ?? null,
+        'GST %': display.gst, 'Disc %': display.discount, 'Min Stock': product.low_stock_threshold ?? null, 'Stock': display.stock };
+    });
+    try {
+      const { exportToExcel } = await import('../../erpController');
+      await exportToExcel(data, byCode ? 'POS_Items_By_Code' : 'POS_Item_Master');
+    } catch { toast.error('Could not export items. Try again.'); }
+  };
+
   const productForm = (
                 <form onSubmit={handleSubmit} className="space-y-8">
                   {saveError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-800">{saveError}</p>}
@@ -1110,7 +1245,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
     </CounterDialog>
   ) : null;
 
-  if (isBulkMode) {
+  if (isBulkMode && !compactCounter) {
     return (
       <BulkProductEntry
         currentUser={currentUser}
@@ -1126,7 +1261,22 @@ export default function ProductsView({ products = [], categories = [], brands = 
   }
 
   return (
-    <div className="flex flex-col space-y-4">
+    <div className={compactCounter ? "counter-items-root" : "flex flex-col space-y-4"}>
+      {compactCounter ? <CounterItemMaster
+        products={counterProducts} selected={selectedCounterProduct} select={setCounterSelectedId}
+        searchTerm={searchTerm} setSearchTerm={value=>{setSearchTerm(value);setCurrentPage(1);}}
+        categories={categories} category={selectedCategoryId}
+        setCategory={value=>{setSelectedCategoryId(value);setSelectedSubcategoryId('');setCurrentPage(1);}}
+        subcategories={selectedCategoryId ? availableSubcategories : subcategories} subcategory={selectedSubcategoryId}
+        setSubcategory={value=>{setSelectedSubcategoryId(value);setCurrentPage(1);}}
+        photo={photoStatus} setPhoto={value=>{setPhotoStatus(value);setCurrentPage(1);}}
+        inactive={showTrash} setInactive={setProductStatusView}
+        create={openNewItem} edit={openItemEdit} barcode={setBarcodeToPrint}
+        remove={softDeleteItem} restore={restoreItem} exportRows={exportCounterItems}
+        importControl={productImport("Import")}
+        exit={()=>navigate(counterWorkspacePath(location.pathname,'dashboard')+COUNTER_HOME_QUERY,{replace:true})}
+        page={counterPage} pages={counterPages} setPage={setCurrentPage} total={filteredProducts.length}
+      /> : <>
       {/* Header matching Screenshot 1 */}
       <div className="flex flex-col gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex-shrink-0">
         <div className="flex flex-col md:flex-row gap-4 justify-between items-center">
@@ -1366,18 +1516,7 @@ export default function ProductsView({ products = [], categories = [], brands = 
                       {showTrash ? (
                         <>
                           <button 
-                            onClick={async () => {
-                              if (!window.confirm(`Restore ${productName}?`)) return;
-                              try {
-                                await dbSync.update(DB_SCHEMA.PRODUCTS.table, product.id, { is_active: true });
-                                // Force re-fetch with includeDeleted because we're in Trash view
-                                await fetchInitialData(true, false, { productsIncludeDeleted: true });
-                                toast?.success ? toast.success(`${productName} restored!`) : null;
-                              } catch (e) {
-                                console.error('Restore failed:', e);
-                                alert(`Restore failed: ${e.message}`);
-                              }
-                            }}
+                            onClick={() => void restoreItem(product)}
                             className="p-1.5 text-green-600 hover:bg-green-50 rounded-md transition-all"
                             title="Restore"
                           >
@@ -1432,67 +1571,14 @@ export default function ProductsView({ products = [], categories = [], brands = 
                             <RefreshCw size={14} />
                           </button>
                           <button 
-                            onClick={() => { 
-                              setEditingProduct(product); 
-                              // Pre-fill form data with proper category/subcategory/brand fields
-                              let prefilledData = {
-                                ...product,
-                                stock: getCurrentStock(product),
-                                opstock: getCurrentStock(product),
-                                category: product.itc || product.category_name || product.category || '',
-                                subcategory: product.subcategory_name || product.subcategory || '',
-                                brand: resolveBrandName(product) === '—' ? '' : resolveBrandName(product),
-                                unit: product.unitcode || product.unit_name || 'Nos'
-                              };
-
-                              const matchingCategory = resolveCategoryId(prefilledData);
-                              if (matchingCategory) {
-                                prefilledData.category_id = matchingCategory.id;
-                                prefilledData.category_name = matchingCategory.name;
-                                prefilledData.category = matchingCategory.name;
-                                prefilledData.itc = matchingCategory.name;
-                              }
-
-                              const matchingSubCategory = resolveSubcategoryId(prefilledData);
-                              if (matchingSubCategory) {
-                                prefilledData.subcategory_id = matchingSubCategory.id;
-                                prefilledData.subcategory_name = matchingSubCategory.name;
-                                prefilledData.subcategory = matchingSubCategory.name;
-                              }
-
-                              const matchingBrand = resolveBrandId(prefilledData);
-                              if (matchingBrand) {
-                                prefilledData.brand_id = matchingBrand.id;
-                                prefilledData.brand_name = matchingBrand.name;
-                                prefilledData.brandcode = matchingBrand.name;
-                                prefilledData.brand = matchingBrand.name;
-                              }
-
-                              // Ensure internal state consistency
-                              prefilledData = resolveFormSubcategory(prefilledData);
-
-                              setFormData(prefilledData);
-                              setShowForm(true); 
-                            }}
+                            onClick={() => openItemEdit(product)}
                             className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-all"
                             title="Edit"
                           >
                             <Edit2 size={14} />
                           </button>
                           <button 
-                            onClick={async () => {
-                              if (!window.confirm(`Delete ${productName}? (yaha se delete = Supabase me soft delete, Recycle Bin se restore kar sakte ho)`)) return;
-                              try {
-                                const res = await handleERPAction(DB_SCHEMA.PRODUCTS.table, ACTION_TYPES.DELETE, { id: product.id });
-                                if (!res.success) throw new Error(res.error || 'Unknown delete error');
-                                // Force = true, silent=false, includeDeleted as per current showTrash
-                                await fetchInitialData(true, false, { productsIncludeDeleted: showTrash });
-                                toast?.success ? toast.success(`${productName} moved to Recycle Bin`) : null;
-                              } catch (e) {
-                                console.error('Product delete failed:', e);
-                                alert(`Delete failed: ${e.message}`);
-                              }
-                            }}
+                            onClick={() => void softDeleteItem(product)}
                             className="p-1.5 text-red-500 hover:bg-red-50 rounded-md transition-all"
                             title="Delete (soft delete, can restore)"
                           >
@@ -1570,6 +1656,8 @@ export default function ProductsView({ products = [], categories = [], brands = 
         </div>
       </div>
 
+
+      </>}
 
       <AnimatePresence>
         {showForm && (
