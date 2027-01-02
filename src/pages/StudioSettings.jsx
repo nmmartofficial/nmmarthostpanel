@@ -1,4 +1,5 @@
 import './studioWorkspace.css';
+import SmartCommerceControls from './SmartCommerceControls';
 import RealAppPreview from './RealAppPreview';
 import StudioCustomerSync from './StudioCustomerSync';
 import CustomerNotificationCenter from './CustomerNotificationCenter';
@@ -295,7 +296,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
   const needsEngagement=notificationCenter || engagementSections.includes(section);
   const engagementReady=Boolean(space?.live?.engagement);
   const hoursReady=Boolean(space?.live?.store_hours);
-  const active=section!==sections[0] && section!=='Home layout' && !notificationCenter &&
+  const active=section!==sections[0] && section!=='Home layout' && section!=='Smart Commerce Tools' && !notificationCenter &&
     (!needsEngagement || engagementReady) && (section!==hoursSection || hoursReady);
   const hydrate=(source,live)=>({...source,design:source.design||designDefaults,shopping:source.shopping||shoppingDefaults,
     engagement:source.engagement||engagementDefaults,store_hours:source.store_hours||live?.store_hours||storeHoursDefaults});
@@ -351,7 +352,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         <div className="studio-tool-list">
           {[
             [['Design management', designSections], ['Store operations & publishing',[hoursSection,publishSection]]],
-            [['Shopping experience', shoppingSections], ['Customer experience', [...engagementSections,'Customer Notification Center']]],
+            [['Shopping experience', [...shoppingSections,'Smart Commerce Tools']], ['Customer experience', [...engagementSections,'Customer Notification Center']]],
             [['App Studio', sections.slice(1)]],
           ].map((column,index)=><div key={index} className="studio-tool-column">
           {column.map(([label, tools])=><div key={label}>
@@ -384,6 +385,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
           {section==='Home layout'&&v&&<RealAppPreview config={v} section={section} layout={layoutPreview}/>}
         </div>
         {needsEngagement&&!engagementReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Not connected yet. This tool needs an AppHost database update before it can save or send anything.</p>}
+        {section==='Smart Commerce Tools'&&<SmartCommerceControls key={tenant+':'+company} tenant={tenant} company={company}/>}
         {notificationCenter&&engagementReady&&<CustomerNotificationCenter key={tenant+':'+company} tenant={tenant} company={company}/>}
         {section===hoursSection&&!hoursReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Store hours are not connected to this backend yet.</p>}
         {v&&section===publishSection&&<>
