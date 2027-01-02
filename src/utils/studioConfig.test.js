@@ -69,8 +69,14 @@ test('Studio RPC isolation, validation and revision guards',async()=>{
     await assert.rejects(run('read',null,null,null),/permission denied/);
     await db.exec('reset role');
     await db.exec(readFileSync('qa/studio-design.sql','utf8'));
+    await db.exec(readFileSync('ops/sql/studio_installed_icon_source.sql','utf8'));
     await db.exec('set role authenticated');
     const base=await read();
+    const iconCheck=await db.query(
+      "select valid_studio_design($1::jsonb) as good, valid_studio_design($2::jsonb) as bad",
+      [JSON.stringify({...base.design,launcherLogo:'https://example.com/icon.png'}),
+       JSON.stringify({...base.design,launcherLogo:'javascript:bad'})]);
+    assert.deepEqual(iconCheck.rows[0],{good:true,bad:false});
     assert.deepEqual(base.design,JSON.parse(readFileSync('src/pages/studioDesign.json','utf8')));
     const design={...base.design,festOn:true,bannerOn:true,bannerStart:'2090-01-01T00:00',bannerEnd:'2090-01-02T00:00',columns:5,splash:true};
     for(const patch of [{nav:[]},{slides:[{title:'Offer',image:'',link:'//unsafe'}]},{gap:99},{bannerEnd:''},{logo:'javascript:bad'}]){

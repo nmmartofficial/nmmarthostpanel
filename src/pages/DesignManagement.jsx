@@ -14,6 +14,7 @@ const palettes={Diwali:['#842146','#FFD36E'],Holi:['#6825A3','#80F5CF'],'Indepen
 const imageOK=url=>!url||/^https:\/\/[a-zA-Z0-9.-]+(\/\S*)?$/.test(url);
 const input='block w-full min-w-0 mt-1 border rounded-lg p-2 text-sm bg-white';
 export function designProblem(d){
+  if(d.launcherLogo && !imageOK(d.launcherLogo))return 'Installed app icon · Use an HTTPS image URL';
   const appearanceProblem=homeAppearanceProblem(d.homeAppearance);
   if(appearanceProblem)return appearanceProblem;
   const androidProblem=androidDisplayProblem(d.androidDisplay);
@@ -38,15 +39,16 @@ function move(list,i,delta){
   copy.splice(i+delta,0,...copy.splice(i,1));
   return copy;
 }
-function Media({value,onChange,uploadImage,label,onPreview}){
+function Media({value,onChange,uploadImage,label,onPreview,launcher=false}){
   const [message,set]=useState(''),[preview,setPreview]=useState('');
   useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview);},[preview]);
   async function upload(e){
     const file=e.target.files?.[0];
     e.target.value='';
     if(!file)return;
-    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5*1024*1024){
-      set('Choose a PNG, JPEG or WebP up to 5 MB.');return;
+    const types=launcher?['image/png','image/jpeg']:['image/png','image/jpeg','image/webp'];
+    if(!types.includes(file.type)||file.size>5*1024*1024){
+      set(launcher?'Choose a PNG or JPEG up to 5 MB.':'Choose a PNG, JPEG or WebP up to 5 MB.');return;
     }
     const local=URL.createObjectURL(file);
     setPreview(local);onPreview?.(local);
@@ -61,7 +63,7 @@ function Media({value,onChange,uploadImage,label,onPreview}){
   return <div className="space-y-2">
     <label className="block text-xs">{label}<input className={input} type="text" placeholder="https://…" value={value} maxLength={1024}
       onChange={e=>{setPreview('');onPreview?.('');set('');onChange(e.target.value);}}/></label>
-    {uploadImage&&<input className="w-full text-xs" type="file" aria-label={'Upload '+label} accept="image/png,image/jpeg,image/webp" onChange={upload}/>}
+    {uploadImage&&<input className="w-full text-xs" type="file" aria-label={'Upload '+label} accept={launcher?'image/png,image/jpeg':'image/png,image/jpeg,image/webp'} onChange={upload}/>}
     {image&&<img src={image} alt={label+' preview'} className="h-24 w-24 object-contain rounded-lg border bg-white"/>}
     <small role="status">{message}</small>
   </div>;
@@ -92,6 +94,9 @@ export function DesignControls({section,d,edit,uploadImage:canUpload,tenant,comp
     {section==='App Logo & Branding'&&<div className="space-y-4">
       <section className="space-y-2 rounded-xl border p-3">
         <h5 className="font-semibold">1. Installed app icon</h5>
+        <Media launcher value={d.launcherLogo||''} label="Upload home-screen icon for next Android build" uploadImage={uploadImage}
+          onChange={launcherLogo=>patch({launcherLogo,launcherIcon:'Default'})}/>
+        <p className="text-xs text-slate-600">Upload a square, high-resolution PNG. This image is used when preparing the next APK or AAB. Publishing settings alone cannot replace the installed icon.</p>
         <label className="block text-xs">Android icon preset<select className={input} value={d.launcherIcon||'Default'}
           onChange={e=>patch({launcherIcon:e.target.value})}><option>Default</option><option>Cart</option></select></label>
         <div className="flex gap-3">
@@ -115,7 +120,7 @@ export function DesignControls({section,d,edit,uploadImage:canUpload,tenant,comp
           <label key={key} className="block text-xs">{label} · {header[key]??fallback}px
             <input className="w-full" type="range" min={min} max={max} value={header[key]??fallback} onChange={e=>headerPatch({[key]:Number(e.target.value)})}/></label>)}
       </section>
-      <button type="button" className="rounded-lg border px-3 py-2" onClick={()=>patch({launcherIcon:'Default',splash:false,logo:'',background:'#076B58',animation:'Fade',duration:2,
+      <button type="button" className="rounded-lg border px-3 py-2" onClick={()=>patch({launcherIcon:'Default',launcherLogo:'',splash:false,logo:'',background:'#076B58',animation:'Fade',duration:2,
         androidDisplay:{...display,version:1,header:{...header,logo:'',logoSize:48,offsetX:0,offsetY:0}}})}>Reset branding to default</button>
       <p className="text-xs text-slate-600">Save draft and publish to apply. The first Android system splash is bundled with the app.</p>
     </div>}
