@@ -18,7 +18,7 @@ const notices={
 const normalize = v=>String(v ?? '').trim().toLowerCase();
 const active = row=>row.is_deleted !== true && !['false','inactive','0'].includes(normalize(row.is_active));
 
-function ProductLookup({label,catalog,value,onSelect}) {
+export function ProductLookup({label,catalog,value,onSelect}) {
   const [query,setQuery]=useState('');
   const [open,setOpen]=useState(false);
   const field=useId();

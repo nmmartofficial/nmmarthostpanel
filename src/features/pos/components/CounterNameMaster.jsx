@@ -3,12 +3,13 @@ import { FilePlus2, FolderSearch, LogOut, Pencil, Trash2 } from 'lucide-react';
 import { counterUnitActive } from './counterUnitMaster.js';
 import './counterNameMaster.css';
 
-export default function CounterNameMaster({title,column,secondColumn,print=false,hideDelete=false,rows=[],canManage=false,onClose,onSave,onDelete,unavailable}) {
+export default function CounterNameMaster({title,column,secondColumn,recordLabel="Unit",printerMetadata=false,print=false,hideDelete=false,rows=[],canManage=false,onClose,onSave,onDelete,unavailable}) {
   const dialog=useRef(null), search=useRef(null), nameInput=useRef(null), locked=useRef(false);
   const titleId=useId();
   const [query,setQuery]=useState(''), [chosen,setChosen]=useState(null), [editor,setEditor]=useState(null);
   const [value,setValue]=useState(''), [busy,setBusy]=useState(false), [error,setError]=useState('');
   const [feedback,setFeedback]=useState('');
+  const [printerLabel,setPrinterLabel]=useState('');
   const shown=rows.filter(row=>counterUnitActive(row) && String(row.name||'').toLowerCase().includes(query.trim().toLowerCase()));
   const selected=shown.find(row=>String(row.id)===String(chosen)) ?? shown[0];
   useEffect(()=>{
@@ -24,16 +25,16 @@ export default function CounterNameMaster({title,column,secondColumn,print=false
   };
   const start=(kind,row=null)=>{
     if (!canManage || locked.current || kind!=='new' && !row) return;
-    setError('');setFeedback('');setValue(row?.name || '');setEditor({kind,row});
+    setError('');setFeedback('');setValue(row?.name || '');setPrinterLabel(row?.printer_to || '');setEditor({kind,row});
   };
   const run=async event=>{
     event.preventDefault();
     if (!canManage || !editor || locked.current) return;
     locked.current=true;setBusy(true);setError('');
     try {
-      const row=editor.kind==='delete' ? await onDelete(editor.row) : await onSave(value,editor.row);
+      const row=editor.kind==='delete' ? await onDelete(editor.row) : await onSave(value,editor.row,printerLabel);
       if (editor.kind!=='delete') {setQuery('');setChosen(row.id);}
-      setFeedback(editor.kind==='delete'?'Unit deactivated.':'Unit saved.');setEditor(null);
+      setFeedback(editor.kind==='delete'?recordLabel+' deactivated.':recordLabel+' saved.');setEditor(null);
     } catch(failure) {setError(failure?.message || 'Could not save. Check the list before retrying.');}
     finally {locked.current=false;setBusy(false);}
   };
@@ -59,12 +60,16 @@ export default function CounterNameMaster({title,column,secondColumn,print=false
               onDoubleClick={()=>start('edit',row)}>{row.name}</button></td>{secondColumn && <td>{row.printer_to || ""}</td>}
           </tr>)}</tbody>
         </table>
-        {!shown.length && !unavailable && <p role="status">{query ? 'No matching units.' : 'No units to show.'}</p>}
+        {!shown.length && !unavailable && <p role="status">{query ? 'No matching units.' : 'No records to show.'}</p>}
       </div>
       {editor && <form className="counter-name-editor" onSubmit={run}>
-        <h3>{editor.kind==='new'?'New Unit':editor.kind==='edit'?'Edit Unit':'Deactivate Unit'}</h3>
-        {editor.kind==='delete' ? <p>Deactivate {editor.row.name}? Existing products and bills will not be changed.</p>
+        <h3>{(editor.kind==='new'?'New ':editor.kind==='edit'?'Edit ':'Deactivate ')+recordLabel}</h3>
+        {editor.kind==='delete' ? <p>Deactivate {editor.row.name}? Existing bills will not be changed.</p>
           : <label>{column}<input ref={nameInput} value={value} onChange={e=>setValue(e.target.value)} required maxLength={40} disabled={busy} /></label>}
+        {printerMetadata && editor.kind!=='delete' && <label>Printer To (label only)
+          <input value={printerLabel} onChange={event=>setPrinterLabel(event.target.value)} maxLength={120} disabled={busy} />
+          <small>This does not select a Windows printer or send print jobs.</small>
+        </label>}
         {error && <p role="alert">{error}</p>}
         <div><button disabled={busy} type="submit">{busy?'Saving…':editor.kind==='delete'?'Deactivate':'Save'}</button>
           <button disabled={busy} type="button" onClick={close}>Cancel</button></div>

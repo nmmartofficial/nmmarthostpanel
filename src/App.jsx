@@ -260,6 +260,7 @@ const CounterBranchMaster = React.lazy(() => import('./features/pos/components/C
 const CounterCustomerTypeMaster = React.lazy(() => import('./features/pos/components/CounterMasterRoutes.jsx').then(m=>({default:m.CounterCustomerTypeMaster})));
 const CounterAccountDialog = React.lazy(() => import('./features/pos/components/CounterDialog.jsx'));
 const CounterPromotionMaster = React.lazy(() => import('./features/pos/components/CounterPromotionMaster.jsx'));
+const CounterRateMappingMaster = React.lazy(() => import('./features/pos/components/CounterRateMappingMaster.jsx'));
 import { useAuthContext } from './context';
 
 // --- Global Constants ---
@@ -8304,7 +8305,7 @@ function renderTabContent(activeTab, props) {
     case 'CounterMaster': return props.inCounterWorkspace ? <CounterRegisterMaster {...props} /> : <UnderDevelopmentView title="Counter Master" />;
     case 'BranchMaster': return props.inCounterWorkspace ? <CounterBranchMaster {...props} /> : <UnderDevelopmentView title="Branch Master" />;
     case 'CustomerTypeMaster': return props.inCounterWorkspace ? <CounterCustomerTypeMaster {...props} /> : <UnderDevelopmentView title="Customer Type Master" />;
-    case 'ItemRateMapping': return props.inCounterWorkspace ? <CounterPromotionMaster kind="mapping" {...props} /> : <UnderDevelopmentView title="Item Rate Mapping" />;
+    case 'ItemRateMapping': return props.inCounterWorkspace ? <CounterRateMappingMaster {...props} /> : <UnderDevelopmentView title="Item Rate Mapping" />;
     case 'SchemeAmount': return props.inCounterWorkspace ? <CounterPromotionMaster kind="scheme" {...props} /> : <UnderDevelopmentView title="Scheme Master Amount" />;
     case 'HappyHours': return props.inCounterWorkspace ? <CounterPromotionMaster kind="happy" {...props} /> : <UnderDevelopmentView title="Happy Hours" />;
     case 'BuyXGetY': return props.inCounterWorkspace ? <CounterPromotionMaster kind="bogo" {...props} /> : <UnderDevelopmentView title="Buy X Get Y" />;

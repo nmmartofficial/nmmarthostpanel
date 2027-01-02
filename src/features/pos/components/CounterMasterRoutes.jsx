@@ -1,15 +1,48 @@
-import React from 'react';
+import React, {useEffect,useMemo,useState} from 'react';
+import {supabase} from '../../../supabase';
+import {createPosNamedMasterRepository} from './posNamedMasterRepository.js';
 import { dbSync } from '../../../dbSync';
 import { DB_SCHEMA } from '../../../dbSchema';
 import { isLocalPosReadOnlyMode, isLocalPosTestMode } from '../../../utils/localPosTestMode';
 import CounterNameMaster from './CounterNameMaster.jsx';
 import { canManageCounterUnits, counterUnitName, currentCounterUnit, hasLinkedCounterUnit } from './counterUnitMaster.js';
 
-export function CounterSizeMaster({setActiveTab}) {
-  return <CounterNameMaster title="Item Size Master" column="Item Size Name"
-    unavailable="Size storage is not connected. No sizes have been copied from Retail POS."
-    onClose={()=>setActiveTab('Dashboard')} />;
+const settings={
+  size:{title:'Item Size Master',column:'Item Size Name',recordLabel:'Size'},
+  branch:{title:'Branch Master',column:'Branch Name',recordLabel:'Branch'},
+  customer_type:{title:'Customer Type Master',column:'Name',recordLabel:'Customer Type'},
+  counter:{title:'Counter Master',column:'Counter',recordLabel:'Counter',secondColumn:'Printer To',printerMetadata:true,print:true}
+};
+
+function CounterNamedMaster({currentUser,kind,setActiveTab}) {
+  const writable=!isLocalPosTestMode && !isLocalPosReadOnlyMode && canManageCounterUnits(currentUser);
+  const repository=useMemo(()=>writable?createPosNamedMasterRepository(supabase,currentUser,kind):null,[writable,currentUser,kind]);
+  const [state,setState]=useState({ready:false,rows:[],error:''});
+  useEffect(()=>{
+    let mounted=true;
+    if (!repository) return undefined;
+    setState({ready:false,rows:[],error:''});
+    repository.list().then(
+      rows=>{if(mounted)setState({ready:true,rows,error:''});},
+      failure=>{if(mounted)setState({ready:false,rows:[],error:['42P01','PGRST205'].includes(failure?.code)
+        ? 'This master backend is not installed for this store.'
+        : 'Could not load the store master. Reopen the window to retry.'});}
+    );
+    return ()=>{mounted=false;};
+  },[repository]);
+  const updateList=row=>{
+    setState(current=>({...current,rows:[...current.rows.filter(old=>old.id!==row.id),row].sort((a,b)=>a.name.localeCompare(b.name))}));
+    return row;
+  };
+  const unavailable=repository ? state.ready ? undefined : state.error || 'Loading store records…'
+    : 'Only a signed-in store administrator can use this master.';
+  return <CounterNameMaster {...settings[kind]} rows={state.rows} canManage={writable&&state.ready}
+    unavailable={unavailable} onClose={()=>setActiveTab('Dashboard')}
+    onSave={async (...args)=>updateList(await repository.save(...args))}
+    onDelete={async row=>updateList(await repository.deactivate(row))} />;
 }
+
+export function CounterSizeMaster(props) { return <CounterNamedMaster {...props} kind="size" />; }
 
 export function CounterUnitMaster({units=[],setUnits,currentUser,setActiveTab,dataReady,loading}) {
   const writable=!isLocalPosTestMode && !isLocalPosReadOnlyMode && canManageCounterUnits(currentUser);
@@ -53,20 +86,6 @@ export function CounterUnitMaster({units=[],setUnits,currentUser,setActiveTab,da
     canManage={writable&&dataReady} onClose={()=>setActiveTab('Dashboard')} onSave={save} onDelete={hide} />;
 }
 
-export function CounterRegisterMaster({setActiveTab}) {
-  return <CounterNameMaster title="Counter Master" column="Counter" secondColumn="Printer To" print
-    unavailable="Counter records and printer routing are not connected. The default printer has not been changed."
-    onClose={()=>setActiveTab('Dashboard')} />;
-}
-
-export function CounterBranchMaster({setActiveTab}) {
-  return <CounterNameMaster title="Branch Master" column="Branch Name" hideDelete
-    unavailable="Branch records are not connected. Company Management is separate."
-    onClose={()=>setActiveTab('Dashboard')} />;
-}
-
-export function CounterCustomerTypeMaster({setActiveTab}) {
-  return <CounterNameMaster title="Customer Type Master" column="Name"
-    unavailable="Customer type records are not connected. Existing customer accounts are unchanged."
-    onClose={()=>setActiveTab('Dashboard')} />;
-}
+export function CounterRegisterMaster(props) { return <CounterNamedMaster {...props} kind="counter" />; }
+export function CounterBranchMaster(props) { return <CounterNamedMaster {...props} kind="branch" />; }
+export function CounterCustomerTypeMaster(props) { return <CounterNamedMaster {...props} kind="customer_type" />; }
