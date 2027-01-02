@@ -20,3 +20,7 @@
 .counter-promo-lookup ul { z-index:2; position:absolute; top:100%; min-width:100%; max-height:11rem; overflow:auto; background:white;border:1px solid #9eafc3; }
 .counter-promo-lookup li button { display:block; width:100%; text-align:left; }
 .counter-promo-lookup small { display:block; }
+
+.counter-promo-rate-tiers { table-layout: fixed; width: min(100%, 34rem); margin-inline: auto; }
+.counter-promo-rate-tiers :is(th,td) { width: 33.333%; padding: .2rem .35rem; text-align: center; }
+.counter-promo-rate-tiers input { display: block; box-sizing: border-box; width: 100%; min-width: 0; text-align: center; }

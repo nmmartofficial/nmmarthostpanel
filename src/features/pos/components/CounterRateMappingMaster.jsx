@@ -78,7 +78,7 @@ export default function CounterRateMappingMaster({currentUser,products=[],setAct
         {form==='delete'?<p>Deactivate the saved mapping for {label(chosen)}? Catalog rates are unchanged.</p>:<>
           {form==='new'?<ProductLookup label="Item" catalog={choices} value={item} onSelect={setItem}/>
             :<div>Item: {label(chosen)}</div>}
-          <table aria-label="Rate tiers"><thead><tr><th scope="col">Qty</th><th scope="col">Rate</th><th scope="col">Discount %</th></tr></thead>
+          <table className="counter-promo-rate-tiers" aria-label="Rate tiers"><thead><tr><th scope="col">Qty</th><th scope="col">Rate</th><th scope="col">Discount %</th></tr></thead>
             <tbody>{tiers.map((tier,index)=><tr key={index}>{['qty','rate','discount'].map(field=><td key={field}>
               <input inputMode="decimal" aria-label={`${field} row ${index+1}`} value={tier[field]} disabled={busy}
                 onChange={event=>setTiers(current=>current.map((row,i)=>i===index?{...row,[field]:event.target.value}:row))} />
