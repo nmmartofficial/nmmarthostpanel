@@ -1,0 +1,23 @@
+services:
+  backend-control:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8080
+      CONTROL_STATE_DIR: /app/state
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - control-state:/app/state
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  control-state:
