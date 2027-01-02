@@ -8,9 +8,9 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn, generateUUID, generateNumericId } from '../../utils/helpers';
-import { handleERPAction, ACTION_TYPES } from '../../erpController';
+import { handleERPAction, ACTION_TYPES, parseERPCSV, uploadExcelForTable } from '../../erpController';
 import { dbSync } from '../../dbSync';
-import { DB_SCHEMA } from '../../dbSchema';
+import { DB_SCHEMA, TABLE_COLUMN_MAPPINGS } from '../../dbSchema';
 import PaginationFooter from '../../components/PaginationFooter';
 import { ExcelUpload } from '../../components/common';
 import StockAdjustmentDialog from '../../components/StockAdjustmentDialog';
@@ -22,6 +22,7 @@ import { ProductPicture, ProductPhotoPreview } from './ProductPhotoPreview.jsx';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { COUNTER_HOME_QUERY, counterWorkspacePath, isCounterHome } from '../../features/pos/counterHome.js';
 import CounterItemMaster from './CounterItemMaster.jsx';
+import CounterItemImportMenu from './CounterItemImportMenu.jsx';
 
 // --- Validation Helpers
 const validatePercent = (value) => {
@@ -968,18 +969,15 @@ export default function ProductsView({ products = [], categories = [], brands = 
     if (compactCounter) { setCurrentPage(1); setCounterSelectedId(null); }
     try { await fetchInitialData(true, false, { productsIncludeDeleted: next }); } catch { /* Existing list remains visible. */ }
   };
-  const productImport = (buttonText) => <ExcelUpload
-    tableKey="PRODUCTS" buttonText={buttonText} uniqueField="barcode" showTemplateDownload={false}
-    processData={(data) => processProductImportData(data, brands || [])}
-    onSuccess={async (_data, msg) => {
-      try { await fetchInitialData(true, compactCounter, { productsIncludeDeleted: showTrash }); }
-      catch (error) {
-        console.warn('post-import refresh failed:', error);
-        if (!compactCounter) window.location.reload();
-      }
+  const importCounterItemsByBarcode = file => new Promise((resolve,reject)=>{
+    void uploadExcelForTable(file,"PRODUCTS",null,(_rows,msg)=>{
       toast.success(msg || "Import complete");
-    }}
-  />;
+      void fetchInitialData(true,true,{productsIncludeDeleted:showTrash}).catch(()=>{
+        toast.info('Import completed. Refresh Item Master to load the latest items.');
+      });
+      resolve();
+    },reject,"barcode",rows=>processProductImportData(rows,brands || []));
+  });
   const exportCounterItems = async (byCode) => {
     const code = row => String(row.item_code ?? row.barcode ?? row.sku ?? '');
     const rows = byCode ? [...filteredProducts].sort((a,b)=>code(a).localeCompare(code(b),'en',{numeric:true})) : filteredProducts;
@@ -1280,7 +1278,8 @@ export default function ProductsView({ products = [], categories = [], brands = 
         inactive={showTrash} setInactive={setProductStatusView}
         create={openNewItem} edit={openItemEdit} barcode={setBarcodeToPrint}
         remove={softDeleteItem} restore={restoreItem} exportRows={exportCounterItems}
-        importControl={productImport("Import")}
+        importControl={<CounterItemImportMenu disabled={showTrash}
+          readRows={file=>parseERPCSV(file,TABLE_COLUMN_MAPPINGS.PRODUCTS)} importByBarcode={importCounterItemsByBarcode} />}
         exit={()=>navigate(counterWorkspacePath(location.pathname,'dashboard')+COUNTER_HOME_QUERY,{replace:true})}
         page={counterPage} pages={counterPages} setPage={setCurrentPage} total={filteredProducts.length}
       /> : <>
