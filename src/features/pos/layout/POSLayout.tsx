@@ -56,7 +56,7 @@ const POSLayout: React.FC = () => {
   const [paymentTarget, setPaymentTarget] = useState<HTMLDivElement | null>(null);
   const [billActionsTarget, setBillActionsTarget] = useState<HTMLDivElement | null>(null);
   const [mobileItemsVisible, setMobileItemsVisible] = useState(false);
-  const [overlay, setOverlay] = useState<'reports' | 'exit' | 'import' | 'new-item' | 'rewards' | 'online-orders' | 'saved-bills' | 'refunds' | null>(null);
+  const [overlay, setOverlay] = useState<'sale-entry' | 'reports' | 'exit' | 'import' | 'new-item' | 'rewards' | 'online-orders' | 'saved-bills' | 'refunds' | null>(null);
   const [newItemBarcode, setNewItemBarcode] = useState('');
   const [exitBusy, setExitBusy] = useState(false);
   const [exitError, setExitError] = useState('');
@@ -66,7 +66,7 @@ const POSLayout: React.FC = () => {
   const [clockNow, setClockNow] = useState(() => new Date());
   const {
     cart = [],
-    canCreateItem, products, categories, brands, subcategories, units, uploadImage, fetchInitialData, barcodeInputRef,
+    canCreateItem, canOpenItemMaster, setActiveTab, products, categories, brands, subcategories, units, uploadImage, fetchInitialData, barcodeInputRef,
     cartSummary,
     finalTotal = 0,
     paidTotal = 0,
@@ -166,7 +166,7 @@ const POSLayout: React.FC = () => {
               <span className="text-[10px] text-blue-100">Shop more save more</span>
             </span>
           </span>
-          <h1 className="touch-sale-title">Touch Sale <span>(POS)</span></h1>
+          <h1 className="sr-only">Touch Sale</h1>
           <span className="whitespace-nowrap text-blue-100">Last Bill: <strong className="text-white">{billNumber ?? '—'}</strong></span>
           <span className="whitespace-nowrap text-blue-100">Bill Amt: <strong className="text-white">{formatShort(lastBill?.amount)}</strong></span>
           <span className="whitespace-nowrap text-blue-100">Cash: <strong className="text-white">{formatShort(lastBill?.cash)}</strong></span>
@@ -216,6 +216,19 @@ const POSLayout: React.FC = () => {
           </div>
         </div>
       </header>
+
+      <nav className="touch-sale-top-nav" aria-label="Counter workspace">
+        {currentUser?.id && <button type="button" disabled={exitLocked || isProcessing}
+          onClick={() => setOverlay('sale-entry')}>Sale Entry</button>}
+        {canOpenItemMaster && <button type="button"
+          disabled={exitLocked || isProcessing || cart.length > 0}
+          title={cart.length ? 'Hold or finish the current bill before opening Item Master.' : undefined}
+          onClick={() => setActiveTab('Products')}>Item Master</button>}
+        <button type="button" aria-current="page" onClick={() => {
+          setMobileItemsVisible(true);
+          if (window.matchMedia('(min-width: 1024px)').matches) barcodeInputRef.current?.focus();
+        }}>Touch Sale</button>
+      </nav>
 
       <div className="grid shrink-0 grid-cols-2 gap-2 border-b border-slate-200 bg-white p-2 lg:hidden">
         <button
@@ -352,9 +365,9 @@ const POSLayout: React.FC = () => {
           <CounterRefundQueue user={currentUser} onClose={closeOverlay} />
         </Suspense>
       )}
-      {overlay === 'saved-bills' && (
+      {(overlay === 'saved-bills' || overlay === 'sale-entry') && (
         <Suspense fallback={<CounterDialog title="Bill View" onClose={closeOverlay}><p className="p-4">Loading saved bills…</p></CounterDialog>}>
-          <SavedBillView onClose={closeOverlay} />
+          <SavedBillView onClose={closeOverlay} saleEntry={overlay === 'sale-entry'} />
         </Suspense>
       )}
       {overlay === 'online-orders' && canOpenOrders && (

@@ -189,7 +189,8 @@ function POSViewContent({
 
   const { addToCart } = usePosActions();
   const allowNegativeStock = canBillNegativeStock(currentUser);
-  const canCreateItem = ['admin', 'super_admin'].includes(currentUser?.role) && Boolean(isAllowed?.('Products'));
+  const canOpenItemMaster = Boolean(isAllowed?.('Products'));
+  const canCreateItem = ['admin', 'super_admin'].includes(currentUser?.role) && canOpenItemMaster;
   const canOpenOrders = Boolean(isAllowed?.('Orders'));
   const orderSyncError = reportStatus?.[DB_SCHEMA.ORDERS.table]?.ok === false ? 'Online orders did not refresh. Open Orders or try again.' : '';
   const canOpenReports = Boolean(isAllowed?.('TouchSaleReports'));
@@ -1123,7 +1124,7 @@ function POSViewContent({
   const exitLocked = Boolean(pendingCheckout || isProcessing || canReviewHandoff || holdResumeRequest || showPaymentModal || showReceiptDialog);
   const contextValue = useMemo(() => ({
     // Basic Data
-    products, categories, brands, subcategories, units, uploadImage, canCreateItem, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab,
+    products, categories, brands, subcategories, units, uploadImage, canCreateItem, canOpenItemMaster, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab,
     posLayoutSettings, savePOSLayoutSettings,
     inventoryLoading: loading, inventoryError, allowNegativeStock, canOpenReports, canOpenOrders, onExitCounter, exitLocked, orderSyncError,
     gstPricingMode, posSellerGstin, taxError, billingError, couponError: promotionResult.couponError, currentUser,
@@ -1191,7 +1192,7 @@ function POSViewContent({
     renderCount: renderCount.current,
     uptime: Math.floor((Date.now() - mountTime.current) / 1000)
   }), [
-    products, categories, brands, subcategories, units, uploadImage, canCreateItem, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab, loading, inventoryError, allowNegativeStock, canOpenReports, canOpenOrders, onExitCounter, exitLocked, orderSyncError,
+    products, categories, brands, subcategories, units, uploadImage, canCreateItem, canOpenItemMaster, appConfig, appConfigRows, offers, coupons, orders, orderItems, fetchInitialData, setActiveTab, loading, inventoryError, allowNegativeStock, canOpenReports, canOpenOrders, onExitCounter, exitLocked, orderSyncError,
     posLayoutSettings, savePOSLayoutSettings,
     gstPricingMode, posSellerGstin, taxError, billingError, promotionResult.couponError, currentUser,
     cashierShift, pendingShiftClose, isShiftLoading, isShiftProcessing, shiftError, shiftActionError, cashierScope,

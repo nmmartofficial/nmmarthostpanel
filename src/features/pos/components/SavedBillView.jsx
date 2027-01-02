@@ -14,7 +14,7 @@ const dt=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',
 const money = n => n == null || !Number.isFinite(Number(n))?'—':Number(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const qty = n => n == null?'—':Number(n).toLocaleString('en-IN',{maximumFractionDigits:3});
 const btn='inline-flex min-h-10 items-center justify-center gap-2 rounded border border-slate-300 bg-white px-3 py-1.5 text-sm font-bold hover:bg-blue-50 disabled:opacity-45';
-export default function SavedBillView({onClose}) {
+export default function SavedBillView({onClose,saleEntry=false}) {
   const { currentUser,appConfig }=usePOS();
   const today=dayKey(new Date());
   const [filters,setFilters]=useState({from:today,to:today,search:''});
@@ -91,7 +91,7 @@ export default function SavedBillView({onClose}) {
   if (returning && invoice) return <CounterReturn bill={invoice} user={currentUser} purpose={returning} onClose={()=>setReturning(false)} />;
   const canReturn = ['admin','super_admin','manager'].includes(String(currentUser?.role||'').toLowerCase());
   const blockedReturn = ['cancelled','canceled','void','voided','returned'].includes(String(invoice?.order_status||'').toLowerCase());
-  return <CounterDialog title="Bill View · Touch Sale" wide onClose={onClose}>
+  return <CounterDialog title={saleEntry ? "Sale Entry · Customer Bills" : "Bill View · Touch Sale"} wide fullscreen={saleEntry} closeLabel={saleEntry ? "Back to Touch Sale" : "Close"} onClose={onClose}>
     <div className="space-y-3 p-3 sm:p-4">
       <form onSubmit={refresh} className="flex flex-wrap items-end gap-2 rounded-lg border bg-slate-50 p-3">
         <label className="text-xs font-bold">From (IST)<input className="block min-h-10 rounded border bg-white px-2" type="date" value={filters.from}

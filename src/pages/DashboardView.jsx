@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   ClipboardList,
   Copy,
-  FilePlus2,
   Globe,
   Package,
   PlusCircle,
@@ -95,6 +94,7 @@ export default function DashboardView(props) {
     deliveryCustomers = [],
     reportZone,
     setActiveTab,
+    isAllowed,
     loading,
     dashboardError,
     fetchInitialData,
@@ -238,7 +238,13 @@ export default function DashboardView(props) {
   return (
     <div className="flex-1 min-h-0 overflow-y-auto pr-2 custom-scrollbar">
       <div className="space-y-4 pb-4">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-950">Business overview</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-950">Business overview</h1>
+          {isAllowed?.('POS') && <button type="button" onClick={() => setActiveTab('POS')}
+            className="inline-flex min-h-12 items-center gap-3 rounded-xl bg-blue-800 px-5 text-base font-bold text-white shadow-sm hover:bg-blue-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800">
+            <ShoppingCart size={20} aria-hidden="true" /> Touch Sale
+          </button>}
+        </div>
         <section className="grid gap-6 rounded-2xl bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 p-5 text-white xl:grid-cols-[1fr_2fr] xl:p-7">
           <div className="flex flex-wrap items-center gap-6 xl:flex-col xl:items-start xl:justify-center">
             {sales.map(({ label, value, detail }) => (
@@ -368,7 +374,6 @@ export default function DashboardView(props) {
           <section className="rounded-xl bg-slate-900 p-4 text-white shadow-sm">
             <SectionHeader icon={Activity} title="System Ops" />
             <div className="grid grid-cols-2 gap-2">
-              <button onClick={() => setActiveTab('POS')} className="flex flex-col items-center gap-2 rounded-lg bg-blue-600 p-3 text-[10px] font-black uppercase tracking-wider hover:bg-blue-500"><FilePlus2 size={18} /> New Bill</button>
               <button onClick={() => setActiveTab('Products')} className="flex flex-col items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 p-3 text-[10px] font-black uppercase tracking-wider hover:bg-slate-700"><PlusCircle size={18} /> Add Item</button>
             </div>
           </section>
