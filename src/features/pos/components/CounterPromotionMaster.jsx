@@ -13,7 +13,7 @@ const notices={
   scheme:'Amount schemes are not connected to billing. You can preview the form without saving or activating a scheme.',
   happy:'Happy Hours schedules are not connected to billing. Time and rates entered here are not saved or applied.',
   bogo:'This form previews buy and free items from Item Master. Saving separate free-item offers is not connected. Use Offer Master for the existing same-item offers.',
-  mapping:'Quantity-based rate mapping is not connected. The catalog prices shown here are not changed.'
+  mapping:'No saved rate mappings. Search Item Master from New; saving is not connected yet.'
 };
 const normalize = v=>String(v ?? '').trim().toLowerCase();
 const active = row=>row.is_deleted !== true && !['false','inactive','0'].includes(normalize(row.is_active));
@@ -75,19 +75,19 @@ export default function CounterPromotionMaster({kind,products=[],offers=[],curre
       row && Number(rule.buy_qty)>0 && Number(rule.get_qty)>0 &&
       [row.name||row.itname,row.barcode].some(value=>normalize(value).includes(normalize(filter))) ? [{rule,product:row}] : [];
   }) : [];
-  // A catalog item is not a saved mapping. Until the mapping store is
-  // connected, leave both grids empty; the catalog is for the New form only.
-  const chosen=saved.find(entry=>String(entry.rule.id)===String(selected?.rule.id));
+  // Rate Mapping never uses the catalog as its list; catalog is only for New.
+  const listRows=kind==='mapping' ? [] : saved;
+  const chosen=listRows.find(entry=>String(entry.rule.id)===String(selected?.rule.id));
   const open=()=>{setItem(null);setFree(null);setEditor(true);};
   useEffect(()=>{if(kind==='bogo' && !editor) buyInput.current?.focus();},[kind,editor]);
   return <section className="counter-promo" aria-label={labels[kind]}>
     <header><h2>{labels[kind]}</h2>{(kind==='bogo'||kind==='mapping') && <label>{kind==='bogo'?'Buy Name':'Name'} <input ref={buyInput} value={filter} onChange={e=>setFilter(e.target.value)} /></label>}</header>
     <p role="status">{notices[kind]}</p>
-    <RuleTable kind={kind} rules={saved} onSelect={setSelected} selected={chosen} />
+    <RuleTable kind={kind} rules={listRows} onSelect={setSelected} selected={chosen} />
     <div className="counter-promo-table"><h3>Details</h3>
-      <table aria-label="Scheme item details">
+      <table aria-label={labels[kind]+' details'}>
         <thead><tr>{['Item Name',...(kind==='mapping'?['Qty','Rate','Dis.%']:['Barcode',kind==='bogo'?'Qty':'Rate'])].map(x=><th key={x} scope="col">{x}</th>)}</tr></thead>
-        <tbody>{chosen && <tr><td>{chosen.product.name||chosen.product.itname}</td><td>{chosen.product.barcode||'—'}</td><td>{kind==='mapping'?'—':chosen.rule.get_qty}</td>{kind==='mapping' && <><td>—</td><td>—</td></>}</tr>}</tbody>
+        <tbody>{chosen && <tr><td>{chosen.product.name||chosen.product.itname}</td><td>{chosen.product.barcode||'—'}</td><td>{chosen.rule.get_qty}</td></tr>}</tbody>
       </table>
     </div>
     <footer>
@@ -114,7 +114,7 @@ export default function CounterPromotionMaster({kind,products=[],offers=[],curre
           <label>Free Qty <input type="number" min="1" step="1" /></label>
           {kind==='scheme' && <label>Rate (catalog) <output>{free?rate(free):'—'}</output></label>}
         </div>}
-        {kind==='mapping' && <table aria-label="Rate tiers preview"><thead><tr>
+        {kind==='mapping' && <table className="counter-promo-rate-tiers" aria-label="Rate tiers preview"><thead><tr>
           <th scope="col">Qty</th><th scope="col">Rate</th><th scope="col">Discount %</th>
         </tr></thead><tbody>{Array.from({length:5},(_,index)=><tr key={index}>
           <td><input aria-label={`Qty tier ${index+1}`} type="number" min="1" /></td>
