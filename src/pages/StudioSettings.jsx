@@ -1,5 +1,6 @@
 import './studioWorkspace.css';
 import SmartCommerceControls from './SmartCommerceControls';
+import BackendServers from './BackendServers';
 import RealAppPreview from './RealAppPreview';
 import StudioCustomerSync from './StudioCustomerSync';
 import CustomerNotificationCenter from './CustomerNotificationCenter';
@@ -296,7 +297,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
   const needsEngagement=notificationCenter || engagementSections.includes(section);
   const engagementReady=Boolean(space?.live?.engagement);
   const hoursReady=Boolean(space?.live?.store_hours);
-  const active=section!==sections[0] && section!=='Home layout' && section!=='Smart Commerce Tools' && !notificationCenter &&
+  const active=section!==sections[0] && section!=='Home layout' && section!=='Smart Commerce Tools' && section!=='Backend servers' && !notificationCenter &&
     (!needsEngagement || engagementReady) && (section!==hoursSection || hoursReady);
   const hydrate=(source,live)=>({...source,design:source.design||designDefaults,shopping:source.shopping||shoppingDefaults,
     engagement:source.engagement||engagementDefaults,store_hours:source.store_hours||live?.store_hours||storeHoursDefaults});
@@ -351,7 +352,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         <h4 className="shrink-0 border-b border-slate-200 px-3 py-1.5 font-bold text-slate-900">Tools</h4>
         <div className="studio-tool-list">
           {[
-            [['Design management', designSections], ['Store operations & publishing',[hoursSection,publishSection]]],
+            [['Design management', designSections], ['Store operations & publishing',[hoursSection,publishSection,'Backend servers']]],
             [['Shopping experience', [...shoppingSections,'Smart Commerce Tools']], ['Customer experience', [...engagementSections,'Customer Notification Center']]],
             [['App Studio', sections.slice(1)]],
           ].map((column,index)=><div key={index} className="studio-tool-column">
@@ -386,6 +387,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         </div>
         {needsEngagement&&!engagementReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Not connected yet. This tool needs an AppHost database update before it can save or send anything.</p>}
         {section==='Smart Commerce Tools'&&<SmartCommerceControls key={tenant+':'+company} tenant={tenant} company={company}/>}
+        {section==='Backend servers'&&<BackendServers/>}
         {notificationCenter&&engagementReady&&<CustomerNotificationCenter key={tenant+':'+company} tenant={tenant} company={company}/>}
         {section===hoursSection&&!hoursReady&&!busy&&<p className="rounded-xl border bg-slate-50 p-3">Store hours are not connected to this backend yet.</p>}
         {v&&section===publishSection&&<>
@@ -393,6 +395,11 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
           <StudioCustomerSync key={JSON.stringify([tenant,company,space.live.revision,reload])} tenant={tenant} company={company} published={space.live} />
         </>}
         {v && active && section!==publishSection && <div className="studio-tool-editor">
+          {section==='Home appearance'&&<nav aria-label="Related design tools" className="flex flex-wrap gap-2">
+            {['Product cards','Product badges','Android display','Home layout','Versions'].map(name=>
+              <button key={name} type="button" className="rounded-lg border px-2 py-1 text-xs text-blue-800"
+                onClick={()=>select(name)}>{name}</button>)}
+          </nav>}
           <fieldset disabled={busy} data-studio-section={section} className="studio-tool-fields min-w-0 space-y-3">
             {section==='Theme' && <>
             <div className="flex flex-wrap gap-2">{presets.map(([name,brand,accent])=>
@@ -445,7 +452,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
               <p>{v.tools.maintenance?'Maintenance':'Open'} · {v.tools.checkout?'Orders enabled':'Orders paused'} · Minimum ₹{v.tools.minimum} · Delivery ₹{v.tools.fee}</p>
             </div>}
           </fieldset>
-          {section!=='Home appearance'&&<RealAppPreview config={v} section={section}/>}
+          <RealAppPreview config={v} section={section}/>
         </div>}
         </div>
         <div className="studio-details-footer">
