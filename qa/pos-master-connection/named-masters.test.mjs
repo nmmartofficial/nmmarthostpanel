@@ -22,11 +22,12 @@ test('four named masters enforce store identity, uniqueness, revision and no har
         AND s.company=c AND s.role IN ('admin','super_admin') AND s.active) $$;
     REVOKE ALL ON FUNCTION nm_access.is_admin(bigint,text) FROM public;
     GRANT EXECUTE ON FUNCTION nm_access.is_admin(bigint,text) TO authenticated;`);
-  await db.exec(await readFile(new URL('./pos-named-masters.sql',import.meta.url),'utf8'));
   await db.exec(`create table public.products(id bigint primary key,tenant_id bigint,company_code text,is_active boolean,is_deleted boolean);
     insert into public.products values(101,1,'NMM001',true,false),(102,2,'OTHER',true,false),(103,1,'NMM001',false,false);
     grant select on public.products to authenticated;`);
+  assert.equal((await db.query("select to_regprocedure('nm_access.pos_named_master_revision()') as fn")).rows[0].fn,null);
   await db.exec(await readFile(new URL('./pos-item-rate-mappings.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('./pos-named-masters.sql',import.meta.url),'utf8'));
 
   const as=async (role,n)=>db.exec(`RESET ROLE; SET ROLE ${role}; SET request.jwt.claim.sub='00000000-0000-0000-0000-00000000000${n}'`);
   const table='public.pos_named_masters';
@@ -66,6 +67,7 @@ test('four named masters enforce store identity, uniqueness, revision and no har
   await assert.rejects(addRate(101,[{qty:2,rate:40,discount:105}]));
   await assert.rejects(addRate(101,[{qty:2,rate:40}]));
   const savedRate=(await addRate(101,tiers)).rows[0];
+  assert.deepEqual((await db.query(`select tiers from ${rateTable} where id=$1`,[savedRate.id])).rows[0].tiers,tiers);
   await assert.rejects(addRate(101,tiers));
   await assert.rejects(db.query(`update ${rateTable} set product_id=102 where id=$1`,[savedRate.id]));
   assert.equal((await db.query(`update ${rateTable} set is_active=false where id=$1 and revision=1 returning revision`,[savedRate.id])).rows[0].revision,2);

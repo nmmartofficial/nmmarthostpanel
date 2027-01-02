@@ -14,13 +14,12 @@ restore.
 Not included in the connection:
 - Associate size, branch or type with historic/new sales or change company tenancy.
 - Resolve actual counter/receipt printer routing or submit jobs.
-- Save or price Amount Scheme, Happy Hours, cross-item Buy X Get Y or quantity
-  rate tiers. Existing same-item BOGO is distinct. These need an explicit schema
+- Save or price Amount Scheme, Happy Hours or cross-item Buy X Get Y. Existing same-item BOGO is distinct. These need an explicit schema
   and checkout contract, with server pricing, stock, accounting and refund tests.
 - Invent Account Group, Card No. or F Value: those fields are absent from live
   Account Master. Existing account data and CRUD are separate.
 
-The rate-mapping candidate must be installed after the named-master SQL in the
-isolated environment. It stores up to five distinct quantity/rate/discount tiers
+The rate-mapping candidate is independent of the named-master SQL. Test it only
+in the isolated environment; it requires the existing store admin and product contracts. It stores up to five distinct quantity/rate/discount tiers
 per active product; the corresponding POS screen lists only saved mappings.
 This does not apply the rates to billing or change the base catalog price.

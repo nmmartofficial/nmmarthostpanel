@@ -58,6 +58,16 @@ create policy pos_item_rate_update on public.pos_item_rate_mappings for update t
     select from public.products p where p.id=pos_item_rate_mappings.product_id and p.tenant_id=pos_item_rate_mappings.tenant_id
       and p.company_code=pos_item_rate_mappings.company_code and coalesce(p.is_active,true) and not coalesce(p.is_deleted,false)
   )));
+create function nm_access.pos_item_rate_revision() returns trigger
+language plpgsql security invoker set search_path = '' as $$
+begin
+  new.revision := old.revision + 1;
+  new.updated_at := statement_timestamp();
+  new.updated_by := auth.uid();
+  return new;
+end;
+$$;
+revoke all on function nm_access.pos_item_rate_revision() from public,anon,authenticated;
 create trigger pos_item_rate_revision before update on public.pos_item_rate_mappings
-for each row execute function nm_access.pos_named_master_revision();
+for each row execute function nm_access.pos_item_rate_revision();
 commit;
