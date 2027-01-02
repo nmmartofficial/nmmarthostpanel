@@ -1,6 +1,8 @@
 import './studioWorkspace.css';
 import SmartCommerceControls from './SmartCommerceControls';
 import BackendServers from './BackendServers';
+import DefaultImageShapes from './DefaultImageShapes';
+import {studioToolDestination,visibleStudioTools} from '../utils/studioToolNavigation';
 import RealAppPreview from './RealAppPreview';
 import StudioCustomerSync from './StudioCustomerSync';
 import CustomerNotificationCenter from './CustomerNotificationCenter';
@@ -114,7 +116,7 @@ const groups={
 };
 const hoursSection='Store Hours & Holiday Manager';
 const publishSection='Preview & Publish Check';
-const sections=['Choose a tool','Theme','Image shapes','Header','Product cards','Home layout','Announcement','Popup',...Object.keys(groups),'Versions'];
+const sections=['Choose a tool','Theme','Header','Product cards','Home layout','Announcement','Popup',...Object.keys(groups),'Versions'];
 
 function Options({section,t,shopping,edit}) {
   return <div className="space-y-3">
@@ -277,7 +279,12 @@ function validate({data,error}) {
 
 export default function StudioSettings({tenant,company,children,uploadImage}) {
   const [searchParams] = useSearchParams();
-  const [section,select]=useState(() => searchParams.get('studio') === 'flash-sale' ? 'Flash Sale' : sections[0]);
+  const [section,setSection]=useState(() => searchParams.get('studio') === 'flash-sale' ? 'Flash Sale' : sections[0]);
+  const [displayFocus,setDisplayFocus]=useState(null);
+  const select=name=>{
+    const destination=studioToolDestination(name);
+    setDisplayFocus(destination.focus);setSection(destination.section);
+  };
   const [layoutPreview,setLayoutPreview]=useState(null);
   const [space,setSpace]=useState(null);
   const [previewLogo,setPreviewLogo]=useState("");
@@ -352,14 +359,14 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         <h4 className="shrink-0 border-b border-slate-200 px-3 py-1.5 font-bold text-slate-900">Tools</h4>
         <div className="studio-tool-list">
           {[
-            [['Design management', designSections], ['Store operations & publishing',[hoursSection,publishSection,'Backend servers']]],
+            [['Design management', designSections.filter(name=>name!=='Home artwork')], ['Store operations & publishing',[hoursSection,publishSection,'Backend servers']]],
             [['Shopping experience', [...shoppingSections,'Smart Commerce Tools']], ['Customer experience', [...engagementSections,'Customer Notification Center']]],
             [['App Studio', sections.slice(1)]],
           ].map((column,index)=><div key={index} className="studio-tool-column">
           {column.map(([label, tools])=><div key={label}>
             <h5 className="studio-tool-group text-xs font-semibold text-slate-500">{label}</h5>
             <ul>
-              {tools.map(name=><li key={name}>
+              {visibleStudioTools(tools).map(name=><li key={name}>
                 <button type="button" disabled={busy} aria-current={section===name?'true':undefined}
                   title={name} onClick={()=>select(name)}
                   className={`studio-tool-button flex w-full items-center justify-between gap-1 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700 disabled:opacity-60 ${section===name?'bg-blue-700 font-semibold text-white focus-visible:outline-offset-2':'text-slate-800 hover:bg-slate-200'}`}>
@@ -396,7 +403,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
         </>}
         {v && active && section!==publishSection && <div className="studio-tool-editor">
           {section==='Home appearance'&&<nav aria-label="Related design tools" className="flex flex-wrap gap-2">
-            {['Product cards','Product badges','Android display','Home layout','Versions'].map(name=>
+            {['Android display','Home artwork','Image shapes','Android cards','Android header','Product cards','Product badges','Home layout','Versions'].map(name=>
               <button key={name} type="button" className="rounded-lg border px-2 py-1 text-xs text-blue-800"
                 onClick={()=>select(name)}>{name}</button>)}
           </nav>}
@@ -414,29 +421,9 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
                 {items.map(item=><option key={item} value={item}>{item}{key==='scale'?'%':''}</option>)}</select></label>)}</div>
             <button type="button" className="underline" onClick={()=>edit(defaults)}>Reset theme</button>
             </>}
-            {section==='Image shapes' &&
-            <div className="space-y-3 border-y py-4">
-              <div className="flex flex-wrap justify-between gap-2">
-                <h4 className="font-bold">Image shapes</h4>
-                <button type="button" className="underline text-xs" onClick={()=>edit(defaultShapes)}>Reset shapes</button>
-              </div>
-              {shapeGroups.map(([key,label])=>
-                <fieldset key={key} className="min-w-0">
-                  <legend className="mb-1 text-xs font-semibold">{label}</legend>
-                  <div className="flex flex-wrap gap-1">
-                    {Object.entries(radii).map(([shape,radius])=>
-                      <button key={shape} type="button" aria-label={label+' '+shape} aria-pressed={v[key]===shape}
-                        onClick={()=>edit({[key]:shape})}
-                        className="flex-1 min-w-[62px] flex flex-col items-center gap-1 rounded-lg border py-2 text-xs aria-pressed:border-emerald-700 aria-pressed:bg-emerald-50 aria-pressed:text-emerald-900">
-                        <span className="block w-5 h-5 bg-current" style={{borderRadius:radius}}/>{shape}
-                      </button>)}
-                  </div>
-                </fieldset>)}
-            </div>
-            }
             {section===hoursSection&&<StudioStoreHours value={v.store_hours} onChange={store_hours=>edit({store_hours})}/>}
             {shoppingSections.includes(section)&&<ShoppingControls section={section} v={v} edit={edit}/>}
-            {designSections.includes(section)&&<DesignControls key={section} onLogoPreview={setPreviewLogo} section={section} d={v.design} edit={edit} tenant={tenant} company={company} uploadImage={uploadImage && (async (...args)=>{setBusy(true);try{return await uploadImage(...args);}finally{setBusy(false);}})}/>}
+            {designSections.includes(section)&&<DesignControls key={section+JSON.stringify(displayFocus)} displayFocus={displayFocus} defaultShapes={<DefaultImageShapes value={v} onChange={edit}/>} onOpenTool={select} onLogoPreview={setPreviewLogo} section={section} d={v.design} edit={edit} tenant={tenant} company={company} uploadImage={uploadImage && (async (...args)=>{setBusy(true);try{return await uploadImage(...args);}finally{setBusy(false);}})}/>}
             {engagementSections.includes(section)&&<EngagementControls key={section} section={section} e={v.engagement} edit={edit} tenant={tenant} company={company}/>}
             <HomeControls v={v} edit={edit} section={section}/>
             {groups[section] && <Options section={section} t={v.tools} shopping={v.shopping} edit={edit}/>}

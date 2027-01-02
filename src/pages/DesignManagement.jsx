@@ -66,7 +66,7 @@ function Media({value,onChange,uploadImage,label,onPreview}){
     <small role="status">{message}</small>
   </div>;
 }
-export function DesignControls({section,d,edit,uploadImage:canUpload,tenant,company,onLogoPreview}){
+export function DesignControls({section,d,edit,uploadImage:canUpload,tenant,company,onLogoPreview,displayFocus,defaultShapes,onOpenTool}){
   const uploadImage=canUpload && tenant && company ? file=>canUpload(file,'images',false,`studio/${tenant}/${company}`) : undefined;
   const patch=change=>edit({design:{...d,...change}});
   const toggle=(key,label)=><label className="flex items-center gap-2"><input type="checkbox" checked={d[key]} onChange={e=>patch({[key]:e.target.checked})}/>{label}</label>;
@@ -152,10 +152,9 @@ export function DesignControls({section,d,edit,uploadImage:canUpload,tenant,comp
       {d.slides.length<5&&<button type="button" className="underline" onClick={()=>patch({slides:[...d.slides,{...defaults.slides[0],title:'New offer'}]})}>Add slide</button>}
       {schedule('banner')}
     </>}
-    {section==='Home artwork'&&<AndroidDisplayDesign homeOnly tenant={tenant} company={company} value={d.androidDisplay} patch={androidDisplay=>patch({androidDisplay})} Media={Media} uploadImage={uploadImage}/>}
     {section==='Home appearance'&&<HomeAppearanceControls value={d.homeAppearance}
       change={homeAppearance=>patch({homeAppearance})} Media={Media} uploadImage={uploadImage} tenant={tenant} company={company}/>}
-    {section==='Android display'&&<AndroidDisplayDesign tenant={tenant} company={company} value={d.androidDisplay} patch={androidDisplay=>patch({androidDisplay})} Media={Media} uploadImage={uploadImage}/>}
+    {section==='Android display'&&<AndroidDisplayDesign initialFocus={displayFocus} defaultShapes={defaultShapes} onOpenTool={onOpenTool} tenant={tenant} company={company} value={d.androidDisplay} patch={androidDisplay=>patch({androidDisplay})} Media={Media} uploadImage={uploadImage}/>}
     {section==='Brands Page'&&<BrandShelvesManager tenant={tenant} company={company} value={d.brandShelves}
       edit={change=>patch({brandShelves:{...brandShelvesDefaults,...d.brandShelves,...change}})} Media={Media} uploadImage={uploadImage}/>}
     {section===designSections[4]&&<>
