@@ -161,3 +161,38 @@
  .studio-compact-publish summary::after{content:"+";margin-left:auto;color:#2549ab}
  .studio-compact-publish details[open] summary::after{content:"−"}
 }
+
+/* Phone split view: one vertical scroll, no slide-over editor or desktop changes. */
+.studio-mobile-start{display:none}
+@media(max-width:767px){
+ .studio-workspace{padding:.35rem}
+ .studio-layout{display:grid;grid-template-columns:clamp(5.5rem,29%,10.5rem) minmax(0,1fr);grid-template-rows:max-content;align-items:start;gap:.4rem;overflow-x:hidden}
+ .studio-mobile-directory{grid-column:1;grid-row:1;padding:0 0 .4rem}
+ .studio-mobile-start,.studio-details{grid-column:2;grid-row:1;margin:0 0 .4rem;min-width:0;align-self:start}
+ .studio-workspace[data-mobile-studio="tools"] .studio-mobile-start{display:block;padding:.75rem .6rem;background:#fff;border:1px solid #dce5f4;border-radius:.65rem;color:#172c56}
+ .studio-mobile-start p{margin:.3rem 0 0;color:#556987;font-size:.75rem}
+ .studio-mobile-intro{gap:.25rem;min-height:32px;padding:.35rem;color:#203963;background:#edf3ff;border-radius:.55rem;box-shadow:none}
+ .studio-mobile-intro h4{font-size:.78rem;min-width:0;overflow-wrap:anywhere}
+ .studio-mobile-intro small{margin-inline-start:auto;font-size:.63rem;color:#465f91}
+ .studio-mobile-search{gap:.2rem;margin:.4rem 0;padding:0 .25rem;border-radius:.55rem}
+ .studio-mobile-search svg{flex:none}
+ .studio-mobile-search input{min-height:40px;font-size:16px;letter-spacing:-.055em}
+ .studio-mobile-groups{gap:.35rem;margin-top:.35rem}
+ .studio-mobile-groups details,.studio-mobile-directory ul{border-radius:.55rem}
+ .studio-mobile-groups details ul{border-radius:0 0 .55rem .55rem}
+ .studio-mobile-directory li button,.studio-mobile-groups summary{gap:.22rem;min-height:44px;padding:.35rem .32rem;font-size:.72rem;line-height:1.12}
+ .studio-mobile-directory li button svg{display:none}
+ .studio-mobile-groups summary small{display:none}
+ .studio-mobile-directory li button[aria-current="true"]{background:#e6efff;color:#173b9c;box-shadow:inset 2px 0 #3158cb;font-weight:750}
+ .studio-mobile-directory h5{font-size:.69rem;line-height:1.2}
+ .studio-mobile-editor-header{padding:.15rem .42rem .35rem}
+ .studio-mobile-editor-header h4{font-size:.94rem}
+ .studio-mobile-editor-header button{font-size:.7rem;min-height:38px;gap:.2rem}
+ .studio-mobile-editor-header button svg{width:.9rem}
+ .studio-details-body{padding:.5rem}
+ .studio-details-body .studio-tool-fields :is(.grid-cols-2,.grid-cols-3,.grid-cols-4){grid-template-columns:minmax(0,1fr)}
+ .studio-details-body :is(input:not([type="checkbox"]):not([type="radio"]),textarea,select){min-width:0}
+ .studio-details-body fieldset{min-width:0}
+ .studio-details-footer{padding:.4rem}
+ .studio-details-footer button{min-height:40px;padding-inline:.5rem}
+}

@@ -110,29 +110,30 @@ const toolGroups=toolColumns.flat().map(([label,names])=>[label,visibleStudioToo
 const mobileToolNames=toolGroups.flatMap(([,names])=>names);
 const mobileQuickTools=['Banner manager','Android display','Home layout','Announcement'];
 
-function MobileStudioTools({query,onQuery,onSelect}) {
+function MobileStudioTools({query,onQuery,onSelect,activeTool}) {
   const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const results=words.length ? toolGroups.flatMap(([group,names])=>names.filter(name=>
     words.every(word=>(name+' '+group).toLowerCase().includes(word)))) : [];
-  const shortcuts=(names)=><ul>{names.map(name=><li key={name}><button type="button" onClick={()=>onSelect(name)}>
+  const shortcuts=(names)=><ul>{names.map(name=><li key={name}><button type="button" aria-current={activeTool===name?'true':undefined} onClick={()=>onSelect(name)}>
     <span>{name}</span><ChevronRight size={17} aria-hidden="true"/>
   </button></li>)}</ul>;
   return <nav className="studio-mobile-directory" aria-label="Mobile Studio tools">
     <div className="studio-mobile-intro">
-      <LayoutGrid size={21} aria-hidden="true"/>
-      <div><h4 tabIndex={-1}>Studio tools</h4><p>{mobileToolNames.length} tools for your customer storefront</p></div>
+      <LayoutGrid size={15} aria-hidden="true"/>
+      <h4 tabIndex={-1}>Tools</h4><small>{mobileToolNames.length}</small>
     </div>
     <label className="studio-mobile-search">
-      <Search size={19} aria-hidden="true"/>
-      <input type="search" aria-label="Find a Studio tool" placeholder="Find a tool" value={query} onChange={e=>onQuery(e.target.value)}/>
+      <Search size={14} aria-hidden="true"/>
+      <input type="search" aria-label="Find a Studio tool" placeholder="Search" value={query} onChange={e=>onQuery(e.target.value)}/>
     </label>
     {words.length>0?<section aria-label="Search results">
       <h5 role="status">{results.length ? results.length+' matching tools' : 'No matching tools'}</h5>
       {shortcuts(results)}
     </section>:<>
-      <section aria-label="Quick access"><h5>Quick access</h5>{shortcuts(mobileQuickTools)}</section>
-      <div className="studio-mobile-groups">{toolGroups.map(([label,names])=><details key={label}>
-        <summary><span>{label}</span><small>{names.length}</small><ChevronRight size={17} aria-hidden="true"/></summary>
+      <div className="studio-mobile-groups">
+        <details><summary><span>Quick access</span><ChevronRight size={13} aria-hidden="true"/></summary>{shortcuts(mobileQuickTools)}</details>
+        {toolGroups.map(([label,names])=><details key={label}>
+        <summary><span>{label}</span><small>{names.length}</small><ChevronRight size={13} aria-hidden="true"/></summary>
         {shortcuts(names)}
       </details>)}</div>
     </>}
@@ -207,7 +208,7 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
     setDisplayFocus(destination.focus);setSection(destination.section);
     setMobileEditing(true);setMobilePreview(false);
     if(window.matchMedia('(max-width: 767px)').matches) requestAnimationFrame(()=>{
-      mobileHeading.current?.closest('.studio-mobile-editor-header')?.scrollIntoView({block:'start'});
+      mobileScroll.current?.scrollTo({top:0});
       mobileHeading.current?.focus({preventScroll:true});
     });
   };
@@ -285,7 +286,8 @@ export default function StudioSettings({tenant,company,children,uploadImage}) {
       {v && <span className="studio-revision rounded-full bg-slate-100 px-2 py-1 text-xs">Live v{space.live.revision}{space.draft?' · Shared draft':''}{dirty?' · Unsaved':''}</span>}
     </div>
     <div className="studio-layout" ref={mobileScroll}>
-      <MobileStudioTools query={mobileQuery} onQuery={setMobileQuery} onSelect={select}/>
+      <MobileStudioTools query={mobileQuery} onQuery={setMobileQuery} onSelect={select} activeTool={mobileEditing?section:null}/>
+      <div className="studio-mobile-start"><strong>Tool settings</strong><p>Choose a tool on the left.</p></div>
       <nav aria-label="Studio tools" className="studio-tools rounded-xl border border-slate-200 bg-slate-50">
         <h4 className="shrink-0 border-b border-slate-200 px-3 py-1.5 font-bold text-slate-900">Tools</h4>
         <div className="studio-tool-list">
